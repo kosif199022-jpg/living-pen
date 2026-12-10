@@ -583,6 +583,14 @@ from film_check import (
     scatter_report,
     scatter_text,
     SCATTER_GUARANTEES,
+    feedback_compile,
+    feedback_png_bytes,
+    feedback_svg_text,
+    feedback_plan,
+    feedback_check,
+    feedback_report,
+    feedback_text,
+    FEEDBACK_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -15665,6 +15673,108 @@ def _draw_scatter_sheet(good):
     return img
 
 
+def _feedback_canvas():
+    return {"width": 720, "height": 1280}
+
+
+def _feedback_items_demo():
+    return [
+        {"id": "f1", "kind": "click", "x": 0.50, "y": 0.62,
+         "text": "sun disc too low behind hill",
+         "severity": "must", "author": "human",
+         "picture_sha": "pic-v1", "seq": 1},
+        {"id": "f2", "kind": "box",
+         "rect": {"x": 0.10, "y": 0.08, "w": 0.30,
+                  "h": 0.12},
+         "text": "title letters crowded here",
+         "severity": "should", "author": "human",
+         "picture_sha": "pic-v1", "seq": 2},
+        {"id": "f3", "kind": "click", "x": 0.78, "y": 0.30,
+         "text": "add one more bird",
+         "severity": "nice", "author": "human",
+         "picture_sha": "pic-v2", "seq": 3},
+        {"id": "f4", "kind": "note", "x": 0.50, "y": 0.90,
+         "text": "caption sits too close to edge",
+         "severity": "must", "author": "human",
+         "picture_sha": "pic-v2", "seq": 4}]
+
+
+def _feedback_resolutions_demo():
+    return [
+        {"id": "f1", "action": "fixed",
+         "note": "raised sun 60px", "by": "agent",
+         "after_picture_sha": "pic-v2"},
+        {"id": "f2", "action": "fixed",
+         "note": "letter spacing widened", "by": "agent",
+         "after_picture_sha": "pic-v2"},
+        {"id": "f3", "action": "wontfix",
+         "note": "one bird keeps the dawn quiet",
+         "by": "agent"},
+        {"id": "f4", "action": "fixed",
+         "note": "caption lifted into safe area",
+         "by": "agent", "after_picture_sha": "pic-v3"}]
+
+
+def _feedback_bundle(**over):
+    bundle = {"film": {"name": "dawn-feedback"},
+              "licence": "MIT",
+              "canvas": _feedback_canvas(),
+              "items": _feedback_items_demo(),
+              "resolutions": _feedback_resolutions_demo(),
+              "current_picture_sha": "pic-v3",
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = feedback_compile(
+            bundle["canvas"], bundle["items"],
+            bundle["resolutions"],
+            bundle["current_picture_sha"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_feedback():
+    """4 human notes, all resolved with evidence."""
+    return {"plan": feedback_plan(_feedback_bundle())}
+
+
+def bad_feedback():
+    """Open must + fixed-without-change + GPL: blocks."""
+    resolutions = [
+        {"id": "f1", "action": "fixed",
+         "note": "done", "by": "agent",
+         "after_picture_sha": "pic-v1"}]
+    return {"plan": feedback_plan(_feedback_bundle(
+        resolutions=resolutions, licence="GPL-3.0"))}
+
+
+def warn_feedback():
+    """One open nice note on the current picture: warns."""
+    return {"plan": feedback_plan(_feedback_bundle(
+        resolutions=_feedback_resolutions_demo()[:2]
+        + [_feedback_resolutions_demo()[3]],
+        current_picture_sha="pic-v2"))}
+
+
+def _draw_feedback_sheet(good):
+    """Feedback sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(feedback_png_bytes(
+        _feedback_canvas(), _feedback_items_demo(),
+        _feedback_resolutions_demo(), "pic-v3")))
+    width, height = 960, 760
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = 560
+    for name, text in FEEDBACK_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -22926,6 +23036,83 @@ def main():
         OUT_DIR, "film_scatter_sheet.png")
     sc_sheet_img.save(sc_sheet_path)
     print("scatter sheet:", sc_sheet_path)
+    # Section 112: feedback-resolve lifecycle -- 4 human
+    # preview notes all resolved with evidence SHIPS;
+    # open must + evidence-free fix + GPL BLOCK; one open
+    # nice note warns.
+    fb_good = good_feedback()
+    fb_bad = bad_feedback()
+    fb_warn = warn_feedback()
+    print(feedback_text(fb_good["plan"]))
+    print()
+    print(feedback_text(fb_bad["plan"]))
+    print()
+    print(feedback_text(fb_warn["plan"]))
+    print()
+    fb_good_result = feedback_check(fb_good["plan"])
+    assert fb_good_result["ok"] is True
+    assert fb_good_result["warnings"] == 0, fb_good_result
+    assert fb_good_result["feedback_ready"] is True
+    assert (fb_good_result["coverage"]["total"],
+            fb_good_result["coverage"]["enforced"]) == (6, 6)
+    fb_bad_result = feedback_check(fb_bad["plan"])
+    assert fb_bad_result["errors"] == 3, fb_bad_result
+    assert fb_bad_result["feedback_ready"] is False
+    fb_warn_result = feedback_check(fb_warn["plan"])
+    assert fb_warn_result["ok"] is True
+    assert {f["code"] for f in fb_warn_result["findings"]} \
+        == {"feedback-open-items"}, fb_warn_result
+    fb_wired = check_report(board, layers,
+                            feedback=fb_good)
+    assert fb_wired["passed"] and fb_wired["errors"] == 0
+    fb_wired_bad = check_report(board, layers,
+                                feedback=fb_bad)
+    assert not fb_wired_bad["passed"] \
+        and fb_wired_bad["errors"] == 3
+    assert all(f["rule"] == "feedback"
+               for f in fb_wired_bad["findings"])
+    fb_rendered = fb_good["plan"]["rendered"]
+    fb_stats = fb_rendered["stats"]
+    assert fb_stats["total"] == 4
+    assert fb_stats["resolved"] == 4
+    assert fb_stats["open"] == 0
+    assert fb_stats["evidence_missing"] == 0
+    assert fb_stats["resolution_rate"] == 1.0
+    print("feedback dawn: %d/%d resolved, rate %.2f, "
+          "stale open %d"
+          % (fb_stats["resolved"], fb_stats["total"],
+             fb_stats["resolution_rate"],
+             fb_stats["stale_open"]))
+    fb_reports = {
+        "good": feedback_report(fb_good["plan"]),
+        "bad": feedback_report(fb_bad["plan"]),
+        "warn": feedback_report(fb_warn["plan"]),
+    }
+    fb_report_path = os.path.join(
+        OUT_DIR, "film_feedback_report.json")
+    with open(fb_report_path, "w", encoding="utf-8") as fh:
+        json.dump(fb_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("feedback report:", fb_report_path)
+    fb_lifecycle_path = os.path.join(
+        OUT_DIR, "film_feedback_lifecycle.json")
+    with open(fb_lifecycle_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(fb_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("feedback lifecycle:", fb_lifecycle_path)
+    fb_svg_path = os.path.join(
+        OUT_DIR, "film_feedback_dawn.svg")
+    with open(fb_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(feedback_svg_text(
+            _feedback_canvas(), _feedback_items_demo(),
+            _feedback_resolutions_demo(), "pic-v3"))
+    print("feedback svg:", fb_svg_path)
+    fb_sheet_img = _draw_feedback_sheet(fb_good)
+    fb_sheet_path = os.path.join(
+        OUT_DIR, "film_feedback_sheet.png")
+    fb_sheet_img.save(fb_sheet_path)
+    print("feedback sheet:", fb_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

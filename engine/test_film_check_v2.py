@@ -19440,6 +19440,209 @@ def test_scatter_wired_check_report():
             scatter={"text": "x"})
 
 
+# --- feedback-resolve gate (dev-10min run 71) -----------------------
+from film_check import (feedback_compile,
+                        feedback_png_bytes,
+                        feedback_svg_text,
+                        feedback_plan,
+                        feedback_check,
+                        feedback_report,
+                        feedback_text)
+
+
+def _feedback_items_t():
+    return [
+        {"id": "f1", "kind": "click", "x": 0.5, "y": 0.62,
+         "text": "sun disc too low", "severity": "must",
+         "author": "human", "picture_sha": "pic-v1",
+         "seq": 1},
+        {"id": "f2", "kind": "box",
+         "rect": {"x": 0.1, "y": 0.08, "w": 0.3, "h": 0.12},
+         "text": "title crowded", "severity": "should",
+         "author": "human", "picture_sha": "pic-v1",
+         "seq": 2},
+        {"id": "f3", "kind": "click", "x": 0.78, "y": 0.3,
+         "text": "add one more bird", "severity": "nice",
+         "author": "human", "picture_sha": "pic-v2",
+         "seq": 3}]
+
+
+def _feedback_res_t():
+    return [
+        {"id": "f1", "action": "fixed", "note": "raised",
+         "after_picture_sha": "pic-v2"},
+        {"id": "f2", "action": "fixed", "note": "spaced",
+         "after_picture_sha": "pic-v2"},
+        {"id": "f3", "action": "wontfix",
+         "note": "one bird keeps it quiet"}]
+
+
+def _feedback_good_t(**over):
+    bundle = {"film": {"name": "dawn-feedback"},
+              "licence": "MIT",
+              "canvas": {"width": 720, "height": 1280},
+              "items": _feedback_items_t(),
+              "resolutions": _feedback_res_t(),
+              "current_picture_sha": "pic-v2",
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = feedback_compile(
+            bundle["canvas"], bundle["items"],
+            bundle["resolutions"],
+            bundle["current_picture_sha"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_feedback_compile_lifecycle():
+    req = feedback_compile({"width": 720, "height": 1280},
+                           _feedback_items_t(),
+                           _feedback_res_t(), "pic-v2")
+    st = req["stats"]
+    assert st["total"] == 3 and st["resolved"] == 3
+    assert st["open"] == 0 and st["resolution_rate"] == 1.0
+    assert st["fixed"] == 2 and st["wontfix"] == 1
+    assert st["evidence_missing"] == 0
+    assert req["items"][1]["x"] == 0.25
+    assert req["sha256"] == feedback_compile(
+        {"width": 720, "height": 1280},
+        _feedback_items_t(), _feedback_res_t(),
+        "pic-v2")["sha256"]
+
+
+def test_feedback_open_must_blocks():
+    bundle = _feedback_good_t(
+        resolutions=_feedback_res_t()[1:])
+    result = feedback_check(feedback_plan(bundle))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "feedback-open-must"
+
+
+def test_feedback_evidence_rules():
+    res = [{"id": "f1", "action": "fixed",
+            "after_picture_sha": "pic-v1"},
+           {"id": "f2", "action": "wontfix", "note": ""},
+           {"id": "f3", "action": "duplicate",
+            "duplicate_of": "nope"}]
+    req = feedback_compile({"width": 720, "height": 1280},
+                           _feedback_items_t(), res,
+                           "pic-v2")
+    assert req["stats"]["evidence_missing"] == 3
+    result = feedback_check(feedback_plan(
+        _feedback_good_t(resolutions=res)))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "feedback-evidence"
+
+
+def test_feedback_stale_and_unpinned_measured():
+    items = _feedback_items_t()
+    items[0] = dict(items[0], picture_sha=None)
+    req = feedback_compile({"width": 720, "height": 1280},
+                           items, [], "pic-v9")
+    st = req["stats"]
+    assert st["unpinned"] == 1
+    assert st["stale_open"] == 2
+    assert st["open_must"] == 1
+    assert st["oldest_open_age"] == 2
+
+
+def test_feedback_near_duplicates_detected():
+    items = _feedback_items_t() + [
+        {"id": "f4", "kind": "click", "x": 0.51, "y": 0.63,
+         "text": "sun disc too low here",
+         "severity": "should", "author": "human",
+         "picture_sha": "pic-v2", "seq": 4}]
+    req = feedback_compile({"width": 720, "height": 1280},
+                           items, _feedback_res_t(), "pic-v2")
+    pairs = req["stats"]["near_duplicate_pairs"]
+    assert len(pairs) == 1 and pairs[0][:2] == ["f1", "f4"]
+
+
+def test_feedback_invalid_inputs_refused():
+    _raises(ValueError, "duplicate feedback id",
+            feedback_compile, {"width": 720, "height": 1280},
+            _feedback_items_t() + [_feedback_items_t()[0]])
+    _raises(ValueError, "unknown feedback",
+            feedback_compile, {"width": 720, "height": 1280},
+            _feedback_items_t(),
+            [{"id": "zz", "action": "fixed"}])
+    _raises(ValueError, "resolved twice",
+            feedback_compile, {"width": 720, "height": 1280},
+            _feedback_items_t(),
+            _feedback_res_t() + [_feedback_res_t()[0]])
+    _raises(ValueError, "outside 0..1",
+            feedback_compile, {"width": 720, "height": 1280},
+            [dict(_feedback_items_t()[0], x=1.5)])
+
+
+def test_feedback_svg_and_png_generated():
+    svg = feedback_svg_text({"width": 720, "height": 1280},
+                            _feedback_items_t(),
+                            _feedback_res_t(), "pic-v2")
+    assert svg.startswith("<svg")
+    assert svg.count("<circle") == 3
+    assert "100%%" not in svg
+    png = feedback_png_bytes({"width": 720, "height": 1280},
+                             _feedback_items_t(),
+                             _feedback_res_t(), "pic-v2")
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(png) > 2000
+    assert png == feedback_png_bytes(
+        {"width": 720, "height": 1280},
+        _feedback_items_t(), _feedback_res_t(), "pic-v2")
+
+
+def test_feedback_good_ships_bad_blocks_warn():
+    good = feedback_check(feedback_plan(_feedback_good_t()))
+    assert good["ok"] and good["warnings"] == 0
+    assert good["feedback_ready"] is True
+    assert good["coverage"]["total"] == 6
+    bad = feedback_check(feedback_plan(_feedback_good_t(
+        resolutions=[{"id": "f1", "action": "fixed",
+                      "after_picture_sha": "pic-v1"}],
+        licence="GPL-3.0")))
+    assert bad["errors"] == 2
+    assert bad["feedback_ready"] is False
+    warn = feedback_check(feedback_plan(_feedback_good_t(
+        resolutions=_feedback_res_t()[:2],
+        current_picture_sha="pic-v2")))
+    assert warn["ok"]
+    assert {f["code"] for f in warn["findings"]} == \
+        {"feedback-open-items"}
+
+
+def test_feedback_tampered_rendered_blocks():
+    bundle = _feedback_good_t()
+    bundle["rendered"] = dict(bundle["rendered"],
+                              current_picture_sha="pic-x")
+    result = feedback_check(feedback_plan(bundle))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "feedback-rendered-mismatch"
+
+
+def test_feedback_wired_check_report():
+    good = {"plan": feedback_plan(_feedback_good_t())}
+    wired = check_report(_rel_board(), feedback=good)
+    assert wired["passed"] and wired["errors"] == 0
+    bad = {"plan": feedback_plan(
+        _feedback_good_t(licence="GPL-3.0"))}
+    wired = check_report(_rel_board(), feedback=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "feedback"
+               for f in wired["findings"])
+    assert feedback_report(good["plan"])["by_code"] == {}
+    assert "SHIPS" in feedback_text(good["plan"])
+    _raises(ValueError,
+            "feedback must be a dict with a plan",
+            check_report, _rel_board(),
+            feedback={"text": "x"})
+
+
 
 if __name__ == "__main__":
     import traceback

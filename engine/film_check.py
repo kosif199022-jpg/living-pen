@@ -1373,6 +1373,16 @@ __all__ = [
     "scatter_text",
     "scatter_coverage",
     "SCATTER_GUARANTEES",
+    # Feedback-resolve gate (2026-12-10).
+    "feedback_compile",
+    "feedback_png_bytes",
+    "feedback_svg_text",
+    "feedback_plan",
+    "feedback_check",
+    "feedback_report",
+    "feedback_text",
+    "feedback_coverage",
+    "FEEDBACK_GUARANTEES",
     "INKLAYER_STATUSES",
     "INKLAYER_MAX_STROKES",
     "INKLAYER_MAX_POINTS",
@@ -47263,6 +47273,614 @@ def scatter_coverage():
                  "status": "covered",
                  "note": "PNG sheet + SVG per point"}]}
 
+# --- feedback-resolve lifecycle gate (drawing-mcp model) -----------
+# Model only (MIT per listing, studied run 64/68): a live preview
+# lets the human click/box/note on the picture; the agent reads the
+# feedback (get_feedback) and closes each item (resolve_feedback).
+# The Pen compiles that lifecycle itself: every item is pinned to
+# the picture version the human saw, every resolution must carry
+# evidence (a changed picture for "fixed", a reason for "wontfix",
+# a real target for "duplicate"), open must-fix items block, and
+# stale items (left on an older picture) are measured, never
+# silently dropped. The preview host stays outside.
+FEEDBACK_GUARANTEES = (
+    ("declared", "film and licence declared; preview "
+     "host stays outside the Pen"),
+    ("pinned", "every feedback item is pinned to the "
+     "picture sha the human saw; items left on an older "
+     "picture are counted stale"),
+    ("evidence", "fixed needs a changed after-picture "
+     "sha, wontfix needs a reason, duplicate needs a "
+     "real other item"),
+    ("open-blocks", "an open must-fix item blocks "
+     "shipping; open should/nice items warn"),
+    ("measured", "totals by status/severity/kind, "
+     "resolution rate, oldest open age and near-"
+     "duplicate pairs are measured from the items"),
+    ("rendered", "items rendered as a real PNG sheet "
+     "and SVG, markers coloured by status/severity"),
+)
+FEEDBACK_STATUSES = ("completed", "failed")
+FEEDBACK_MAX_ITEMS = 512
+_FEEDBACK_KINDS = ("click", "box", "note")
+_FEEDBACK_SEVERITIES = ("must", "should", "nice")
+_FEEDBACK_ACTIONS = ("fixed", "wontfix", "duplicate")
+
+
+def _feedback_num(value, where):
+    out = _gate_num_finite(value, where)
+    if not 0.0 <= out <= 1.0:
+        raise ValueError("%s %r outside 0..1" % (where, value))
+    return out
+
+
+def feedback_compile(canvas, items=None, resolutions=None,
+                     current_picture_sha=None):
+    """Compile a preview-feedback lifecycle.
+
+    ``items``: [{id, kind click|box|note, x, y (click/note),
+    rect {x,y,w,h} (box), text, severity must|should|nice,
+    author human|agent, picture_sha, seq}].
+    ``resolutions``: [{id, action fixed|wontfix|duplicate,
+    note, by, after_picture_sha, duplicate_of}].
+    Returns enriched items + measured stats + sha256.
+    Structural problems raise ValueError; semantic problems
+    (open must, fixed without change, ...) are counted in
+    stats for the gate to judge."""
+    import hashlib as _hashlib
+    import json as _json
+    w, h = _scatter_canvas(canvas)
+    items = items or []
+    resolutions = resolutions or []
+    if not isinstance(items, list) \
+            or len(items) > FEEDBACK_MAX_ITEMS:
+        raise ValueError("feedback items 0..%d"
+                         % FEEDBACK_MAX_ITEMS)
+    if not isinstance(resolutions, list) \
+            or len(resolutions) > FEEDBACK_MAX_ITEMS:
+        raise ValueError("feedback resolutions 0..%d"
+                         % FEEDBACK_MAX_ITEMS)
+    seen = {}
+    clean = []
+    for i, raw in enumerate(items):
+        if not isinstance(raw, dict):
+            raise ValueError("feedback item %d must be a dict" % i)
+        fid = str(raw.get("id") or "").strip()
+        if not fid:
+            raise ValueError("feedback item %d needs an id" % i)
+        if fid in seen:
+            raise ValueError("duplicate feedback id %r" % fid)
+        kind = raw.get("kind") or "click"
+        if kind not in _FEEDBACK_KINDS:
+            raise ValueError("feedback kind %r" % (kind,))
+        severity = raw.get("severity") or "should"
+        if severity not in _FEEDBACK_SEVERITIES:
+            raise ValueError("feedback severity %r" % (severity,))
+        author = raw.get("author") or "human"
+        if author not in ("human", "agent"):
+            raise ValueError("feedback author %r" % (author,))
+        text = str(raw.get("text") or "").strip()
+        if not text:
+            raise ValueError("feedback %s needs text" % fid)
+        if kind == "box":
+            rect = _scatter_rect(raw.get("rect"),
+                                 "feedback %s rect" % fid)
+            cx = rect["x"] + rect["w"] / 2.0
+            cy = rect["y"] + rect["h"] / 2.0
+        else:
+            rect = None
+            cx = _feedback_num(raw.get("x"),
+                               "feedback %s x" % fid)
+            cy = _feedback_num(raw.get("y"),
+                               "feedback %s y" % fid)
+        seq = raw.get("seq", i + 1)
+        if isinstance(seq, bool) or not isinstance(seq, int) \
+                or seq < 0:
+            raise ValueError("feedback %s seq" % fid)
+        entry = {"id": fid, "kind": kind, "rect": rect,
+                 "x": round(cx, 6), "y": round(cy, 6),
+                 "x_px": round(cx * w, 2),
+                 "y_px": round(cy * h, 2),
+                 "text": text, "severity": severity,
+                 "author": author,
+                 "picture_sha": str(
+                     raw.get("picture_sha") or "") or None,
+                 "seq": seq, "status": "open",
+                 "resolution": None}
+        seen[fid] = entry
+        clean.append(entry)
+    for raw in resolutions:
+        if not isinstance(raw, dict):
+            raise ValueError("resolution must be a dict")
+        fid = str(raw.get("id") or "").strip()
+        if fid not in seen:
+            raise ValueError(
+                "resolution for unknown feedback %r" % fid)
+        entry = seen[fid]
+        if entry["status"] == "resolved":
+            raise ValueError(
+                "feedback %s resolved twice" % fid)
+        action = raw.get("action")
+        if action not in _FEEDBACK_ACTIONS:
+            raise ValueError("resolution action %r" % (action,))
+        entry["status"] = "resolved"
+        entry["resolution"] = {
+            "action": action,
+            "note": str(raw.get("note") or "").strip(),
+            "by": str(raw.get("by") or "agent"),
+            "after_picture_sha": str(
+                raw.get("after_picture_sha") or "") or None,
+            "duplicate_of": str(
+                raw.get("duplicate_of") or "") or None}
+    current = str(current_picture_sha or "") or None
+    max_seq = max([e["seq"] for e in clean], default=0)
+    for e in clean:
+        e["stale"] = bool(current and e["picture_sha"]
+                          and e["picture_sha"] != current)
+        e["age"] = max_seq - e["seq"]
+        res = e["resolution"]
+        e["evidence_ok"] = None
+        if res:
+            if res["action"] == "fixed":
+                e["evidence_ok"] = bool(
+                    res["after_picture_sha"]
+                    and res["after_picture_sha"]
+                    != e["picture_sha"])
+            elif res["action"] == "wontfix":
+                e["evidence_ok"] = bool(res["note"])
+            else:
+                e["evidence_ok"] = bool(
+                    res["duplicate_of"] in seen
+                    and res["duplicate_of"] != e["id"])
+    pairs = []
+    for a in range(len(clean)):
+        for b in range(a + 1, len(clean)):
+            ea, eb = clean[a], clean[b]
+            dist = ((ea["x"] - eb["x"]) ** 2
+                    + (ea["y"] - eb["y"]) ** 2) ** 0.5
+            wa = set(ea["text"].lower().split())
+            wb = set(eb["text"].lower().split())
+            overlap = len(wa & wb) / max(1, min(len(wa), len(wb)))
+            if dist <= 0.03 and overlap >= 0.5:
+                pairs.append([ea["id"], eb["id"],
+                              round(dist, 4),
+                              round(overlap, 3)])
+    open_items = [e for e in clean if e["status"] == "open"]
+    stats = {
+        "total": len(clean),
+        "resolved": len(clean) - len(open_items),
+        "open": len(open_items),
+        "open_must": sum(1 for e in open_items
+                         if e["severity"] == "must"),
+        "open_should": sum(1 for e in open_items
+                           if e["severity"] == "should"),
+        "open_nice": sum(1 for e in open_items
+                         if e["severity"] == "nice"),
+        "human": sum(1 for e in clean
+                     if e["author"] == "human"),
+        "agent": sum(1 for e in clean
+                     if e["author"] == "agent"),
+        "stale_open": sum(1 for e in open_items if e["stale"]),
+        "unpinned": sum(1 for e in clean
+                        if not e["picture_sha"]),
+        "evidence_missing": sum(
+            1 for e in clean if e["evidence_ok"] is False),
+        "fixed": sum(1 for e in clean if e["resolution"]
+                     and e["resolution"]["action"] == "fixed"),
+        "wontfix": sum(1 for e in clean if e["resolution"]
+                       and e["resolution"]["action"] == "wontfix"),
+        "duplicate": sum(
+            1 for e in clean if e["resolution"]
+            and e["resolution"]["action"] == "duplicate"),
+        "resolution_rate": round(
+            (len(clean) - len(open_items)) / len(clean), 4)
+        if clean else 1.0,
+        "oldest_open_age": max(
+            [e["age"] for e in open_items], default=0),
+        "near_duplicate_pairs": pairs,
+        "by_kind": {k: sum(1 for e in clean
+                           if e["kind"] == k)
+                    for k in _FEEDBACK_KINDS}}
+    result = {"width": w, "height": h,
+              "current_picture_sha": current,
+              "items": clean, "stats": stats}
+    result["sha256"] = _hashlib.sha256(
+        _json.dumps(result, sort_keys=True,
+                    ensure_ascii=False).encode(
+                        "utf-8")).hexdigest()
+    return result
+
+
+def _feedback_colour(entry):
+    if entry["status"] == "resolved":
+        return "#7fc97f" if entry["evidence_ok"] else "#e5a13d"
+    return {"must": "#e5484d", "should": "#f2c14e",
+            "nice": "#6ab0e5"}[entry["severity"]]
+
+
+def feedback_svg_text(canvas, items=None, resolutions=None,
+                      current_picture_sha=None):
+    """Feedback markers as SVG over the canvas."""
+    from xml.sax.saxutils import escape as _escape
+    req = feedback_compile(canvas, items, resolutions,
+                           current_picture_sha)
+    w, h = req["width"], req["height"]
+    lines = ['<svg xmlns="http://www.w3.org/2000/svg" '
+             'width="%d" height="%d" viewBox="0 0 %d %d">'
+             % (w, h, w, h),
+             '<rect width="100%" height="100%" '
+             'fill="#101018"/>',
+             '<title>%s</title>' % _escape(
+                 "feedback %d open / %d total"
+                 % (req["stats"]["open"],
+                    req["stats"]["total"]))]
+    for e in req["items"]:
+        colour = _feedback_colour(e)
+        if e["rect"]:
+            r = e["rect"]
+            lines.append(
+                '<rect x="%.2f" y="%.2f" width="%.2f" '
+                'height="%.2f" fill="none" stroke="%s" '
+                'stroke-width="3"/>'
+                % (r["x"] * w, r["y"] * h, r["w"] * w,
+                   r["h"] * h, colour))
+        lines.append(
+            '<circle cx="%.2f" cy="%.2f" r="14" '
+            'fill="%s" opacity="0.9"/>'
+            % (e["x_px"], e["y_px"], colour))
+        lines.append(
+            '<text x="%.2f" y="%.2f" font-size="16" '
+            'fill="#101018" text-anchor="middle">%s</text>'
+            % (e["x_px"], e["y_px"] + 5,
+               _escape(e["id"][:3])))
+    lines.append("</svg>")
+    return "\n".join(lines) + "\n"
+
+
+def feedback_png_bytes(canvas, items=None, resolutions=None,
+                       current_picture_sha=None):
+    """Contact sheet: markers left, lifecycle stats right."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = feedback_compile(canvas, items, resolutions,
+                           current_picture_sha)
+    img = Image.new("RGB", (960, 540), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    ox, oy, gw, gh = 40, 30, 300, 460
+    sx, sy = gw / req["width"], gh / req["height"]
+    draw.rectangle([ox, oy, ox + gw, oy + gh],
+                   outline=(90, 90, 110))
+    # simple dawn scene so markers sit on a picture
+    draw.ellipse([ox + 110, oy + 300, ox + 190, oy + 380],
+                 fill=(242, 193, 78))
+    draw.rectangle([ox, oy + 380, ox + gw, oy + gh],
+                   fill=(38, 52, 44))
+    for e in req["items"]:
+        colour = _feedback_colour(e)
+        rgb = tuple(int(colour[i:i + 2], 16)
+                    for i in (1, 3, 5))
+        if e["rect"]:
+            r = e["rect"]
+            draw.rectangle(
+                [ox + r["x"] * gw, oy + r["y"] * gh,
+                 ox + (r["x"] + r["w"]) * gw,
+                 oy + (r["y"] + r["h"]) * gh],
+                outline=rgb, width=2)
+        x, y = ox + e["x"] * gw, oy + e["y"] * gh
+        draw.ellipse([x - 11, y - 11, x + 11, y + 11],
+                     fill=rgb)
+        draw.text((x - 7, y - 6), e["id"][:3],
+                  fill=(16, 16, 24))
+    st = req["stats"]
+    rows = [
+        "feedback %d total  %d resolved  %d open"
+        % (st["total"], st["resolved"], st["open"]),
+        "open must/should/nice %d/%d/%d"
+        % (st["open_must"], st["open_should"],
+           st["open_nice"]),
+        "fixed %d  wontfix %d  duplicate %d"
+        % (st["fixed"], st["wontfix"], st["duplicate"]),
+        "resolution rate %.2f" % st["resolution_rate"],
+        "stale open %d  unpinned %d"
+        % (st["stale_open"], st["unpinned"]),
+        "evidence missing %d" % st["evidence_missing"],
+        "human %d  agent %d" % (st["human"], st["agent"]),
+        "kinds %s" % (st["by_kind"],),
+        "near-duplicate pairs %d"
+        % len(st["near_duplicate_pairs"]),
+        "oldest open age %d" % st["oldest_open_age"],
+    ]
+    for i, row in enumerate(rows):
+        draw.text((400, 40 + i * 26), row,
+                  fill=(200, 200, 215))
+    for i, e in enumerate(req["items"][:8]):
+        draw.text((400, 320 + i * 24),
+                  "%s [%s/%s] %s" % (e["id"], e["status"],
+                                     e["severity"],
+                                     e["text"][:34]),
+                  fill=(180, 180, 195))
+    draw.text((40, 505),
+              "feedback: %d/%d resolved sha %s"
+              % (st["resolved"], st["total"],
+                 req["sha256"][:16]),
+              fill=(180, 180, 195))
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _feedback_kwargs(d):
+    return {"items": d.get("items"),
+            "resolutions": d.get("resolutions"),
+            "current_picture_sha":
+                d.get("current_picture_sha")}
+
+
+def _feedback_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint,
+            guarantee="declared"):
+        findings.append({"code": code,
+                         "severity": severity,
+                         "message": message,
+                         "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else None
+    if not isinstance(film, dict) \
+            or not str(film.get("name") or "").strip():
+        add("feedback-film-undeclared", "error",
+            "film name not declared", "declare film {name}")
+    licence = str(d.get("licence") or "").strip().lower()
+    if licence != "mit":
+        add("feedback-licence", "error",
+            "licence %r is not the declared MIT"
+            % (d.get("licence"),),
+            "declare the model licence; the preview "
+            "host stays outside")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = feedback_compile(d.get("canvas"),
+                                 **_feedback_kwargs(d))
+    except (ValueError, TypeError) as exc:
+        add("feedback-invalid-input", "error", str(exc),
+            "declare items/resolutions inside budget",
+            "pinned")
+        proof = None
+    if proof is not None:
+        st = proof["stats"]
+        facts = {"total": st["total"],
+                 "resolved": st["resolved"],
+                 "open": st["open"],
+                 "open_must": st["open_must"],
+                 "stale_open": st["stale_open"],
+                 "evidence_missing":
+                     st["evidence_missing"],
+                 "resolution_rate": st["resolution_rate"],
+                 "sha256": proof["sha256"]}
+        if st["total"] == 0:
+            add("feedback-none", "warning",
+                "no feedback items recorded",
+                "a preview round with zero notes is "
+                "possible but worth confirming", "measured")
+        if st["open_must"]:
+            add("feedback-open-must", "error",
+                "%d open must-fix item(s) block shipping"
+                % st["open_must"],
+                "fix them or resolve with evidence",
+                "open-blocks")
+        if st["open_should"] or st["open_nice"]:
+            add("feedback-open-items", "warning",
+                "%d open should/nice item(s) remain"
+                % (st["open_should"] + st["open_nice"]),
+                "resolve or consciously carry them",
+                "open-blocks")
+        if st["evidence_missing"]:
+            add("feedback-evidence", "error",
+                "%d resolution(s) lack evidence (fixed "
+                "without a changed picture, wontfix "
+                "without a reason, or duplicate of "
+                "nothing)" % st["evidence_missing"],
+                "attach after_picture_sha / reason / "
+                "duplicate_of", "evidence")
+        if st["stale_open"]:
+            add("feedback-stale-open", "warning",
+                "%d open item(s) were left on an older "
+                "picture" % st["stale_open"],
+                "re-check them against the current "
+                "picture", "pinned")
+        if st["unpinned"]:
+            add("feedback-unpinned", "warning",
+                "%d item(s) carry no picture sha"
+                % st["unpinned"],
+                "pin every item to the picture seen",
+                "pinned")
+        if st["near_duplicate_pairs"]:
+            add("feedback-near-duplicates", "warning",
+                "%d near-duplicate pair(s) %s"
+                % (len(st["near_duplicate_pairs"]),
+                   st["near_duplicate_pairs"][:3]),
+                "resolve one as duplicate of the other",
+                "measured")
+        if complete:
+            if rendered != proof:
+                add("feedback-rendered-mismatch", "error",
+                    "rendered feedback differs from "
+                    "feedback_compile output",
+                    "ship feedback_compile(...) verbatim",
+                    "pinned")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in FEEDBACK_STATUSES:
+        add("feedback-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed", "declared")
+    elif status == "failed":
+        add("feedback-output-failed", "error",
+            "feedback marked failed",
+            "re-run the preview round; do not ship",
+            "declared")
+    return findings, complete, verified, facts
+
+
+def _feedback_apply_accepted(raw, accepted):
+    final = []
+    known = {f["code"] for f in raw}
+    accepted_codes = set()
+    for entry in accepted or []:
+        if not isinstance(entry, dict) \
+                or not str(entry.get("reason") or "").strip():
+            final.append({
+                "code": "feedback-accept-no-reason",
+                "severity": "error",
+                "message": "accepted finding without a "
+                           "reason",
+                "hint": "give a reason for every waiver",
+                "guarantee": "accepted"})
+            continue
+        code = entry.get("code")
+        if code not in known:
+            final.append({
+                "code": "feedback-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted unknown code %r"
+                           % (code,),
+                "hint": "waive only findings that exist",
+                "guarantee": "accepted"})
+            continue
+        accepted_codes.add(code)
+    waived = sorted(accepted_codes)
+    final.extend(f for f in raw
+                 if f["code"] not in accepted_codes)
+    return final, waived
+
+
+def _feedback_evaluate(d):
+    raw, complete, verified, facts = \
+        _feedback_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) else []
+    final, waived = _feedback_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _feedback_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("feedback bundle must be a dict")
+    out = {"film": d.get("film"),
+           "licence": d.get("licence"),
+           "canvas": d.get("canvas")}
+    out.update(_feedback_kwargs(d))
+    out.update({"rendered": d.get("rendered"),
+                "status": d.get("status", "completed"),
+                "accepted": d.get("accepted") or []})
+    return out
+
+
+def feedback_plan(d):
+    """Plan the feedback-resolve gate. ``d`` is {"film":
+    {"name"}, "licence", "canvas", "items",
+    "resolutions", "current_picture_sha", "rendered":
+    <feedback_compile output>, "status",
+    "accepted": [...]}. Ready needs zero errors AND
+    completeness AND verification."""
+    normalised = _feedback_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _feedback_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "feedback", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "feedback_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "feedback_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def feedback_check(plan):
+    """Validate a :func:`feedback_plan` dict; findings
+    are re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "feedback":
+        raise ValueError("not a feedback_plan dict")
+    findings, waived, complete, verified, facts = \
+        _feedback_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "feedback_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "feedback_verified": verified,
+            "facts": facts,
+            "coverage": feedback_coverage()}
+
+
+def feedback_report(plan):
+    """Gate result + per-code counts for one job."""
+    result = feedback_check(plan)
+    by_code = {}
+    for f in result["findings"]:
+        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+    result["by_code"] = by_code
+    result["text"] = feedback_text(plan)
+    return result
+
+
+def feedback_text(plan):
+    """One-line summary + one line per finding."""
+    result = feedback_check(plan)
+    lines = ["feedback: %d error(s), %d warning(s), "
+             "feedback_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["feedback_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def feedback_coverage():
+    """The six feedback guarantees, all enforced, plus
+    honest pipeline coverage: the Pen compiles the
+    lifecycle, measures staleness/evidence/openness
+    itself and renders PNG+SVG; the preview host
+    stays outside."""
+    return {"total": len(FEEDBACK_GUARANTEES),
+            "enforced": len(FEEDBACK_GUARANTEES),
+            "guarantees": [g[0] for g in FEEDBACK_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, licence"},
+                {"stage": "pinned", "status": "covered",
+                 "note": "picture sha per item, stale "
+                         "counted"},
+                {"stage": "evidence", "status": "covered",
+                 "note": "changed picture / reason / "
+                         "duplicate target"},
+                {"stage": "open-blocks", "status": "covered",
+                 "note": "open must blocks, rest warns"},
+                {"stage": "measured", "status": "covered",
+                 "note": "rates, ages, near-duplicates"},
+                {"stage": "rendered", "status": "covered",
+                 "note": "PNG sheet + SVG markers"}]}
+
+
 
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
@@ -47334,7 +47952,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      paintback=None,
                      brushstudio=None,
                      poseguide=None,
-                     scatter=None):
+                     scatter=None,
+                     feedback=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -49174,6 +49793,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if feedback is not None:
+        bundle = feedback
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "feedback must be a dict with a plan")
+        for finding in feedback_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "feedback", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -49250,7 +49882,8 @@ def check_report(board, layers=(), shot_tests=None,
                  paintback=None,
                  brushstudio=None,
                  poseguide=None,
-                 scatter=None) -> dict:
+                 scatter=None,
+                 feedback=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -49358,7 +49991,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 paintback=paintback,
                                 brushstudio=brushstudio,
                                 poseguide=poseguide,
-                                scatter=scatter)
+                                scatter=scatter,
+                                feedback=feedback)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
