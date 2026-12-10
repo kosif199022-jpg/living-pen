@@ -3662,4 +3662,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **992/992** (was 982, 10 new), py_compile clean, demo exit 0 (full suite not re-run).
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Discovery:** 1 new lead grep-verified absent (UmutFarukDilli/spine-mcp, licence to verify). Discovery log 6,537→6,539.
+- **Upload:** main web UI 18:53-18:56, HEAD 37190d1 held 1,976; engine 28033e2+proof 2be68de+root SKILL 1aefd7b+skill SKILL 760a810+docs api 142d0a7+skill refs fc6cb18; HEAD fc6cb18, 1,982 commits, poseguide_compile verified live on main. (uploaded repo-log carries @@UPLOAD@@ placeholder; completed line local only)
+
+## Dev run 70 — 2026-12-10 ~19:01 +03 (rotation (a) engine)
+- **Slice (drawing-mcp `draw_scatter`, MIT per listing, queued lead — contract only, studio host outside):** searched first — no scatter-placement gate existed: `scatter_compile` (in-code splitmix64 PRNG byte-stable; grid poisson-disc min-distance rejection; uniform/linear-y/radial falloff verified by band densities; exclusion rects violations counted; size/rotation/opacity ranges; perspective size-y correlation/slope; count ≤5000, exclusions ≤64) + `scatter_png_bytes` sheet + `scatter_svg_text` + `SCATTER_GUARANTEES` (6) + `scatter_plan/check/report/text/coverage`; wired opt-in `scatter`, demo section 111 (220/220 dawn leaves seed 20261210, min pair 28.01px, bands [54, 69, 97], size-y corr 0.598, exclusion violations 0 SHIPS; bad impossible-density+GPL 2 BLOCKED; warn no-exclusions; sheet visually checked).
+- **Proof:** `film_scatter_report.json` sha256 `4eb595e1…` + `film_scatter_placements.json` `14f7253a…` + `film_scatter_dawn.svg` `42c7a446…` + `film_scatter_sheet.png` `dbb1a82a…` byte-identical build==skill==program.
+- **Tests:** check_v2 **1002/1002** (was 992, 10 new), py_compile clean, demo exit 0 (full suite not re-run).
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
