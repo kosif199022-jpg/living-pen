@@ -697,6 +697,17 @@ from film_check import (
     aidemo_report,
     aidemo_text,
     AIDEMO_GUARANTEES,
+    demoreel_compile,
+    demoreel_at,
+    demoreel_png_bytes,
+    demoreel_svg_text,
+    demoreel_chapters_text,
+    demoreel_manifest_text,
+    demoreel_plan,
+    demoreel_check,
+    demoreel_report,
+    demoreel_text,
+    DEMOREEL_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -16915,6 +16926,103 @@ def _draw_aidemo_sheet(good):
     return img
 
 
+def _demoreel_segments_demo():
+    return [
+        {"id": "open", "source_start": 0.0,
+         "source_end": 4.0, "speed": 1.0, "mark": "Open",
+         "caption": "we open the dawn board",
+         "zoom": [{"at": 0.0, "x": 0.5, "y": 0.5,
+                   "scale": 1.0},
+                  {"at": 1.0, "x": 0.65, "y": 0.2,
+                   "scale": 1.4}],
+         "callout": {"text": "the board", "x": 0.5,
+                     "y": 0.5}},
+        {"id": "search", "source_start": 4.0,
+         "source_end": 10.0, "speed": 2.0,
+         "mark": "Search",
+         "caption": "search runs at double speed",
+         "zoom": [{"at": 0.0, "x": 0.75, "y": 0.11,
+                   "scale": 1.6},
+                  {"at": 1.0, "x": 0.75, "y": 0.11,
+                   "scale": 1.6}],
+         "callout": {"text": "search box", "x": 0.75,
+                     "y": 0.11}},
+        {"id": "results", "source_start": 10.0,
+         "source_end": 16.0, "speed": 1.5,
+         "mark": "Results",
+         "caption": "the results show the reel",
+         "zoom": [{"at": 0.0, "x": 0.35, "y": 0.45,
+                   "scale": 1.3},
+                  {"at": 1.0, "x": 0.35, "y": 0.45,
+                   "scale": 1.3}],
+         "callout": {"text": "results", "x": 0.35,
+                     "y": 0.45}},
+        {"id": "publish", "source_start": 16.0,
+         "source_end": 20.0, "speed": 1.0,
+         "mark": "Publish",
+         "caption": "and publish the finished reel",
+         "zoom": [{"at": 0.0, "x": 0.87, "y": 0.88,
+                   "scale": 1.8},
+                  {"at": 1.0, "x": 0.87, "y": 0.88,
+                   "scale": 1.8}],
+         "callout": {"text": "publish", "x": 0.87,
+                     "y": 0.88}}]
+
+
+def _demoreel_bundle(**over):
+    bundle = {"board": {"name": "dawn-reel"},
+              "licence": "MIT", "title": "dawn-reel",
+              "segments": _demoreel_segments_demo(),
+              "width": 1280, "height": 720, "fps": 30,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = demoreel_compile(
+            bundle["title"], bundle["segments"],
+            bundle["width"], bundle["height"],
+            bundle["fps"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_demoreel():
+    return {"plan": demoreel_plan(_demoreel_bundle())}
+
+
+def bad_demoreel():
+    segments = _demoreel_segments_demo()
+    for seg in segments:
+        seg["mark"] = ""
+    return {"plan": demoreel_plan(_demoreel_bundle(
+        licence="GPL-3.0", segments=segments))}
+
+
+def warn_demoreel():
+    segments = _demoreel_segments_demo()
+    segments[2]["mark"] = ""
+    return {"plan": demoreel_plan(
+        _demoreel_bundle(segments=segments))}
+
+
+def _draw_demoreel_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(demoreel_png_bytes(
+        "dawn-reel", _demoreel_segments_demo(),
+        1280, 720, 30)))
+    width, height = strip.width, strip.height + 190
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in DEMOREEL_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -24268,7 +24376,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 91
+    assert _fc_src.count("return _gate_report(") == 92
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -24528,7 +24636,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 82
+    assert _gt_src.count("return _gate_text(") == 83
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -24816,7 +24924,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 70
+    assert _gp_src.count("return _gate_plan(") == 71
     assert _gp_src.count('kind + "_ready":') == 1
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -25001,6 +25109,77 @@ def main():
         OUT_DIR, "film_aidemo_sheet.png")
     ad_sheet_img.save(ad_sheet_path)
     print("aidemo sheet:", ad_sheet_path)
+    # 128. Scenario-reel gate: recorded segments to reel.
+    dr_good = good_demoreel()
+    dr_bad = bad_demoreel()
+    dr_warn = warn_demoreel()
+    for label, bundle in (("good", dr_good),
+                          ("bad", dr_bad),
+                          ("warn", dr_warn)):
+        print("demoreel", label,
+              demoreel_text(bundle["plan"]).splitlines()[0])
+    assert demoreel_check(dr_good["plan"])["ok"]
+    assert demoreel_check(dr_good["plan"])["warnings"] == 0
+    assert demoreel_check(dr_bad["plan"])["errors"] == 2
+    assert demoreel_check(dr_warn["plan"])["ok"]
+    dr_rendered = dr_good["plan"]["rendered"]
+    assert dr_rendered["stats"]["segments"] == 4
+    assert dr_rendered["stats"]["duration_s"] == 15.0
+    assert dr_rendered["stats"]["source_duration_s"] == 20.0
+    assert dr_rendered["stats"]["frames"] == 450
+    assert dr_rendered["stats"]["marks"] == 4
+    dr_at = demoreel_at(
+        "dawn-reel", _demoreel_segments_demo(), 5.5,
+        1280, 720, 30)
+    assert dr_at["segment"] == "search"
+    assert dr_at["source_time_s"] == 7.0
+    assert dr_at["frame"] == 165
+    dr_reports = {
+        "good": demoreel_report(dr_good["plan"]),
+        "bad": demoreel_report(dr_bad["plan"]),
+        "warn": demoreel_report(dr_warn["plan"]),
+        "at_5_5": dr_at,
+    }
+    dr_report_path = os.path.join(
+        OUT_DIR, "film_demoreel_report.json")
+    with open(dr_report_path, "w", encoding="utf-8") as fh:
+        json.dump(dr_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("demoreel report:", dr_report_path)
+    dr_reel_path = os.path.join(
+        OUT_DIR, "film_demoreel_reel.json")
+    with open(dr_reel_path, "w", encoding="utf-8") as fh:
+        json.dump(dr_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("demoreel reel:", dr_reel_path)
+    dr_svg_path = os.path.join(
+        OUT_DIR, "film_demoreel_dawn.svg")
+    with open(dr_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(demoreel_svg_text(
+            "dawn-reel", _demoreel_segments_demo(),
+            1280, 720, 30))
+    print("demoreel svg:", dr_svg_path)
+    dr_chapters_path = os.path.join(
+        OUT_DIR, "film_demoreel_chapters.txt")
+    with open(dr_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(demoreel_chapters_text(
+            "dawn-reel", _demoreel_segments_demo(),
+            1280, 720, 30))
+    print("demoreel chapters:", dr_chapters_path)
+    dr_manifest_path = os.path.join(
+        OUT_DIR, "film_demoreel_manifest.txt")
+    with open(dr_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(demoreel_manifest_text(
+            "dawn-reel", _demoreel_segments_demo(),
+            1280, 720, 30))
+    print("demoreel manifest:", dr_manifest_path)
+    dr_sheet_img = _draw_demoreel_sheet(dr_good)
+    dr_sheet_path = os.path.join(
+        OUT_DIR, "film_demoreel_sheet.png")
+    dr_sheet_img.save(dr_sheet_path)
+    print("demoreel sheet:", dr_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

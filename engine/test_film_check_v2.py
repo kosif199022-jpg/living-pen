@@ -19681,9 +19681,9 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 91
+    assert src.count("return _gate_report(") == 92
     assert src.count('by_code[f["code"]]') == 1
-    assert src.count("\n") < 57000  # vertfilm gate growth
+    assert src.count("\n") < 58000  # vertfilm gate growth
 
 
 def test_gate_report_deadcode_clean():
@@ -20719,9 +20719,9 @@ def test_gate_text_report_wiring_unchanged():
 def test_gate_text_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_text(") == 82
+    assert src.count("return _gate_text(") == 83
     assert src.count('result[kind + "_ready"]') == 1
-    assert src.count("\n") < 57000  # demostudio gate growth
+    assert src.count("\n") < 58000  # demostudio gate growth
 
 
 def test_gate_text_deadcode_clean():
@@ -20934,7 +20934,7 @@ def test_coordgrid_warn_tamper_and_wiring():
     assert "coordgrid_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "coordgrid=coordgrid" in src
-    assert src.count("return _gate_text(") == 82
+    assert src.count("return _gate_text(") == 83
 
 
 from film_check import (algostory_compile,
@@ -21130,8 +21130,8 @@ def test_algostory_tamper_and_wiring():
     assert "algostory_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "algostory=algostory" in src
-    assert src.count("return _gate_text(") == 82
-    assert src.count("return _gate_report(") == 91
+    assert src.count("return _gate_text(") == 83
+    assert src.count("return _gate_report(") == 92
 
 
 from film_check import (liveboard_compile,
@@ -21347,8 +21347,8 @@ def test_liveboard_tamper_and_wiring():
     assert "liveboard_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "liveboard=liveboard" in src
-    assert src.count("return _gate_text(") == 82
-    assert src.count("return _gate_report(") == 91
+    assert src.count("return _gate_text(") == 83
+    assert src.count("return _gate_report(") == 92
 
 
 
@@ -21550,8 +21550,8 @@ def test_vertfilm_tamper_and_wiring():
     assert "vertfilm_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "vertfilm=vertfilm" in src
-    assert src.count("return _gate_text(") == 82
-    assert src.count("return _gate_report(") == 91
+    assert src.count("return _gate_text(") == 83
+    assert src.count("return _gate_report(") == 92
 
 
 
@@ -21767,8 +21767,8 @@ def test_demostudio_tamper_and_wiring():
     assert "demostudio_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demostudio=demostudio" in src
-    assert src.count("return _gate_text(") == 82
-    assert src.count("return _gate_report(") == 91
+    assert src.count("return _gate_text(") == 83
+    assert src.count("return _gate_report(") == 92
 
 
 # --- audit run 84: gate *_plan collapse ---------------------------
@@ -21820,9 +21820,9 @@ def test_gate_plan_demostudio_exact_equivalence():
 def test_gate_plan_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 70
+    assert src.count("return _gate_plan(") == 71
     assert src.count('kind + "_ready":') == 1
-    assert src.count("\n") < 57000
+    assert src.count("\n") < 58000
 
 
 def test_gate_plan_deadcode_clean():
@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1274
+    assert audit["top_level_defs"] == 1293
 
 
 
@@ -22084,9 +22084,9 @@ def test_animatic_tamper_and_wiring():
     assert "animatic_seek" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "animatic=animatic" in src
-    assert src.count("return _gate_text(") == 82
-    assert src.count("return _gate_report(") == 91
-    assert src.count("return _gate_plan(") == 70
+    assert src.count("return _gate_text(") == 83
+    assert src.count("return _gate_report(") == 92
+    assert src.count("return _gate_plan(") == 71
 
 
 from film_check import (aidemo_compile,
@@ -22295,9 +22295,238 @@ def test_aidemo_tamper_and_wiring():
     assert "aidemo_cursor_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "aidemo=aidemo" in src
-    assert src.count("return _gate_text(") == 82
-    assert src.count("return _gate_report(") == 91
-    assert src.count("return _gate_plan(") == 70
+    assert src.count("return _gate_text(") == 83
+    assert src.count("return _gate_report(") == 92
+    assert src.count("return _gate_plan(") == 71
+
+
+
+from film_check import (demoreel_compile,
+                        demoreel_at,
+                        demoreel_png_bytes,
+                        demoreel_svg_text,
+                        demoreel_chapters_text,
+                        demoreel_manifest_text,
+                        demoreel_plan,
+                        demoreel_check,
+                        demoreel_report,
+                        demoreel_text)
+
+
+def _demoreel_segments_t():
+    return [
+        {"id": "open", "source_start": 0.0,
+         "source_end": 4.0, "speed": 1.0, "mark": "Open",
+         "caption": "we open the dawn board",
+         "zoom": [{"at": 0.0, "x": 0.5, "y": 0.5,
+                   "scale": 1.0},
+                  {"at": 1.0, "x": 0.65, "y": 0.2,
+                   "scale": 1.4}],
+         "callout": {"text": "the board", "x": 0.5,
+                     "y": 0.5}},
+        {"id": "search", "source_start": 4.0,
+         "source_end": 10.0, "speed": 2.0,
+         "mark": "Search",
+         "caption": "search runs at double speed",
+         "zoom": [{"at": 0.0, "x": 0.75, "y": 0.11,
+                   "scale": 1.6}],
+         "callout": {"text": "search box", "x": 0.75,
+                     "y": 0.11}},
+        {"id": "results", "source_start": 10.0,
+         "source_end": 16.0, "speed": 1.5,
+         "mark": "Results",
+         "caption": "the results show the reel",
+         "zoom": [{"at": 0.0, "x": 0.35, "y": 0.45,
+                   "scale": 1.3}],
+         "callout": {"text": "results", "x": 0.35,
+                     "y": 0.45}},
+        {"id": "publish", "source_start": 16.0,
+         "source_end": 20.0, "speed": 1.0,
+         "mark": "Publish",
+         "caption": "and publish the finished reel",
+         "zoom": [{"at": 0.0, "x": 0.87, "y": 0.88,
+                   "scale": 1.8}],
+         "callout": {"text": "publish", "x": 0.87,
+                     "y": 0.88}}]
+
+
+def _demoreel_good_t(**over):
+    bundle = {"board": {"name": "dawn-reel"},
+              "licence": "MIT", "title": "dawn-reel",
+              "segments": _demoreel_segments_t(),
+              "width": 1280, "height": 720, "fps": 30,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = demoreel_compile(
+            bundle["title"], bundle["segments"],
+            bundle["width"], bundle["height"],
+            bundle["fps"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_demoreel_compile_tiles_and_speeds():
+    req = demoreel_compile("dawn-reel",
+                           _demoreel_segments_t(),
+                           1280, 720, 30)
+    assert [s["start_s"] for s in req["segments"]] == [
+        0.0, 4.0, 7.0, 11.0]
+    assert req["stats"]["duration_s"] == 15.0
+    assert req["stats"]["source_duration_s"] == 20.0
+    assert req["stats"]["frames"] == 450
+    assert req["stats"]["marks"] == 4
+    assert req["marks"][1]["time_s"] == 4.0
+    again = demoreel_compile("dawn-reel",
+                             _demoreel_segments_t(),
+                             1280, 720, 30)
+    assert req["sha256"] == again["sha256"]
+
+
+def test_demoreel_at_maps_source_and_zoom():
+    hit = demoreel_at("dawn-reel",
+                      _demoreel_segments_t(), 5.5,
+                      1280, 720, 30)
+    assert hit["segment"] == "search"
+    assert hit["source_time_s"] == 7.0
+    assert hit["frame"] == 165
+    assert hit["zoom"]["scale"] == 1.6
+    opening = demoreel_at("dawn-reel",
+                          _demoreel_segments_t(), 2.0,
+                          1280, 720, 30)
+    assert 1.0 < opening["zoom"]["scale"] < 1.4
+    for bad_t in (-0.1, 15.0, 99.0):
+        try:
+            demoreel_at("dawn-reel",
+                        _demoreel_segments_t(), bad_t,
+                        1280, 720, 30)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(bad_t)
+
+
+def test_demoreel_zoom_crop_clamped():
+    req = demoreel_compile("dawn-reel",
+                           _demoreel_segments_t(),
+                           1280, 720, 30)
+    crop = req["segments"][3]["zoom"][0]["crop"]
+    assert 0.0 <= crop["x"]
+    assert crop["x"] + crop["w"] <= 1.0
+    assert crop["y"] + crop["h"] <= 1.0
+    assert req["stats"]["max_zoom"] == 1.8
+    assert req["stats"]["caption_coverage"] == 1.0
+
+
+def test_demoreel_invalid_inputs_raise():
+    segments = _demoreel_segments_t()
+    for bad in (
+            ("", segments, 1280, 720, 30),
+            ("t", [], 1280, 720, 30),
+            ("t", segments + segments[:1], 1280, 720, 30),
+            ("t", [dict(segments[0], source_end=0.0)],
+             1280, 720, 30),
+            ("t", [dict(segments[0], speed=0.0)],
+             1280, 720, 30),
+            ("t", [dict(segments[0], zoom=[
+                {"at": 2.0, "x": 0.5, "y": 0.5,
+                 "scale": 1.5}])], 1280, 720, 30)):
+        try:
+            demoreel_compile(*bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(bad)
+
+
+def test_demoreel_png_svg_chapters_manifest():
+    png = demoreel_png_bytes("dawn-reel",
+                             _demoreel_segments_t(),
+                             1280, 720, 30)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    svg = demoreel_svg_text("dawn-reel",
+                            _demoreel_segments_t(),
+                            1280, 720, 30)
+    assert svg.startswith("<svg")
+    assert "4 segments" in svg and "450 frames" in svg
+    chapters = demoreel_chapters_text(
+        "dawn-reel", _demoreel_segments_t(),
+        1280, 720, 30)
+    assert "START=4000" in chapters
+    assert "title=Search" in chapters
+    manifest = demoreel_manifest_text(
+        "dawn-reel", _demoreel_segments_t(),
+        1280, 720, 30)
+    assert "segment search trim 4.000 10.000" in manifest
+    assert "setpts 0.500" in manifest
+
+
+def test_demoreel_good_plan_ships():
+    check = demoreel_check(
+        demoreel_plan(_demoreel_good_t()))
+    assert check["ok"] and check["errors"] == 0
+    assert check["warnings"] == 0
+    assert check["demoreel_ready"]
+    assert check["coverage"]["enforced"] == 6
+
+
+def test_demoreel_bad_blocks_two():
+    segments = _demoreel_segments_t()
+    for seg in segments:
+        seg["mark"] = ""
+    check = demoreel_check(demoreel_plan(
+        _demoreel_good_t(licence="GPL-3.0",
+                         segments=segments)))
+    assert check["errors"] == 2
+    codes = {f["code"] for f in check["findings"]}
+    assert codes == {"demoreel-licence",
+                     "demoreel-no-marks"}
+
+
+def test_demoreel_warn_unmarked_ships():
+    segments = _demoreel_segments_t()
+    segments[2]["mark"] = ""
+    check = demoreel_check(demoreel_plan(
+        _demoreel_good_t(segments=segments)))
+    assert check["ok"] and check["warnings"] == 1
+    assert check["findings"][0]["code"] == (
+        "demoreel-unmarked")
+
+
+def test_demoreel_overlap_and_outside_block():
+    segments = _demoreel_segments_t()
+    segments[1]["source_start"] = 3.0
+    segments[3]["callout"] = {
+        "text": "publish", "x": 1.4, "y": 0.5}
+    check = demoreel_check(demoreel_plan(
+        _demoreel_good_t(segments=segments)))
+    assert not check["ok"]
+    codes = {f["code"] for f in check["findings"]}
+    assert "demoreel-source-overlap" in codes
+    assert "demoreel-callout-outside" in codes
+
+
+def test_demoreel_tamper_and_wiring():
+    tampered = _demoreel_good_t()
+    tampered["rendered"] = dict(tampered["rendered"],
+                                sha256="0" * 64)
+    bad = demoreel_check(demoreel_plan(tampered))
+    assert bad["errors"] == 1
+    assert bad["findings"][0]["code"] == (
+        "demoreel-rendered-mismatch")
+    report = demoreel_report(
+        demoreel_plan(_demoreel_good_t()))
+    assert report["by_code"] == {}
+    assert report["text"].startswith("demoreel:")
+    import film_check as fc
+    assert "demoreel_compile" in fc.__all__
+    assert "demoreel_at" in fc.__all__
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert "demoreel=demoreel" in src
+    assert src.count("return _gate_text(") == 83
+    assert src.count("return _gate_report(") == 92
+    assert src.count("return _gate_plan(") == 71
 
 
 if __name__ == "__main__":
