@@ -1403,6 +1403,16 @@ __all__ = [
     "snaplook_text",
     "snaplook_coverage",
     "SNAPLOOK_GUARANTEES",
+    # Diagram read-back gate (2026-12-10).
+    "readback_compile",
+    "readback_png_bytes",
+    "readback_svg_text",
+    "readback_plan",
+    "readback_check",
+    "readback_report",
+    "readback_text",
+    "readback_coverage",
+    "READBACK_GUARANTEES",
     "INKLAYER_STATUSES",
     "INKLAYER_MAX_STROKES",
     "INKLAYER_MAX_POINTS",
@@ -48613,6 +48623,701 @@ def snaplook_coverage():
 
 
 
+# --- Diagram read-back gate (dev-10min run 75) ---------------------
+# next-ai-drawio model (licence to verify; contract only, host
+# outside, no code/data copied): the agent draws a diagram, the
+# human hand-edits it on the live canvas, and before the agent
+# touches it again it must READ BACK the current state -- diffed
+# against its own last version, human changes outlined, and the
+# pre-edit version restorable. Feedback/inklayer/cosprite cover
+# notes and strokes; nothing diffed a node/edge diagram version
+# chain or proved the agent saw the human's edits.
+READBACK_GUARANTEES = (
+    ("declared", "film declared; licence contract-only "
+     "(source licence unverified, host stays outside)"),
+    ("readback", "the version read back is the latest "
+     "canvas state, hashed node/edge by node/edge"),
+    ("diffed", "human edits since the agent's last "
+     "version diffed: added/removed/moved/relabelled/"
+     "resized nodes, added/removed/retargeted edges"),
+    ("outlined", "every changed element outlined for a "
+     "declared number of seconds with a change bbox"),
+    ("restorable", "the agent's pre-edit version is "
+     "pinned by hash; undo steps to it counted"),
+    ("rendered", "read-back diagram rendered as a real "
+     "PNG sheet and SVG with changes outlined"),
+)
+READBACK_STATUSES = ("completed", "failed")
+READBACK_MAX_VERSIONS = 32
+READBACK_MAX_NODES = 512
+READBACK_MAX_EDGES = 1024
+
+
+def _readback_num(value, what):
+    if isinstance(value, bool) or not isinstance(
+            value, (int, float)):
+        raise ValueError("%s must be a number" % what)
+    out = float(value)
+    if out != out or out in (float("inf"), float("-inf")):
+        raise ValueError("%s must be finite" % what)
+    return out
+
+
+def _readback_version(raw):
+    import hashlib as _hashlib
+    import json as _json
+    if not isinstance(raw, dict):
+        raise ValueError("version must be a dict")
+    vid = str(raw.get("id") or "").strip()
+    author = str(raw.get("author") or "").strip().lower()
+    if not vid:
+        raise ValueError("version id required")
+    if author not in ("agent", "human"):
+        raise ValueError(
+            "version %s author agent/human" % vid)
+    nodes_raw = raw.get("nodes")
+    if not isinstance(nodes_raw, list) or not nodes_raw \
+            or len(nodes_raw) > READBACK_MAX_NODES:
+        raise ValueError(
+            "version %s nodes 1..%d"
+            % (vid, READBACK_MAX_NODES))
+    nodes = {}
+    for node in nodes_raw:
+        if not isinstance(node, dict):
+            raise ValueError("node must be a dict")
+        nid = str(node.get("id") or "").strip()
+        if not nid or nid in nodes:
+            raise ValueError(
+                "version %s node ids unique" % vid)
+        w = _readback_num(node.get("w", 120), "node w")
+        h = _readback_num(node.get("h", 48), "node h")
+        if w <= 0 or h <= 0:
+            raise ValueError("node %s w/h > 0" % nid)
+        nodes[nid] = {
+            "id": nid,
+            "label": str(node.get("label") or "").strip(),
+            "shape": str(node.get("shape")
+                         or "rect").strip().lower(),
+            "x": _readback_num(node.get("x"), "node x"),
+            "y": _readback_num(node.get("y"), "node y"),
+            "w": w, "h": h}
+    edges_raw = raw.get("edges") or []
+    if not isinstance(edges_raw, list) \
+            or len(edges_raw) > READBACK_MAX_EDGES:
+        raise ValueError(
+            "version %s edges 0..%d"
+            % (vid, READBACK_MAX_EDGES))
+    edges = {}
+    for edge in edges_raw:
+        if not isinstance(edge, dict):
+            raise ValueError("edge must be a dict")
+        eid = str(edge.get("id") or "").strip()
+        src = str(edge.get("source") or "").strip()
+        dst = str(edge.get("target") or "").strip()
+        if not eid or eid in edges:
+            raise ValueError(
+                "version %s edge ids unique" % vid)
+        if src not in nodes or dst not in nodes:
+            raise ValueError(
+                "edge %s endpoints must be nodes" % eid)
+        if src == dst:
+            raise ValueError(
+                "edge %s is a self-loop" % eid)
+        edges[eid] = {
+            "id": eid, "source": src, "target": dst,
+            "label": str(edge.get("label")
+                         or "").strip()}
+    canonical = {
+        "id": vid, "author": author,
+        "nodes": [nodes[k] for k in sorted(nodes)],
+        "edges": [edges[k] for k in sorted(edges)]}
+    canonical["sha256"] = _hashlib.sha256(_json.dumps(
+        canonical, sort_keys=True,
+        separators=(",", ":")).encode(
+            "utf-8")).hexdigest()
+    return canonical
+
+
+def _readback_diff(old, new):
+    import math as _math
+    old_n = {n["id"]: n for n in old["nodes"]}
+    new_n = {n["id"]: n for n in new["nodes"]}
+    old_e = {e["id"]: e for e in old["edges"]}
+    new_e = {e["id"]: e for e in new["edges"]}
+    moved, relabelled, resized = [], [], []
+    for nid in sorted(old_n.keys() & new_n.keys()):
+        a, b = old_n[nid], new_n[nid]
+        dist = _math.hypot(b["x"] - a["x"],
+                           b["y"] - a["y"])
+        if dist > 0.5:
+            moved.append({
+                "id": nid,
+                "from": [a["x"], a["y"]],
+                "to": [b["x"], b["y"]],
+                "distance": round(dist, 2)})
+        if a["label"] != b["label"]:
+            relabelled.append({
+                "id": nid, "from": a["label"],
+                "to": b["label"]})
+        if a["w"] != b["w"] or a["h"] != b["h"] \
+                or a["shape"] != b["shape"]:
+            resized.append({
+                "id": nid,
+                "from": [a["w"], a["h"], a["shape"]],
+                "to": [b["w"], b["h"], b["shape"]]})
+    retargeted, edge_relabelled = [], []
+    for eid in sorted(old_e.keys() & new_e.keys()):
+        a, b = old_e[eid], new_e[eid]
+        if (a["source"], a["target"]) != \
+                (b["source"], b["target"]):
+            retargeted.append({
+                "id": eid,
+                "from": [a["source"], a["target"]],
+                "to": [b["source"], b["target"]]})
+        if a["label"] != b["label"]:
+            edge_relabelled.append({
+                "id": eid, "from": a["label"],
+                "to": b["label"]})
+    diff = {
+        "nodes_added": sorted(new_n.keys() - old_n.keys()),
+        "nodes_removed": sorted(
+            old_n.keys() - new_n.keys()),
+        "nodes_moved": moved,
+        "nodes_relabelled": relabelled,
+        "nodes_resized": resized,
+        "edges_added": sorted(new_e.keys() - old_e.keys()),
+        "edges_removed": sorted(
+            old_e.keys() - new_e.keys()),
+        "edges_retargeted": retargeted,
+        "edges_relabelled": edge_relabelled}
+    changed_nodes = sorted(
+        set(diff["nodes_added"])
+        | set(diff["nodes_removed"])
+        | {m["id"] for m in moved}
+        | {m["id"] for m in relabelled}
+        | {m["id"] for m in resized})
+    changed_edges = sorted(
+        set(diff["edges_added"])
+        | set(diff["edges_removed"])
+        | {m["id"] for m in retargeted}
+        | {m["id"] for m in edge_relabelled})
+    diff["changed_nodes"] = changed_nodes
+    diff["changed_edges"] = changed_edges
+    diff["change_count"] = len(changed_nodes) \
+        + len(changed_edges)
+    return diff
+
+
+def readback_compile(versions, read_back_version=None,
+                     outline_s=3.0):
+    """Read back a diagram after human hand edits.
+
+    ``versions`` is the version chain [{id, author
+    agent/human, nodes [{id,label,x,y,w,h,shape}], edges
+    [{id,source,target,label}]}]. The read-back version
+    (default latest) is diffed against the agent's last
+    version at or before it; changed elements are outlined
+    for ``outline_s`` seconds; the agent version is pinned
+    for restore. Structural problems raise ValueError."""
+    import hashlib as _hashlib
+    import json as _json
+    outline_s = _readback_num(outline_s, "outline_s")
+    if not 0.5 <= outline_s <= 30.0:
+        raise ValueError("outline_s 0.5..30")
+    if not isinstance(versions, list) \
+            or not 2 <= len(versions) \
+            <= READBACK_MAX_VERSIONS:
+        raise ValueError(
+            "versions 2..%d" % READBACK_MAX_VERSIONS)
+    chain = [_readback_version(v) for v in versions]
+    ids = [v["id"] for v in chain]
+    if len(set(ids)) != len(ids):
+        raise ValueError("version ids unique")
+    if read_back_version is None:
+        read_idx = len(chain) - 1
+    elif read_back_version in ids:
+        read_idx = ids.index(read_back_version)
+    else:
+        raise ValueError(
+            "read_back_version %r not in chain"
+            % (read_back_version,))
+    read = chain[read_idx]
+    agent_idx = None
+    for i in range(read_idx, -1, -1):
+        if chain[i]["author"] == "agent":
+            agent_idx = i
+            break
+    if agent_idx is None:
+        raise ValueError(
+            "no agent version at or before read-back")
+    agent = chain[agent_idx]
+    diff = _readback_diff(agent, read)
+    # Graph metrics on the read-back state.
+    parent = {n["id"]: n["id"] for n in read["nodes"]}
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    degree = {n["id"]: 0 for n in read["nodes"]}
+    for e in read["edges"]:
+        degree[e["source"]] += 1
+        degree[e["target"]] += 1
+        ra, rb = find(e["source"]), find(e["target"])
+        if ra != rb:
+            parent[ra] = rb
+    components = len({find(n["id"])
+                      for n in read["nodes"]})
+    orphans = sorted(nid for nid, d in degree.items()
+                     if d == 0)
+    unlabelled = sorted(
+        n["id"] for n in read["nodes"] if not n["label"])
+    # Outline bbox over changed nodes (new position, or the
+    # old one for removals).
+    read_n = {n["id"]: n for n in read["nodes"]}
+    agent_n = {n["id"]: n for n in agent["nodes"]}
+    boxes = []
+    for nid in diff["changed_nodes"]:
+        node = read_n.get(nid) or agent_n[nid]
+        boxes.append((node["x"], node["y"],
+                      node["x"] + node["w"],
+                      node["y"] + node["h"]))
+    bbox = None
+    if boxes:
+        bbox = [min(b[0] for b in boxes),
+                min(b[1] for b in boxes),
+                max(b[2] for b in boxes),
+                max(b[3] for b in boxes)]
+    total_elements = len(read["nodes"]) \
+        + len(read["edges"])
+    stats = {
+        "versions": len(chain),
+        "read_back_version": read["id"],
+        "read_back_author": read["author"],
+        "is_latest": read_idx == len(chain) - 1,
+        "agent_version": agent["id"],
+        "human_versions_since_agent":
+            read_idx - agent_idx,
+        "nodes": len(read["nodes"]),
+        "edges": len(read["edges"]),
+        "components": components,
+        "orphans": orphans,
+        "unlabelled": unlabelled,
+        "max_degree": max(degree.values()),
+        "cycle_rank": len(read["edges"])
+        - len(read["nodes"]) + components,
+        "change_count": diff["change_count"],
+        "changed_share": round(
+            diff["change_count"]
+            / max(1, total_elements), 4),
+        "outlined": diff["change_count"],
+        "outline_s": outline_s,
+        "change_bbox": bbox,
+        "restore_to": agent["id"],
+        "restore_sha256": agent["sha256"],
+        "undo_steps": read_idx - agent_idx}
+    out = {
+        "versions": [{"id": v["id"],
+                      "author": v["author"],
+                      "nodes": len(v["nodes"]),
+                      "edges": len(v["edges"]),
+                      "sha256": v["sha256"]}
+                     for v in chain],
+        "read_back": read,
+        "diff": diff,
+        "stats": stats}
+    out["sha256"] = _hashlib.sha256(_json.dumps(
+        out, sort_keys=True,
+        separators=(",", ":")).encode(
+            "utf-8")).hexdigest()
+    return out
+
+
+def readback_svg_text(versions, read_back_version=None,
+                      outline_s=3.0):
+    """SVG of the read-back diagram, changes outlined."""
+    import html as _html
+    req = readback_compile(versions, read_back_version,
+                           outline_s)
+    read = req["read_back"]
+    changed = set(req["diff"]["changed_nodes"])
+    changed_e = set(req["diff"]["changed_edges"])
+    nodes = {n["id"]: n for n in read["nodes"]}
+    pad = 30
+    width = max(n["x"] + n["w"]
+                for n in read["nodes"]) + pad
+    height = max(n["y"] + n["h"]
+                 for n in read["nodes"]) + pad + 24
+    parts = ['<svg xmlns="http://www.w3.org/2000/svg" '
+             'width="%d" height="%d">'
+             % (width, height),
+             '<rect width="100%" height="100%" '
+             'fill="#181824"/>']
+    for e in read["edges"]:
+        a, b = nodes[e["source"]], nodes[e["target"]]
+        colour = "#E4572E" if e["id"] in changed_e \
+            else "#8A8AA3"
+        parts.append(
+            '<line x1="%.1f" y1="%.1f" x2="%.1f" '
+            'y2="%.1f" stroke="%s" stroke-width="2"/>'
+            % (a["x"] + a["w"] / 2, a["y"] + a["h"] / 2,
+               b["x"] + b["w"] / 2, b["y"] + b["h"] / 2,
+               colour))
+    for n in read["nodes"]:
+        stroke = "#E4572E" if n["id"] in changed \
+            else "#F2C14E"
+        dash = ' stroke-dasharray="6 3"' \
+            if n["id"] in changed else ""
+        parts.append(
+            '<rect x="%.1f" y="%.1f" width="%.1f" '
+            'height="%.1f" rx="8" fill="#23233A" '
+            'stroke="%s" stroke-width="2"%s/>'
+            % (n["x"], n["y"], n["w"], n["h"],
+               stroke, dash))
+        parts.append(
+            '<text x="%.1f" y="%.1f" fill="#EDEDF2" '
+            'font-size="13" text-anchor="middle">%s'
+            '</text>'
+            % (n["x"] + n["w"] / 2,
+               n["y"] + n["h"] / 2 + 4,
+               _html.escape(n["label"] or n["id"])))
+    st = req["stats"]
+    parts.append(
+        '<text x="12" y="%.1f" fill="#B4B4C3" '
+        'font-size="12">readback %s: %d change(s) '
+        'outlined %.0fs, restore %s</text>'
+        % (height - 8, st["read_back_version"],
+           st["change_count"], st["outline_s"],
+           st["restore_to"]))
+    parts.append("</svg>")
+    return "\n".join(parts)
+
+
+def readback_png_bytes(versions, read_back_version=None,
+                       outline_s=3.0):
+    """PNG sheet of the read-back diagram + diff summary."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = readback_compile(versions, read_back_version,
+                           outline_s)
+    read = req["read_back"]
+    changed = set(req["diff"]["changed_nodes"])
+    changed_e = set(req["diff"]["changed_edges"])
+    nodes = {n["id"]: n for n in read["nodes"]}
+    img = Image.new("RGB", (960, 540), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    max_x = max(n["x"] + n["w"] for n in read["nodes"])
+    max_y = max(n["y"] + n["h"] for n in read["nodes"])
+    scale = min(900 / max(1.0, max_x),
+                400 / max(1.0, max_y))
+
+    def pt(x, y):
+        return (30 + x * scale, 30 + y * scale)
+
+    for e in read["edges"]:
+        a, b = nodes[e["source"]], nodes[e["target"]]
+        draw.line(
+            [pt(a["x"] + a["w"] / 2, a["y"] + a["h"] / 2),
+             pt(b["x"] + b["w"] / 2, b["y"] + b["h"] / 2)],
+            fill=(228, 87, 46) if e["id"] in changed_e
+            else (138, 138, 163), width=2)
+    for n in read["nodes"]:
+        x0, y0 = pt(n["x"], n["y"])
+        x1, y1 = pt(n["x"] + n["w"], n["y"] + n["h"])
+        outline = (228, 87, 46) if n["id"] in changed \
+            else (242, 193, 78)
+        draw.rounded_rectangle(
+            [x0, y0, x1, y1], radius=8,
+            fill=(35, 35, 58), outline=outline, width=3)
+        label = n["label"] or n["id"]
+        draw.text(((x0 + x1) / 2 - 4 * len(label),
+                   (y0 + y1) / 2 - 6),
+                  label, fill=(237, 237, 242))
+    st = req["stats"]
+    diff = req["diff"]
+    lines = [
+        "readback %s (agent %s): %d node(s), %d edge(s), "
+        "%d component(s)"
+        % (st["read_back_version"], st["agent_version"],
+           st["nodes"], st["edges"], st["components"]),
+        "human changes: +%s -%s moved %s relabelled %s"
+        % (diff["nodes_added"], diff["nodes_removed"],
+           [m["id"] for m in diff["nodes_moved"]],
+           [m["id"] for m in diff["nodes_relabelled"]]),
+        "outlined %d for %.0fs; restore %s sha %s"
+        % (st["outlined"], st["outline_s"],
+           st["restore_to"], st["restore_sha256"][:16]),
+        "readback sha %s" % req["sha256"][:16]]
+    y = 450
+    for line in lines:
+        draw.text((30, y), line[:110],
+                  fill=(180, 180, 195))
+        y += 22
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _readback_kwargs(d):
+    return {"read_back_version":
+            d.get("read_back_version"),
+            "outline_s": d.get("outline_s", 3.0)}
+
+
+def _readback_raw_findings(d):
+    findings = []
+
+    def add(code, severity, message, hint,
+            guarantee="declared"):
+        findings.append({"code": code,
+                         "severity": severity,
+                         "message": message,
+                         "hint": hint,
+                         "guarantee": guarantee})
+
+    film = d.get("film") if isinstance(d, dict) else None
+    if not isinstance(film, dict) \
+            or not str(film.get("name") or "").strip():
+        add("readback-film-undeclared", "error",
+            "film name not declared", "declare film {name}")
+    licence = str(d.get("licence") or "").strip().lower()
+    if licence != "contract-only":
+        add("readback-licence", "error",
+            "licence %r is not contract-only (source "
+            "licence unverified)" % (d.get("licence"),),
+            "declare contract-only; the diagram host "
+            "stays outside")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = readback_compile(d.get("versions"),
+                                 **_readback_kwargs(d))
+    except (ValueError, TypeError) as exc:
+        add("readback-invalid-input", "error", str(exc),
+            "declare a version chain with valid "
+            "nodes/edges", "readback")
+        proof = None
+    if proof is not None:
+        st = proof["stats"]
+        facts = {"read_back_version":
+                     st["read_back_version"],
+                 "agent_version": st["agent_version"],
+                 "change_count": st["change_count"],
+                 "nodes": st["nodes"],
+                 "edges": st["edges"],
+                 "sha256": proof["sha256"]}
+        if not st["is_latest"]:
+            add("readback-stale", "error",
+                "read back %s but the canvas has moved "
+                "on; the agent is editing blind"
+                % st["read_back_version"],
+                "read back the latest version first",
+                "readback")
+        if st["human_versions_since_agent"] == 0:
+            add("readback-no-human-edit", "warning",
+                "no human version since the agent's; "
+                "nothing was hand-edited",
+                "confirm the human finished editing",
+                "diffed")
+        elif st["change_count"] == 0:
+            add("readback-empty-diff", "warning",
+                "human version(s) changed nothing",
+                "check the human edits saved", "diffed")
+        if st["changed_share"] > 0.5:
+            add("readback-heavy-rewrite", "warning",
+                "human changed %.0f%% of elements"
+                % (100 * st["changed_share"]),
+                "re-plan around the human diagram",
+                "diffed")
+        if st["orphans"]:
+            add("readback-orphans", "warning",
+                "orphan node(s) with no edges: %s"
+                % (st["orphans"],),
+                "connect or remove orphans", "diffed")
+        if st["components"] > 1:
+            add("readback-disconnected", "warning",
+                "diagram has %d disconnected components"
+                % st["components"],
+                "connect the components", "diffed")
+        if st["unlabelled"]:
+            add("readback-unlabelled", "warning",
+                "unlabelled node(s): %s"
+                % (st["unlabelled"],),
+                "label every node", "readback")
+        if complete:
+            if rendered != proof:
+                add("readback-rendered-mismatch", "error",
+                    "rendered readback differs from "
+                    "readback_compile output",
+                    "ship readback_compile(...) verbatim",
+                    "readback")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in READBACK_STATUSES:
+        add("readback-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed", "declared")
+    elif status == "failed":
+        add("readback-output-failed", "error",
+            "readback marked failed",
+            "re-read the canvas; do not ship",
+            "declared")
+    return findings, complete, verified, facts
+
+
+def _readback_apply_accepted(raw, accepted):
+    final = []
+    known = {f["code"] for f in raw}
+    accepted_codes = set()
+    for entry in accepted or []:
+        if not isinstance(entry, dict) \
+                or not str(entry.get("reason")
+                           or "").strip():
+            final.append({
+                "code": "readback-accept-no-reason",
+                "severity": "error",
+                "message": "accepted finding without a "
+                           "reason",
+                "hint": "give a reason for every waiver",
+                "guarantee": "accepted"})
+            continue
+        code = entry.get("code")
+        if code not in known:
+            final.append({
+                "code": "readback-accept-unknown-code",
+                "severity": "error",
+                "message": "accepted unknown code %r"
+                           % (code,),
+                "hint": "waive only findings that exist",
+                "guarantee": "accepted"})
+            continue
+        accepted_codes.add(code)
+    waived = sorted(accepted_codes)
+    final.extend(f for f in raw
+                 if f["code"] not in accepted_codes)
+    return final, waived
+
+
+def _readback_evaluate(d):
+    raw, complete, verified, facts = \
+        _readback_raw_findings(d)
+    accepted = d.get("accepted")
+    accepted = accepted if isinstance(accepted, list) \
+        else []
+    final, waived = _readback_apply_accepted(raw, accepted)
+    return final, waived, complete, verified, facts
+
+
+def _readback_normalise(d):
+    if not isinstance(d, dict):
+        raise ValueError("readback bundle must be a dict")
+    out = {"film": d.get("film"),
+           "licence": d.get("licence"),
+           "versions": d.get("versions")}
+    out.update(_readback_kwargs(d))
+    out.update({"rendered": d.get("rendered"),
+                "status": d.get("status", "completed"),
+                "accepted": d.get("accepted") or []})
+    return out
+
+
+def readback_plan(d):
+    """Plan the diagram read-back gate. ``d`` is {"film":
+    {"name"}, "licence": "contract-only", "versions",
+    "read_back_version", "outline_s",
+    "rendered": <readback_compile output>, "status",
+    "accepted": [...]}. Ready needs zero errors AND
+    completeness AND verification."""
+    normalised = _readback_normalise(d)
+    findings, waived, complete, verified, facts = \
+        _readback_evaluate(normalised)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    normalised.update({
+        "kind": "readback", "findings": findings,
+        "errors": errors, "warnings": warnings,
+        "ok": errors == 0, "waived": waived,
+        "readback_ready": errors == 0 and complete
+        and verified,
+        "complete": complete,
+        "readback_verified": verified,
+        "facts": facts})
+    return normalised
+
+
+def readback_check(plan):
+    """Validate a :func:`readback_plan` dict; findings
+    are re-derived, never trusted from the plan."""
+    if not isinstance(plan, dict) \
+            or plan.get("kind") != "readback":
+        raise ValueError("not a readback_plan dict")
+    findings, waived, complete, verified, facts = \
+        _readback_evaluate(plan)
+    errors = sum(1 for f in findings
+                 if f["severity"] == "error")
+    warnings = sum(1 for f in findings
+                   if f["severity"] == "warning")
+    return {"ok": errors == 0, "errors": errors,
+            "warnings": warnings, "findings": findings,
+            "waived": waived,
+            "readback_ready": errors == 0 and complete
+            and verified,
+            "complete": complete,
+            "readback_verified": verified,
+            "facts": facts,
+            "coverage": readback_coverage()}
+
+
+def readback_report(plan):
+    """Gate result + per-code counts for one job."""
+    return _gate_report(readback_check, readback_text, plan)
+
+
+def readback_text(plan):
+    """One-line summary + one line per finding."""
+    result = readback_check(plan)
+    lines = ["readback: %d error(s), %d warning(s), "
+             "readback_ready=%s — %s"
+             % (result["errors"], result["warnings"],
+                result["readback_ready"],
+                "SHIPS" if result["ok"] else "BLOCKED")]
+    for f in result["findings"]:
+        lines.append("[%s] %s" % (f["code"], f["message"]))
+    return "\n".join(lines)
+
+
+def readback_coverage():
+    """The six diagram read-back guarantees, all enforced,
+    plus honest pipeline coverage: the Pen diffs the
+    version chain and renders PNG+SVG itself; the draw.io
+    host stays outside."""
+    return {"total": len(READBACK_GUARANTEES),
+            "enforced": len(READBACK_GUARANTEES),
+            "guarantees": [g[0]
+                           for g in READBACK_GUARANTEES],
+            "pipeline": [
+                {"stage": "declared", "status": "covered",
+                 "note": "film, contract-only licence"},
+                {"stage": "readback", "status": "covered",
+                 "note": "latest version, hashed chain"},
+                {"stage": "diffed", "status": "covered",
+                 "note": "human edits vs agent version"},
+                {"stage": "outlined", "status": "covered",
+                 "note": "changed ids + bbox + seconds"},
+                {"stage": "restorable", "status": "covered",
+                 "note": "agent version pinned, undo steps"},
+                {"stage": "rendered", "status": "covered",
+                 "note": "PNG sheet + SVG outlined"}]}
+
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -48686,7 +49391,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      scatter=None,
                      feedback=None,
                      particles=None,
-                     snaplook=None):
+                     snaplook=None,
+                     readback=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -50565,6 +51271,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if readback is not None:
+        bundle = readback
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "readback must be a dict with a plan")
+        for finding in readback_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "readback", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -50644,7 +51363,8 @@ def check_report(board, layers=(), shot_tests=None,
                  scatter=None,
                  feedback=None,
                  particles=None,
-                 snaplook=None) -> dict:
+                 snaplook=None,
+                  readback=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -50755,7 +51475,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 scatter=scatter,
                                 feedback=feedback,
                                 particles=particles,
-                                snaplook=snaplook)
+                                snaplook=snaplook,
+                                readback=readback)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

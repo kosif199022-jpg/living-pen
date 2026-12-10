@@ -607,6 +607,14 @@ from film_check import (
     snaplook_report,
     snaplook_text,
     SNAPLOOK_GUARANTEES,
+    readback_compile,
+    readback_png_bytes,
+    readback_svg_text,
+    readback_plan,
+    readback_check,
+    readback_report,
+    readback_text,
+    READBACK_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -15929,6 +15937,90 @@ def _draw_snaplook_sheet(good):
 
 
 
+def _readback_versions_demo():
+    def node(nid, label, x, y):
+        return {"id": nid, "label": label, "x": x, "y": y,
+                "w": 140, "h": 52}
+    agent = {
+        "id": "v1", "author": "agent",
+        "nodes": [node("brief", "Brief", 40, 40),
+                  node("shots", "Shots", 260, 40),
+                  node("render", "Render", 480, 40),
+                  node("qa", "QA", 480, 180)],
+        "edges": [
+            {"id": "e1", "source": "brief",
+             "target": "shots", "label": "plan"},
+            {"id": "e2", "source": "shots",
+             "target": "render"},
+            {"id": "e3", "source": "render",
+             "target": "qa"}]}
+    human = {
+        "id": "v2", "author": "human",
+        "nodes": [node("brief", "Brief", 40, 40),
+                  node("shots", "Shot list", 280, 70),
+                  node("render", "Render", 480, 40),
+                  node("qa", "QA", 480, 180),
+                  node("publish", "Publish", 700, 180)],
+        "edges": agent["edges"] + [
+            {"id": "e4", "source": "qa",
+             "target": "publish"}]}
+    return [agent, human]
+
+
+def _readback_bundle(**over):
+    bundle = {"film": {"name": "dawn-diagram"},
+              "licence": "contract-only",
+              "versions": _readback_versions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = readback_compile(
+            bundle["versions"],
+            bundle.get("read_back_version"),
+            bundle.get("outline_s", 3.0))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_readback():
+    """Human moved/relabelled/added: read back, ships."""
+    return {"plan": readback_plan(_readback_bundle())}
+
+
+def bad_readback():
+    """GPL + read back the stale agent version: blocks."""
+    return {"plan": readback_plan(_readback_bundle(
+        licence="GPL-3.0", read_back_version="v1"))}
+
+
+def warn_readback():
+    """Human added an orphan node: warns, still ships."""
+    versions = _readback_versions_demo()
+    versions[1]["nodes"].append(
+        {"id": "idea", "label": "Idea", "x": 40,
+         "y": 300, "w": 140, "h": 52})
+    return {"plan": readback_plan(
+        _readback_bundle(versions=versions))}
+
+
+def _draw_readback_sheet(good):
+    """Diagram read-back sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(readback_png_bytes(
+        _readback_versions_demo())))
+    width, height = 960, 760
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = 560
+    for name, text in READBACK_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -23282,7 +23374,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 81
+    assert _fc_src.count("return _gate_report(") == 82
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -23396,6 +23488,51 @@ def main():
         OUT_DIR, "film_snaplook_sheet.png")
     sl_sheet_img.save(sl_sheet_path)
     print("snaplook sheet:", sl_sheet_path)
+    # 116. Diagram read-back gate: human edits seen.
+    rb_good = good_readback()
+    rb_bad = bad_readback()
+    rb_warn = warn_readback()
+    for label, bundle in (("good", rb_good),
+                          ("bad", rb_bad),
+                          ("warn", rb_warn)):
+        print("readback", label,
+              readback_text(bundle["plan"]).splitlines()[0])
+    assert readback_check(rb_good["plan"])["ok"]
+    assert readback_check(rb_good["plan"])["warnings"] == 0
+    assert readback_check(rb_bad["plan"])["errors"] == 2
+    assert readback_check(rb_warn["plan"])["ok"]
+    rb_rendered = rb_good["plan"]["rendered"]
+    assert rb_rendered["stats"]["change_count"] == 3
+    assert rb_rendered["stats"]["is_latest"] is True
+    assert rb_rendered["diff"]["nodes_added"] == ["publish"]
+    rb_reports = {
+        "good": readback_report(rb_good["plan"]),
+        "bad": readback_report(rb_bad["plan"]),
+        "warn": readback_report(rb_warn["plan"]),
+    }
+    rb_report_path = os.path.join(
+        OUT_DIR, "film_readback_report.json")
+    with open(rb_report_path, "w", encoding="utf-8") as fh:
+        json.dump(rb_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("readback report:", rb_report_path)
+    rb_diff_path = os.path.join(
+        OUT_DIR, "film_readback_diff.json")
+    with open(rb_diff_path, "w", encoding="utf-8") as fh:
+        json.dump(rb_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("readback diff:", rb_diff_path)
+    rb_svg_path = os.path.join(
+        OUT_DIR, "film_readback_diagram.svg")
+    with open(rb_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(readback_svg_text(
+            _readback_versions_demo()))
+    print("readback svg:", rb_svg_path)
+    rb_sheet_img = _draw_readback_sheet(rb_good)
+    rb_sheet_path = os.path.join(
+        OUT_DIR, "film_readback_sheet.png")
+    rb_sheet_img.save(rb_sheet_path)
+    print("readback sheet:", rb_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),

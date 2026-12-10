@@ -19681,9 +19681,9 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 81
+    assert src.count("return _gate_report(") == 82
     assert src.count('by_code[f["code"]]') == 1
-    assert src.count("\n") < 52000
+    assert src.count("\n") < 53000
 
 
 def test_gate_report_deadcode_clean():
@@ -20081,6 +20081,203 @@ def test_snaplook_wired_check_report():
             "snaplook must be a dict with a plan",
             check_report, _rel_board(),
             snaplook={"text": "x"})
+
+
+
+# --- diagram read-back gate (dev-10min run 75) --------------------
+from film_check import (readback_compile,
+                        readback_png_bytes,
+                        readback_svg_text,
+                        readback_plan,
+                        readback_check,
+                        readback_report,
+                        readback_text)
+
+
+def _readback_versions_t():
+    def node(nid, label, x, y):
+        return {"id": nid, "label": label, "x": x, "y": y,
+                "w": 140, "h": 52}
+    agent = {
+        "id": "v1", "author": "agent",
+        "nodes": [node("brief", "Brief", 40, 40),
+                  node("shots", "Shots", 260, 40),
+                  node("render", "Render", 480, 40),
+                  node("qa", "QA", 480, 180)],
+        "edges": [
+            {"id": "e1", "source": "brief",
+             "target": "shots", "label": "plan"},
+            {"id": "e2", "source": "shots",
+             "target": "render"},
+            {"id": "e3", "source": "render",
+             "target": "qa"}]}
+    human = {
+        "id": "v2", "author": "human",
+        "nodes": [node("brief", "Brief", 40, 40),
+                  node("shots", "Shot list", 280, 70),
+                  node("render", "Render", 480, 40),
+                  node("qa", "QA", 480, 180),
+                  node("publish", "Publish", 700, 180)],
+        "edges": agent["edges"] + [
+            {"id": "e4", "source": "qa",
+             "target": "publish"}]}
+    return [agent, human]
+
+
+def _readback_good_t(**over):
+    bundle = {"film": {"name": "dawn-diagram"},
+              "licence": "contract-only",
+              "versions": _readback_versions_t()}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = readback_compile(
+            bundle["versions"],
+            bundle.get("read_back_version"),
+            bundle.get("outline_s", 3.0))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_readback_compile_human_diff():
+    req = readback_compile(_readback_versions_t())
+    st = req["stats"]
+    assert st["read_back_version"] == "v2"
+    assert st["agent_version"] == "v1"
+    assert st["is_latest"] is True
+    assert st["nodes"] == 5 and st["edges"] == 4
+    assert st["components"] == 1 and st["orphans"] == []
+    assert st["change_count"] == 3
+    assert st["outlined"] == 3 and st["undo_steps"] == 1
+    assert req["diff"]["nodes_added"] == ["publish"]
+    assert req["diff"]["edges_added"] == ["e4"]
+    assert req["sha256"] == readback_compile(
+        _readback_versions_t())["sha256"]
+
+
+def test_readback_moved_and_relabelled_measured():
+    req = readback_compile(_readback_versions_t())
+    moved = req["diff"]["nodes_moved"]
+    assert len(moved) == 1 and moved[0]["id"] == "shots"
+    assert moved[0]["distance"] == 36.06
+    relabelled = req["diff"]["nodes_relabelled"]
+    assert relabelled == [{"id": "shots",
+                           "from": "Shots",
+                           "to": "Shot list"}]
+    assert req["stats"]["change_bbox"] == \
+        [280.0, 70.0, 840.0, 232.0]
+
+
+def test_readback_removed_and_retargeted():
+    versions = _readback_versions_t()
+    versions[1]["nodes"] = [
+        n for n in versions[1]["nodes"]
+        if n["id"] != "qa"]
+    versions[1]["edges"] = [
+        {"id": "e1", "source": "brief",
+         "target": "shots", "label": "plan"},
+        {"id": "e2", "source": "shots",
+         "target": "render"},
+        {"id": "e3", "source": "render",
+         "target": "publish"}]
+    req = readback_compile(versions)
+    assert req["diff"]["nodes_removed"] == ["qa"]
+    assert req["diff"]["edges_retargeted"][0]["to"] == \
+        ["render", "publish"]
+
+
+def test_readback_restore_pinned_to_agent():
+    req = readback_compile(_readback_versions_t())
+    assert req["stats"]["restore_to"] == "v1"
+    assert req["stats"]["restore_sha256"] == \
+        req["versions"][0]["sha256"]
+    assert req["versions"][0]["sha256"] != \
+        req["versions"][1]["sha256"]
+
+
+def test_readback_invalid_inputs_raise():
+    good = _readback_versions_t()
+    bad_edge = _readback_versions_t()
+    bad_edge[1]["edges"][0]["target"] = "ghost"
+    dup = _readback_versions_t()
+    dup[1]["nodes"].append(dict(dup[1]["nodes"][0]))
+    for bad in ([good[0]], bad_edge, dup):
+        _raises(ValueError, "", readback_compile, bad)
+    _raises(ValueError, "", readback_compile, good,
+            "v9")
+    _raises(ValueError, "", readback_compile, good,
+            None, 0)
+
+
+def test_readback_svg_and_png():
+    svg = readback_svg_text(_readback_versions_t())
+    assert svg.count("<rect") == 6  # bg + 5 nodes
+    assert svg.count('stroke-dasharray') == 2
+    assert "Shot list" in svg and "Publish" in svg
+    png = readback_png_bytes(_readback_versions_t())
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(png) > 2000
+    assert png == readback_png_bytes(
+        _readback_versions_t())
+
+
+def test_readback_good_ships_bad_blocks_warn():
+    good = readback_check(readback_plan(
+        _readback_good_t()))
+    assert good["ok"] and good["warnings"] == 0
+    assert good["readback_ready"] is True
+    assert good["coverage"]["total"] == 6
+    bad = readback_check(readback_plan(
+        _readback_good_t(licence="GPL-3.0",
+                         read_back_version="v1")))
+    assert bad["errors"] == 2
+    assert bad["readback_ready"] is False
+    versions = _readback_versions_t()
+    versions[1]["nodes"].append(
+        {"id": "idea", "label": "Idea", "x": 40,
+         "y": 300, "w": 140, "h": 52})
+    warn = readback_check(readback_plan(
+        _readback_good_t(versions=versions)))
+    assert warn["ok"]
+    assert {f["code"] for f in warn["findings"]} == \
+        {"readback-orphans", "readback-disconnected"}
+
+
+def test_readback_stale_blocks():
+    result = readback_check(readback_plan(
+        _readback_good_t(read_back_version="v1")))
+    assert not result["ok"]
+    assert "readback-stale" in \
+        {f["code"] for f in result["findings"]}
+
+
+def test_readback_tampered_rendered_blocks():
+    bundle = _readback_good_t()
+    bundle["rendered"] = dict(bundle["rendered"],
+                              versions=[])
+    result = readback_check(readback_plan(bundle))
+    assert result["errors"] == 1
+    assert result["findings"][0]["code"] == \
+        "readback-rendered-mismatch"
+
+
+def test_readback_wired_check_report():
+    good = {"plan": readback_plan(_readback_good_t())}
+    wired = check_report(_rel_board(), readback=good)
+    assert wired["passed"] and wired["errors"] == 0
+    bad = {"plan": readback_plan(
+        _readback_good_t(licence="GPL-3.0"))}
+    wired = check_report(_rel_board(), readback=bad)
+    assert not wired["passed"]
+    assert all(f["rule"] == "readback"
+               for f in wired["findings"])
+    assert readback_report(good["plan"])["by_code"] == {}
+    assert "SHIPS" in readback_text(good["plan"])
+    _raises(ValueError,
+            "readback must be a dict with a plan",
+            check_report, _rel_board(),
+            readback={"text": "x"})
+
 
 
 
