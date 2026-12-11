@@ -3960,3 +3960,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1430/1430** (was 1417, 13 new; gate-plan 92->93, gate-report 113->114, gate-text 104->105, gate-check 92->93, gate-apply 84->85, gate-evaluate 92->93, errors_first 44->45, gate-coverage 112->113, top_level_defs 1662->1679; film_check.py 73,389 lines, line budget 74000, dead 0/dup 0), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Audit run 114: findings/normalise collapse (2026-12-11 ~04:10 +03)
+- **Slice:** audit/refactor (every 6th run): 113 copied gate findings `add` closures (67 guarantee-required, 46 default-"declared") collapsed into `_gate_finding_adder`/`_gate_finding_adder_declared`, 37 templated gate `*_normalise` bodies into `_gate_normalise(d, label, keys, kwargs_fn)`; gates keep names/labels/keys/kwargs/flavours, `_checkin_findings` untouched (different shape). film_check.py 73,389->72,628 lines (-761), top_level_defs 1679->1682, dead 0/dup 0, demo section 155.
+- **Proof:** `film_gate_findings_normalise_audit_report.json` sha256 `b9f9f94a…` (battery 113 findings + 37 normalise x 5 cases byte-identical before/after, sha256 `2e66a693…`) + 10 regenerated audit/deadcode proofs byte-identical build==skill==program.
+- **Tests:** check_v2 **1435/1435** (was 1430, 5 new), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
