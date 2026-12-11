@@ -972,6 +972,17 @@ from film_check import (
     textzoom_report,
     textzoom_text,
     TEXTZOOM_GUARANTEES,
+    inkstudio_compile,
+    inkstudio_at,
+    inkstudio_png_bytes,
+    inkstudio_svg_text,
+    inkstudio_chapters_text,
+    inkstudio_manifest_text,
+    inkstudio_plan,
+    inkstudio_check,
+    inkstudio_report,
+    inkstudio_text,
+    INKSTUDIO_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -19650,6 +19661,87 @@ def _draw_textzoom_sheet(good):
     return img
 
 
+def _inkstudio_cels_demo():
+    cels = []
+    for i in range(8):
+        if i % 2 == 0:
+            cels.append(
+                {"id": "b%d" % (i // 2 + 1),
+                 "start_s": i, "end_s": i + 2,
+                 "label": "background hold",
+                 "layer": "background",
+                 "author": "author-a"})
+        cels.append(
+            {"id": "f%d" % (i + 1), "start_s": i,
+             "end_s": i + 1, "label": "foreground step",
+             "layer": "foreground",
+             "author": "author-a" if i % 2 == 0
+             else "author-b"})
+    return cels
+
+
+def _inkstudio_captions_demo():
+    return [{"start_s": i * 2, "end_s": i * 2 + 2,
+             "text": "draw the next cel"}
+            for i in range(4)]
+
+
+def _inkstudio_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "cels": _inkstudio_cels_demo(),
+              "duration_s": 8.0, "fps": 12,
+              "captions": _inkstudio_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = inkstudio_compile(
+            bundle["title"], bundle["cels"],
+            bundle["duration_s"], fps=bundle["fps"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_inkstudio():
+    return {"plan": inkstudio_plan(_inkstudio_bundle())}
+
+
+def bad_inkstudio():
+    cels = _inkstudio_cels_demo()
+    cels[-1] = dict(cels[-1], end_s=9)
+    return {"plan": inkstudio_plan(
+        _inkstudio_bundle(licence="GPL-3.0", cels=cels))}
+
+
+def warn_inkstudio():
+    cels = _inkstudio_cels_demo()
+    for item in cels:
+        item["label"] = ""
+    return {"plan": inkstudio_plan(
+        _inkstudio_bundle(cels=cels))}
+
+
+def _draw_inkstudio_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(inkstudio_png_bytes(
+        "dawn-demo", _inkstudio_cels_demo(), 8.0,
+        fps=12, captions=_inkstudio_captions_demo())))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in INKSTUDIO_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -27003,7 +27095,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 116
+    assert _fc_src.count("return _gate_report(") == 117
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -27263,7 +27355,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 107
+    assert _gt_src.count("return _gate_text(") == 108
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -27551,7 +27643,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 95
+    assert _gp_src.count("return _gate_plan(") == 96
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -27953,7 +28045,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 95
+    assert _gc_src.count("return _gate_check(") == 96
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -28365,8 +28457,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 87
-    assert _ga_src.count("errors_first=True") == 47
+    assert _ga_src.count("return _gate_apply_accepted(") == 88
+    assert _ga_src.count("errors_first=True") == 48
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -28817,7 +28909,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 95
+    assert _ge_src.count("return _gate_evaluate(") == 96
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -29280,7 +29372,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 115
+    assert _gcov_src.count("return _gate_coverage(") == 116
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -29293,7 +29385,8 @@ def main():
                           "talkingcut_coverage",
                           "undostack_coverage",
                           "cursorloop_coverage",
-                          "textzoom_coverage")
+                          "textzoom_coverage",
+                          "inkstudio_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -29790,8 +29883,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 48
-    assert _gfn_src.count("return _gate_normalise(") == 39
+        "add = _gate_finding_adder_declared(findings)") == 49
+    assert _gfn_src.count("return _gate_normalise(") == 40
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -29989,6 +30082,93 @@ def main():
         OUT_DIR, "film_textzoom_sheet.png")
     tz_sheet_img.save(tz_sheet_path)
     print("textzoom sheet:", tz_sheet_path)
+    # 158. Ink-studio cel/onion-skin export gate
+    # (inkstudio GPL-3.0 record-only, contract only):
+    # declared cels compiled to flatten order, onion
+    # ghosts, author conflicts, export contract.
+    ink_good = good_inkstudio()
+    ink_bad = bad_inkstudio()
+    ink_warn = warn_inkstudio()
+    for label, bundle in (("good", ink_good),
+                          ("bad", ink_bad),
+                          ("warn", ink_warn)):
+        print("inkstudio", label,
+              inkstudio_text(
+                  bundle["plan"]).splitlines()[0])
+    assert inkstudio_check(ink_good["plan"])["ok"]
+    assert inkstudio_check(
+        ink_good["plan"])["warnings"] == 0
+    assert inkstudio_check(ink_bad["plan"])["errors"] == 2
+    assert inkstudio_check(ink_warn["plan"])["ok"]
+    ink_rendered = ink_good["plan"]["rendered"]
+    assert ink_rendered["stats"]["cels"] == 12
+    assert ink_rendered["stats"]["layers"] == 2
+    assert ink_rendered["stats"]["authors"] == 2
+    assert ink_rendered["stats"]["frames"] == 96
+    assert ink_rendered["stats"]["segments"] == 8
+    assert ink_rendered["stats"]["onion_ghosts"] == 28
+    assert ink_rendered["stats"]["gap_s"] == 0.0
+    assert ink_rendered["stats"][
+        "caption_coverage"] == 1.0
+    assert ink_rendered["exports"]["gif"][
+        "delays_cs"] == [100] * 8
+    assert ink_rendered["exports"]["gif"][
+        "drift_s"] == 0.0
+    assert ink_rendered["exports"]["pngseq"][
+        "last"] == "dawn-demo_0095.png"
+    ink_at = inkstudio_at(
+        "dawn-demo", _inkstudio_cels_demo(), 8.0,
+        2.5, fps=12,
+        captions=_inkstudio_captions_demo())
+    assert ink_at["cels"] == ["b2", "f3"]
+    assert ink_at["gap"] is False
+    assert len(ink_at["ghosts"]["f3"]) == 3
+    ink_reports = {
+        "good": inkstudio_report(ink_good["plan"]),
+        "bad": inkstudio_report(ink_bad["plan"]),
+        "warn": inkstudio_report(ink_warn["plan"]),
+        "at_2_5": ink_at,
+    }
+    ink_report_path = os.path.join(
+        OUT_DIR, "film_inkstudio_report.json")
+    with open(ink_report_path, "w", encoding="utf-8") as fh:
+        json.dump(ink_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("inkstudio report:", ink_report_path)
+    ink_demo_path = os.path.join(
+        OUT_DIR, "film_inkstudio_demo.json")
+    with open(ink_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(ink_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("inkstudio demo:", ink_demo_path)
+    ink_svg_path = os.path.join(
+        OUT_DIR, "film_inkstudio_dawn.svg")
+    with open(ink_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(inkstudio_svg_text(
+            "dawn-demo", _inkstudio_cels_demo(), 8.0,
+            fps=12, captions=_inkstudio_captions_demo()))
+    print("inkstudio svg:", ink_svg_path)
+    ink_chapters_path = os.path.join(
+        OUT_DIR, "film_inkstudio_chapters.txt")
+    with open(ink_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(inkstudio_chapters_text(
+            "dawn-demo", _inkstudio_cels_demo(), 8.0,
+            fps=12, captions=_inkstudio_captions_demo()))
+    print("inkstudio chapters:", ink_chapters_path)
+    ink_manifest_path = os.path.join(
+        OUT_DIR, "film_inkstudio_manifest.txt")
+    with open(ink_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(inkstudio_manifest_text(
+            "dawn-demo", _inkstudio_cels_demo(), 8.0,
+            fps=12, captions=_inkstudio_captions_demo()))
+    print("inkstudio manifest:", ink_manifest_path)
+    ink_sheet_img = _draw_inkstudio_sheet(ink_good)
+    ink_sheet_path = os.path.join(
+        OUT_DIR, "film_inkstudio_sheet.png")
+    ink_sheet_img.save(ink_sheet_path)
+    print("inkstudio sheet:", ink_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -30248,7 +30428,10 @@ def main():
                  cl_manifest_path, cl_sheet_path,
                  tz_report_path, tz_demo_path,
                  tz_svg_path, tz_chapters_path,
-                 tz_manifest_path, tz_sheet_path):
+                 tz_manifest_path, tz_sheet_path,
+                 ink_report_path, ink_demo_path,
+                 ink_svg_path, ink_chapters_path,
+                 ink_manifest_path, ink_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
