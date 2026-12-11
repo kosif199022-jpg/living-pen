@@ -3953,3 +3953,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1417/1417** (was 1404, 13 new; gate-plan 91->92, gate-report 112->113, gate-text 103->104, gate-check 91->92, gate-apply 83->84, gate-evaluate 91->92, errors_first 43->44, gate-coverage 111->112, top_level_defs 1644->1662; film_check.py 72,353 lines, line budget 73000, dead 0/dup 0), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## ScreenGlow skip-cut undo-stack gate (2026-12-11 ~03:54 +03)
+- **Slice:** ScreenGlow licence unverified, contract only (recorder host outside, no code copied; claimed non-contract licence blocks): `undostack_compile/at/png_bytes/svg_text/chapters_text/manifest_text` + `UNDOSTACK_GUARANTEES` (7) + `undostack_plan/check/report/text/coverage` in film_check.py — declared cut/skip/trim/split/merge/move ops replayed through a declared apply/undo/redo history (undo exact/hash-verified, redo reapplies, apply-after-undo clears redo counted/named, empty-stack refused/counted), final EDL + captions remapped; wired opt-in `undostack`, demo section 154 (24.0s->19.0s, 5 kept 3 dropped, captions 100%, SHIPS 0/0; bad MIT+outside 2 BLOCKED; warn unlabelled).
+- **Proof:** `film_undostack_report.json` sha256 `0de8dcc2…` + demo `395b014a…` + svg `307ab36c…` + chapters `ca57ce96…` + manifest `ca2fb6fd…` + sheet `4e5a9853…` byte-identical build==skill==program; sheet visually checked. Audit/deadcode proofs regenerated (10 changed).
+- **Tests:** check_v2 **1430/1430** (was 1417, 13 new; gate-plan 92->93, gate-report 113->114, gate-text 104->105, gate-check 92->93, gate-apply 84->85, gate-evaluate 92->93, errors_first 44->45, gate-coverage 112->113, top_level_defs 1662->1679; film_check.py 73,389 lines, line budget 74000, dead 0/dup 0), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
