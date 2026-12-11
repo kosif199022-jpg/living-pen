@@ -950,6 +950,17 @@ from film_check import (
     undostack_report,
     undostack_text,
     UNDOSTACK_GUARANTEES,
+    cursorloop_compile,
+    cursorloop_at,
+    cursorloop_png_bytes,
+    cursorloop_svg_text,
+    cursorloop_chapters_text,
+    cursorloop_manifest_text,
+    cursorloop_plan,
+    cursorloop_check,
+    cursorloop_report,
+    cursorloop_text,
+    CURSORLOOP_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -19455,6 +19466,99 @@ def _draw_undostack_sheet(good):
     return img
 
 
+
+def _cursorloop_segments_demo():
+    return [
+        {"id": "s1", "start_s": 0, "end_s": 4,
+         "label": "orbit", "mode": "repeat",
+         "points": [{"t": 0, "x": 100, "y": 100},
+                    {"t": 1, "x": 500, "y": 100},
+                    {"t": 2, "x": 500, "y": 400},
+                    {"t": 3, "x": 100, "y": 400},
+                    {"t": 4, "x": 100, "y": 100}]},
+        {"id": "s2", "start_s": 4, "end_s": 8,
+         "label": "sweep", "mode": "pingpong",
+         "points": [{"t": 0, "x": 200, "y": 500},
+                    {"t": 4, "x": 800, "y": 500}]},
+        {"id": "s3", "start_s": 8, "end_s": 12,
+         "label": "bounce", "mode": "bounce",
+         "loops": 2, "bounce_easing": "ease_in_out",
+         "points": [{"t": 0, "x": 300, "y": 200},
+                    {"t": 2, "x": 900, "y": 200}]},
+        {"id": "s4", "start_s": 12, "end_s": 16,
+         "label": "sway", "mode": "sway",
+         "sway_amplitude_px": 12,
+         "sway_frequency_hz": 0.5,
+         "points": [{"t": 0, "x": 200, "y": 600},
+                    {"t": 1, "x": 700, "y": 600},
+                    {"t": 2, "x": 700, "y": 300},
+                    {"t": 3, "x": 200, "y": 300},
+                    {"t": 4, "x": 200, "y": 600}]}]
+
+
+def _cursorloop_captions_demo():
+    return [{"start_s": i * 4, "end_s": i * 4 + 4,
+             "text": "watch the cursor loop"}
+            for i in range(4)]
+
+
+def _cursorloop_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "segments": _cursorloop_segments_demo(),
+              "duration_s": 16.0, "fps": 10,
+              "captions": _cursorloop_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = cursorloop_compile(
+            bundle["title"], bundle["segments"],
+            bundle["duration_s"], fps=bundle["fps"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_cursorloop():
+    return {"plan": cursorloop_plan(_cursorloop_bundle())}
+
+
+def bad_cursorloop():
+    segs = _cursorloop_segments_demo()
+    segs[3] = dict(segs[3], end_s=17)
+    return {"plan": cursorloop_plan(
+        _cursorloop_bundle(licence="AGPL-3.0",
+                           segments=segs))}
+
+
+def warn_cursorloop():
+    segs = _cursorloop_segments_demo()
+    for item in segs:
+        item["label"] = ""
+    return {"plan": cursorloop_plan(
+        _cursorloop_bundle(segments=segs))}
+
+
+def _draw_cursorloop_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(cursorloop_png_bytes(
+        "dawn-demo", _cursorloop_segments_demo(), 16.0,
+        fps=10, captions=_cursorloop_captions_demo())))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in CURSORLOOP_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -26808,7 +26912,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 114
+    assert _fc_src.count("return _gate_report(") == 115
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -27068,7 +27172,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 105
+    assert _gt_src.count("return _gate_text(") == 106
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -27356,7 +27460,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 93
+    assert _gp_src.count("return _gate_plan(") == 94
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -27758,7 +27862,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 93
+    assert _gc_src.count("return _gate_check(") == 94
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -28170,8 +28274,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 85
-    assert _ga_src.count("errors_first=True") == 45
+    assert _ga_src.count("return _gate_apply_accepted(") == 86
+    assert _ga_src.count("errors_first=True") == 46
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -28622,7 +28726,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 93
+    assert _ge_src.count("return _gate_evaluate(") == 94
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -29085,7 +29189,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 113
+    assert _gcov_src.count("return _gate_coverage(") == 114
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -29096,7 +29200,8 @@ def main():
                           "winfollow_coverage",
                           "silencecut_coverage",
                           "talkingcut_coverage",
-                          "undostack_coverage")
+                          "undostack_coverage",
+                          "cursorloop_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -29111,7 +29216,7 @@ def main():
         OUT_DIR, "film_gate_coverage_audit_report.json")
     with open(gcov_audit_path, "w", encoding="utf-8") as fh:
         json.dump({
-            "delegates": 113,
+            "delegates": 114,
             "coverage_implementations": 1,
             "lines_before": 69771,
             "lines_after": _gcov_src.count("\n"),
@@ -29593,22 +29698,22 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 46
-    assert _gfn_src.count("return _gate_normalise(") == 37
+        "add = _gate_finding_adder_declared(findings)") == 47
+    assert _gfn_src.count("return _gate_normalise(") == 38
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
-        "2e66a693b9b8083958d5a04587341082ce62c4e07ecd41"
-        "d528c99455fe003da2")
+        "8a608726a354da760ad84e5321b68f32781b6dbf2"
+        "f6eeafd0247a74b3efbe72b")
     gfn_audit_path = os.path.join(
         OUT_DIR,
         "film_gate_findings_normalise_audit_report.json")
     with open(gfn_audit_path, "w", encoding="utf-8") as fh:
         json.dump({
-            "findings_delegates": 113,
+            "findings_delegates": 114,
             "adder_required": 67,
-            "adder_declared": 46,
-            "normalise_delegates": 37,
+            "adder_declared": 47,
+            "normalise_delegates": 38,
             "implementations": 3,
             "lines_before": 73389,
             "lines_after": _gfn_src.count("\n"),
@@ -29620,6 +29725,89 @@ def main():
             "battery_sha256": _gfn_battery,
         }, fh, indent=2, ensure_ascii=False)
     print("gate findings/normalise audit:", gfn_audit_path)
+
+    # 156. Recordly cursor-loop/bounce/sway gate
+    # (AGPL record-only, contract only): declared
+    # cursor telemetry looped per-frame, closure
+    # and seam velocity measured.
+    cl_good = good_cursorloop()
+    cl_bad = bad_cursorloop()
+    cl_warn = warn_cursorloop()
+    for label, bundle in (("good", cl_good),
+                          ("bad", cl_bad),
+                          ("warn", cl_warn)):
+        print("cursorloop", label,
+              cursorloop_text(
+                  bundle["plan"]).splitlines()[0])
+    assert cursorloop_check(cl_good["plan"])["ok"]
+    assert cursorloop_check(
+        cl_good["plan"])["warnings"] == 0
+    assert cursorloop_check(cl_bad["plan"])["errors"] == 2
+    assert cursorloop_check(cl_warn["plan"])["ok"]
+    cl_rendered = cl_good["plan"]["rendered"]
+    assert cl_rendered["stats"]["segments"] == 4
+    assert cl_rendered["stats"]["frames"] == 160
+    assert cl_rendered["stats"]["closure_error_px"] == 0.0
+    assert cl_rendered["stats"]["bounce_count"] == 3
+    assert cl_rendered["stats"]["sway_max_px"] > 10.0
+    assert cl_rendered["stats"]["caption_coverage"] == 1.0
+    assert cl_rendered["stats"]["idle_gap_s"] == 0.0
+    cl_at = cursorloop_at(
+        "dawn-demo", _cursorloop_segments_demo(), 16.0,
+        6.0, fps=10, captions=_cursorloop_captions_demo())
+    assert cl_at["segment"] == "s2"
+    assert cl_at["x"] == 800.0 and cl_at["phase"] == 1.0
+    cl_sway_at = cursorloop_at(
+        "dawn-demo", _cursorloop_segments_demo(), 16.0,
+        13.0, fps=10)
+    assert cl_sway_at["segment"] == "s4"
+    cl_reports = {
+        "good": cursorloop_report(cl_good["plan"]),
+        "bad": cursorloop_report(cl_bad["plan"]),
+        "warn": cursorloop_report(cl_warn["plan"]),
+        "at_6_0": cl_at,
+        "at_13_0_sway": cl_sway_at,
+    }
+    cl_report_path = os.path.join(
+        OUT_DIR, "film_cursorloop_report.json")
+    with open(cl_report_path, "w", encoding="utf-8") as fh:
+        json.dump(cl_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("cursorloop report:", cl_report_path)
+    cl_demo_path = os.path.join(
+        OUT_DIR, "film_cursorloop_demo.json")
+    with open(cl_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(cl_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("cursorloop demo:", cl_demo_path)
+    cl_svg_path = os.path.join(
+        OUT_DIR, "film_cursorloop_dawn.svg")
+    with open(cl_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(cursorloop_svg_text(
+            "dawn-demo", _cursorloop_segments_demo(), 16.0,
+            fps=10, captions=_cursorloop_captions_demo()))
+    print("cursorloop svg:", cl_svg_path)
+    cl_chapters_path = os.path.join(
+        OUT_DIR, "film_cursorloop_chapters.txt")
+    with open(cl_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(cursorloop_chapters_text(
+            "dawn-demo", _cursorloop_segments_demo(), 16.0,
+            fps=10, captions=_cursorloop_captions_demo()))
+    print("cursorloop chapters:", cl_chapters_path)
+    cl_manifest_path = os.path.join(
+        OUT_DIR, "film_cursorloop_manifest.txt")
+    with open(cl_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(cursorloop_manifest_text(
+            "dawn-demo", _cursorloop_segments_demo(), 16.0,
+            fps=10, captions=_cursorloop_captions_demo()))
+    print("cursorloop manifest:", cl_manifest_path)
+    cl_sheet_img = _draw_cursorloop_sheet(cl_good)
+    cl_sheet_path = os.path.join(
+        OUT_DIR, "film_cursorloop_sheet.png")
+    cl_sheet_img.save(cl_sheet_path)
+    print("cursorloop sheet:", cl_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -29873,7 +30061,10 @@ def main():
                  us_report_path, us_demo_path,
                  us_svg_path, us_chapters_path,
                  us_manifest_path, us_sheet_path,
-                 gfn_audit_path):
+                 gfn_audit_path,
+                 cl_report_path, cl_demo_path,
+                 cl_svg_path, cl_chapters_path,
+                 cl_manifest_path, cl_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
