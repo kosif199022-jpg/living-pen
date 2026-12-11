@@ -1,0 +1,263 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "liveface_ready": true,
+    "complete": true,
+    "liveface_verified": true,
+    "facts": {
+      "frames": 121,
+      "blink_events": 3,
+      "sync_mismatch_share": 0.0,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "64ce38c865f11d4b66d0965fa2c862e2c7f30a3014230ae3883475de710b7576"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "frames",
+        "visemes",
+        "sync",
+        "behaviour",
+        "stream",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "frames",
+          "status": "covered",
+          "note": "id, label, t_s, weights, blink"
+        },
+        {
+          "stage": "visemes",
+          "status": "covered",
+          "note": "15 shapes, dominant computed"
+        },
+        {
+          "stage": "sync",
+          "status": "covered",
+          "note": "mouth vs audio, probes verified"
+        },
+        {
+          "stage": "behaviour",
+          "status": "covered",
+          "note": "blinks, brow, gaze measured"
+        },
+        {
+          "stage": "stream",
+          "status": "covered",
+          "note": "anticipation, latency, on-device"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "liveface: 0 error(s), 0 warning(s), liveface_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "liveface-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (interviewflowai/talking-avatar, MIT per README, streaming talking-face contract; house pattern contract-only, host outside, no code, weights or avatar copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "liveface-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the timeline",
+        "hint": "caption at least half the timeline",
+        "guarantee": "exports"
+      }
+    ],
+    "waived": [],
+    "liveface_ready": false,
+    "complete": true,
+    "liveface_verified": true,
+    "facts": {
+      "frames": 121,
+      "blink_events": 3,
+      "sync_mismatch_share": 0.0,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "279aa3093ed24215b9dbb5a1f94aaee8a0e0a98bd3b0079f3985554395c6d63a"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "frames",
+        "visemes",
+        "sync",
+        "behaviour",
+        "stream",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "frames",
+          "status": "covered",
+          "note": "id, label, t_s, weights, blink"
+        },
+        {
+          "stage": "visemes",
+          "status": "covered",
+          "note": "15 shapes, dominant computed"
+        },
+        {
+          "stage": "sync",
+          "status": "covered",
+          "note": "mouth vs audio, probes verified"
+        },
+        {
+          "stage": "behaviour",
+          "status": "covered",
+          "note": "blinks, brow, gaze measured"
+        },
+        {
+          "stage": "stream",
+          "status": "covered",
+          "note": "anticipation, latency, on-device"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "liveface-licence": 1,
+      "liveface-caption-coverage": 1
+    },
+    "text": "liveface: 2 error(s), 0 warning(s), liveface_ready=False — BLOCKED\n[liveface-licence] licence 'MIT' is not contract-only (interviewflowai/talking-avatar, MIT per README, streaming talking-face contract; house pattern contract-only, host outside, no code, weights or avatar copied)\n[liveface-caption-coverage] captions cover only 0% of the timeline"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "liveface-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled frame(s) ['f120']",
+        "hint": "label every frame",
+        "guarantee": "frames"
+      }
+    ],
+    "waived": [],
+    "liveface_ready": true,
+    "complete": true,
+    "liveface_verified": true,
+    "facts": {
+      "frames": 121,
+      "blink_events": 3,
+      "sync_mismatch_share": 0.0,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "fe8a691e6cc934dc26a58f842c3f1a16ec1b7c1457c42800cbad8b4ebe4c350e"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "frames",
+        "visemes",
+        "sync",
+        "behaviour",
+        "stream",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "frames",
+          "status": "covered",
+          "note": "id, label, t_s, weights, blink"
+        },
+        {
+          "stage": "visemes",
+          "status": "covered",
+          "note": "15 shapes, dominant computed"
+        },
+        {
+          "stage": "sync",
+          "status": "covered",
+          "note": "mouth vs audio, probes verified"
+        },
+        {
+          "stage": "behaviour",
+          "status": "covered",
+          "note": "blinks, brow, gaze measured"
+        },
+        {
+          "stage": "stream",
+          "status": "covered",
+          "note": "anticipation, latency, on-device"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "liveface-unlabelled": 1
+    },
+    "text": "liveface: 0 error(s), 1 warning(s), liveface_ready=True — SHIPS\n[liveface-unlabelled] unlabelled frame(s) ['f120']"
+  },
+  "at_2": {
+    "t_s": 2.02,
+    "mouth_t_s": 2.1,
+    "frame": "f21",
+    "dominant": "aa",
+    "mouth_open": 0.8,
+    "blink": 0.05,
+    "brow": 0.2,
+    "gaze": [
+      0.1,
+      0.0
+    ],
+    "audio_rms": 0.3,
+    "sha256": "ad3d765e8da5cec2f9cbf56c61b6d08ed1393d247d52434d19aa8cf8f8009cc9",
+    "title": "liveface-demo",
+    "summary": {
+      "frames": 121,
+      "blink_events": 3,
+      "sync_mismatch_share": 0.0,
+      "probes_passed": 3,
+      "ship_ready": true
+    }
+  }
+}
