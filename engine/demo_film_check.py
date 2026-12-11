@@ -1391,6 +1391,19 @@ from film_check import (
     contmem_report,
     contmem_text,
     CONTMEM_GUARANTEES,
+    stepbill_compile,
+    stepbill_at,
+    stepbill_png_bytes,
+    stepbill_svg_text,
+    stepbill_chapters_text,
+    stepbill_manifest_text,
+    stepbill_ledger_json_text,
+    stepbill_ledger_csv_text,
+    stepbill_plan,
+    stepbill_check,
+    stepbill_report,
+    stepbill_text,
+    STEPBILL_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -24297,6 +24310,127 @@ def _draw_contmem_sheet(good):
     return img
 
 
+def _stepbill_stages_demo():
+    rows = [
+        ("script", "script stage", "script", 1, 20),
+        ("character", "character stage", "character", 2, 40),
+        ("scene", "scene stage", "scene", 3, 30),
+        ("frame", "frame stage", "frame", 4, 60),
+        ("clip", "clip stage", "clip", 5, 120),
+        ("export", "export stage", "export", 6, 10)]
+    return [{"id": sid, "label": label, "kind": kind,
+             "order": order, "cap": cap}
+            for sid, label, kind, order, cap in rows]
+
+
+def _stepbill_steps_demo():
+    rows = [
+        ("s1", "write script", "script", "script", 1, 5),
+        ("c1", "cast ana", "character", "ana", 2, 8),
+        ("c2", "cast omar", "character", "omar", 1, 8),
+        ("sc1", "build home", "scene", "home", 1, 10),
+        ("f1", "frame one", "frame", "shot1", 3, 4),
+        ("f2", "frame two", "frame", "shot2", 2, 4),
+        ("v1", "clip one", "clip", "clip1", 2, 25),
+        ("v2", "clip two", "clip", "clip2", 1, 25),
+        ("e1", "export draft", "export", "draft", 1, 2)]
+    return [{"id": sid, "label": label, "stage": stage,
+             "asset": asset, "attempts": attempts,
+             "unit_cost": unit, "status": "completed"}
+            for sid, label, stage, asset, attempts,
+            unit in rows]
+
+
+def _stepbill_tracks_demo():
+    return [
+        {"id": "t-video", "label": "video track",
+         "kind": "video", "editable": True,
+         "steps": ["v1", "v2"]},
+        {"id": "t-audio", "label": "audio track",
+         "kind": "audio", "editable": True,
+         "steps": ["e1"]},
+        {"id": "t-caption", "label": "caption track",
+         "kind": "caption", "editable": True,
+         "steps": ["f1", "f2"]}]
+
+
+def _stepbill_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "every step shows its bill"},
+            {"start_s": 6, "end_s": 12,
+             "text": "draft stays editable after export"}]
+
+
+def _stepbill_kwargs_demo(bundle):
+    return {"captions": bundle["captions"],
+            "budget": bundle["budget"]}
+
+
+
+def _stepbill_bundle(**over):
+    bundle = {"ledger": {"name": "stepbill-demo"},
+              "licence": "contract-only",
+              "title": "stepbill-demo",
+              "stages": _stepbill_stages_demo(),
+              "steps": _stepbill_steps_demo(),
+              "tracks": _stepbill_tracks_demo(),
+              "duration_s": 12.0, "budget": 200,
+              "captions": _stepbill_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = stepbill_compile(
+            bundle["title"], bundle["stages"],
+            bundle["steps"], bundle["tracks"],
+            bundle["duration_s"],
+            **_stepbill_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_stepbill():
+    return {"plan": stepbill_plan(
+        _stepbill_bundle())}
+
+
+def bad_stepbill():
+    return {"plan": stepbill_plan(
+        _stepbill_bundle(licence="MIT",
+                        captions=[]))}
+
+
+def warn_stepbill():
+    stages = _stepbill_stages_demo()
+    for row in stages:
+        row["label"] = ""
+    return {"plan": stepbill_plan(
+        _stepbill_bundle(stages=stages))}
+
+
+def _draw_stepbill_sheet(good):
+    """Stage columns + step lanes + guarantees."""
+    import io
+    bundle = _stepbill_bundle()
+    strip = Image.open(io.BytesIO(
+        stepbill_png_bytes(
+            "stepbill-demo",
+            _stepbill_stages_demo(),
+            _stepbill_steps_demo(),
+            _stepbill_tracks_demo(), 12.0,
+            **_stepbill_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in STEPBILL_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 
 def main():
@@ -31652,7 +31786,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 151
+    assert _fc_src.count("return _gate_report(") == 152
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -31912,7 +32046,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 142
+    assert _gt_src.count("return _gate_text(") == 143
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -32200,7 +32334,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 130
+    assert _gp_src.count("return _gate_plan(") == 131
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -32602,7 +32736,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 130
+    assert _gc_src.count("return _gate_check(") == 131
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -33014,8 +33148,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 148
-    assert _ga_src.count("errors_first=True") == 84
+    assert _ga_src.count("return _gate_apply_accepted(") == 149
+    assert _ga_src.count("errors_first=True") == 85
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -33466,7 +33600,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 130
+    assert _ge_src.count("return _gate_evaluate(") == 131
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -33929,7 +34063,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 150
+    assert _gcov_src.count("return _gate_coverage(") == 151
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -33977,7 +34111,8 @@ def main():
                             "shootcal_coverage",
                             "scriptbreak_coverage",
                             "slatelog_coverage",
-                            "contmem_coverage")
+                            "contmem_coverage",
+                            "stepbill_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -34474,8 +34609,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 83
-    assert _gfn_src.count("return _gate_normalise(") == 74
+        "add = _gate_finding_adder_declared(findings)") == 84
+    assert _gfn_src.count("return _gate_normalise(") == 75
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -35457,7 +35592,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 148
+        "return _gate_apply_accepted(") == 149
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -38275,6 +38410,128 @@ def main():
         OUT_DIR, "film_contmem_sheet.png")
     cm_sheet_img.save(cm_sheet_path)
     print("contmem sheet:", cm_sheet_path)
+    # 195. Stepbill per-step production-bill gate
+    # (ArcReel/ArcReel script-to-film workspace,
+    # AGPL-3.0 per listing; copyleft, so the house
+    # pattern keeps contract only, host outside, no
+    # code or text copied): stages with caps, steps
+    # billed attempts x unit cost, retry waste, a
+    # budget remainder and editable draft tracks.
+    # Over budget, a stage over cap and a failed
+    # step in the draft block; a tight budget only
+    # warns.
+    stb_good = good_stepbill()
+    stb_bad = bad_stepbill()
+    stb_warn = warn_stepbill()
+    for label, bundle in (("good", stb_good),
+                          ("bad", stb_bad),
+                          ("warn", stb_warn)):
+        print("stepbill", label,
+              stepbill_text(
+                  bundle["plan"]).splitlines()[0])
+    assert stepbill_check(stb_good["plan"])["ok"]
+    assert stepbill_check(
+        stb_good["plan"])["warnings"] == 0
+    assert stepbill_check(stb_bad["plan"])["errors"] == 2
+    assert stepbill_check(stb_warn["plan"])["ok"]
+    stb_rendered = stb_good["plan"]["rendered"]
+    assert stb_rendered["stats"]["stages"] == 6
+    assert stb_rendered["stats"]["steps"] == 9
+    assert stb_rendered["stats"]["tracks"] == 3
+    assert stb_rendered["stats"]["attempts"] == 14
+    assert stb_rendered["stats"]["total_cost"] == 136.0
+    assert stb_rendered["stats"]["retry_cost"] == 45.0
+    assert stb_rendered["stats"][
+        "budget_remaining"] == 64.0
+    assert stb_rendered["stats"][
+        "caption_coverage"] == 1.0
+    stb_bundle = _stepbill_bundle()
+    stb_at = stepbill_at(
+        "stepbill-demo", _stepbill_stages_demo(),
+        _stepbill_steps_demo(), _stepbill_tracks_demo(),
+        12.0, "clip",
+        **_stepbill_kwargs_demo(stb_bundle))
+    assert stb_at["stage"]["cost"] == 75.0
+    assert len(stb_at["steps"]) == 2
+    stb_reports = {
+        "good": stepbill_report(stb_good["plan"]),
+        "bad": stepbill_report(stb_bad["plan"]),
+        "warn": stepbill_report(stb_warn["plan"]),
+        "at_clip": stb_at}
+    stb_report_path = os.path.join(
+        OUT_DIR, "film_stepbill_report.json")
+    with open(stb_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(stb_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("stepbill report:", stb_report_path)
+    stb_demo_path = os.path.join(
+        OUT_DIR, "film_stepbill_demo.json")
+    with open(stb_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(stb_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("stepbill demo:", stb_demo_path)
+    stb_svg_path = os.path.join(
+        OUT_DIR, "film_stepbill_sheet.svg")
+    with open(stb_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(stepbill_svg_text(
+            "stepbill-demo",
+            _stepbill_stages_demo(),
+            _stepbill_steps_demo(),
+            _stepbill_tracks_demo(), 12.0,
+            **_stepbill_kwargs_demo(stb_bundle)))
+    print("stepbill svg:", stb_svg_path)
+    stb_chapters_path = os.path.join(
+        OUT_DIR, "film_stepbill_chapters.txt")
+    with open(stb_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(stepbill_chapters_text(
+            "stepbill-demo",
+            _stepbill_stages_demo(),
+            _stepbill_steps_demo(),
+            _stepbill_tracks_demo(), 12.0,
+            **_stepbill_kwargs_demo(stb_bundle)))
+    print("stepbill chapters:", stb_chapters_path)
+    stb_manifest_path = os.path.join(
+        OUT_DIR, "film_stepbill_manifest.txt")
+    with open(stb_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(stepbill_manifest_text(
+            "stepbill-demo",
+            _stepbill_stages_demo(),
+            _stepbill_steps_demo(),
+            _stepbill_tracks_demo(), 12.0,
+            **_stepbill_kwargs_demo(stb_bundle)))
+    print("stepbill manifest:", stb_manifest_path)
+    stb_ledger_path = os.path.join(
+        OUT_DIR, "film_stepbill_ledger.json")
+    with open(stb_ledger_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(stepbill_ledger_json_text(
+            "stepbill-demo",
+            _stepbill_stages_demo(),
+            _stepbill_steps_demo(),
+            _stepbill_tracks_demo(), 12.0,
+            **_stepbill_kwargs_demo(stb_bundle)))
+    print("stepbill ledger:", stb_ledger_path)
+    stb_csv_path = os.path.join(
+        OUT_DIR, "film_stepbill_ledger.csv")
+    with open(stb_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(stepbill_ledger_csv_text(
+            "stepbill-demo",
+            _stepbill_stages_demo(),
+            _stepbill_steps_demo(),
+            _stepbill_tracks_demo(), 12.0,
+            **_stepbill_kwargs_demo(stb_bundle)))
+    print("stepbill ledger csv:", stb_csv_path)
+    stb_sheet_img = _draw_stepbill_sheet(stb_good)
+    stb_sheet_path = os.path.join(
+        OUT_DIR, "film_stepbill_sheet.png")
+    stb_sheet_img.save(stb_sheet_path)
+    print("stepbill sheet:", stb_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -38651,7 +38908,11 @@ def main():
                  cm_report_path, cm_demo_path,
                  cm_svg_path, cm_chapters_path,
                  cm_manifest_path, cm_rules_path,
-                 cm_csv_path, cm_sheet_path):
+                 cm_csv_path, cm_sheet_path,
+                 stb_report_path, stb_demo_path,
+                 stb_svg_path, stb_chapters_path,
+                 stb_manifest_path, stb_ledger_path,
+                 stb_csv_path, stb_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
