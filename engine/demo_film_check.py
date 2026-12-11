@@ -906,6 +906,17 @@ from film_check import (
     suggestzoom_report,
     suggestzoom_text,
     SUGGESTZOOM_GUARANTEES,
+    winfollow_compile,
+    winfollow_at,
+    winfollow_png_bytes,
+    winfollow_svg_text,
+    winfollow_chapters_text,
+    winfollow_manifest_text,
+    winfollow_plan,
+    winfollow_check,
+    winfollow_report,
+    winfollow_text,
+    WINFOLLOW_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -19030,6 +19041,98 @@ def _draw_suggestzoom_sheet(good):
     return img
 
 
+def _winfollow_windows_demo():
+    return [
+        {"id": "editor", "app": "Code",
+         "label": "Code editor", "start_s": 0, "end_s": 4,
+         "rect": [240, 140, 1100, 760], "z": 1},
+        {"id": "browser", "app": "Browser",
+         "label": "Docs browser", "start_s": 4, "end_s": 8,
+         "rect": [520, 180, 1180, 720], "z": 1},
+        {"id": "terminal", "app": "Terminal",
+         "label": "Build terminal", "start_s": 8,
+         "end_s": 11, "rect": [300, 420, 900, 520], "z": 1},
+        {"id": "preview", "app": "Preview",
+         "label": "Film preview", "start_s": 11,
+         "end_s": 14, "rect": [620, 120, 980, 800], "z": 1}]
+
+
+def _winfollow_captions_demo():
+    return [
+        {"start_s": 0, "end_s": 7,
+         "text": "follow the active window"},
+        {"start_s": 7, "end_s": 14,
+         "text": "frame each focus switch"}]
+
+
+def _winfollow_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "Apache-2.0",
+              "title": "dawn-demo",
+              "windows": _winfollow_windows_demo(),
+              "duration_s": 14.0, "fps": 30,
+              "width": 1920, "height": 1080,
+              "max_zoom": 2.2, "padding_px": 48,
+              "transition_s": 0.45,
+              "captions": _winfollow_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = winfollow_compile(
+            bundle["title"], bundle["windows"],
+            bundle["duration_s"],
+            fps=bundle["fps"], width=bundle["width"],
+            height=bundle["height"],
+            max_zoom=bundle["max_zoom"],
+            padding_px=bundle["padding_px"],
+            transition_s=bundle["transition_s"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_winfollow():
+    return {"plan": winfollow_plan(_winfollow_bundle())}
+
+
+def bad_winfollow():
+    windows = _winfollow_windows_demo()
+    windows[1] = dict(windows[1], end_s=13)
+    windows[2] = dict(windows[2], start_s=13, end_s=13.5)
+    windows[3] = dict(windows[3], start_s=13.5,
+                      rect=[1500, 120, 980, 800])
+    return {"plan": winfollow_plan(
+        _winfollow_bundle(licence="GPL-3.0",
+                          windows=windows))}
+
+
+def warn_winfollow():
+    windows = _winfollow_windows_demo()
+    for win in windows:
+        win["label"] = ""
+    return {"plan": winfollow_plan(
+        _winfollow_bundle(windows=windows))}
+
+
+def _draw_winfollow_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(winfollow_png_bytes(
+        "dawn-demo", _winfollow_windows_demo(), 14.0,
+        captions=_winfollow_captions_demo())))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in WINFOLLOW_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -26383,7 +26486,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 110
+    assert _fc_src.count("return _gate_report(") == 111
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -26643,7 +26746,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 101
+    assert _gt_src.count("return _gate_text(") == 102
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -26931,7 +27034,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 89
+    assert _gp_src.count("return _gate_plan(") == 90
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -27333,7 +27436,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 89
+    assert _gc_src.count("return _gate_check(") == 90
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -27745,8 +27848,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 81
-    assert _ga_src.count("errors_first=True") == 41
+    assert _ga_src.count("return _gate_apply_accepted(") == 82
+    assert _ga_src.count("errors_first=True") == 42
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -28197,7 +28300,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 89
+    assert _ge_src.count("return _gate_evaluate(") == 90
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -28660,14 +28763,15 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 109
+    assert _gcov_src.count("return _gate_coverage(") == 110
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
     _gcov_names = sorted(
         n for n in dir(_gcov_fc)
         if n.endswith("_coverage")
-        and n != "suggestzoom_coverage"
+        and n not in ("suggestzoom_coverage",
+                          "winfollow_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -28682,7 +28786,7 @@ def main():
         OUT_DIR, "film_gate_coverage_audit_report.json")
     with open(gcov_audit_path, "w", encoding="utf-8") as fh:
         json.dump({
-            "delegates": 109,
+            "delegates": 110,
             "coverage_implementations": 1,
             "lines_before": 69771,
             "lines_after": _gcov_src.count("\n"),
@@ -28791,6 +28895,84 @@ def main():
         OUT_DIR, "film_suggestzoom_sheet.png")
     sz_sheet_img.save(sz_sheet_path)
     print("suggestzoom sheet:", sz_sheet_path)
+    # 151. Screen-Motion-Lab active-window follow
+    # gate: topmost active window framed with
+    # padding, focus switches eased.
+    wf_good = good_winfollow()
+    wf_bad = bad_winfollow()
+    wf_warn = warn_winfollow()
+    for label, bundle in (("good", wf_good),
+                          ("bad", wf_bad),
+                          ("warn", wf_warn)):
+        print("winfollow", label,
+              winfollow_text(
+                  bundle["plan"]).splitlines()[0])
+    assert winfollow_check(wf_good["plan"])["ok"]
+    assert winfollow_check(
+        wf_good["plan"])["warnings"] == 0
+    assert winfollow_check(wf_bad["plan"])["errors"] == 2
+    assert winfollow_check(wf_warn["plan"])["ok"]
+    wf_rendered = wf_good["plan"]["rendered"]
+    assert wf_rendered["stats"]["windows"] == 4
+    assert wf_rendered["stats"]["segments"] == 4
+    assert wf_rendered["stats"]["switches"] == 3
+    assert wf_rendered["stats"]["frames"] == 420
+    assert wf_rendered["stats"]["follow_coverage"] == 1.0
+    assert wf_rendered["stats"]["containment"] == 1.0
+    assert wf_rendered["stats"]["clamped_frames"] == 0
+    assert wf_rendered["stats"]["caption_coverage"] == 1.0
+    wf_at = winfollow_at(
+        "dawn-demo", _winfollow_windows_demo(), 14.0, 9.5,
+        captions=_winfollow_captions_demo())
+    assert wf_at["frame"] == 285
+    assert wf_at["window_id"] == "terminal"
+    assert wf_at["segment_id"] == "seg-3"
+    wf_reports = {
+        "good": winfollow_report(wf_good["plan"]),
+        "bad": winfollow_report(wf_bad["plan"]),
+        "warn": winfollow_report(wf_warn["plan"]),
+        "at_9_5": wf_at,
+    }
+    wf_report_path = os.path.join(
+        OUT_DIR, "film_winfollow_report.json")
+    with open(wf_report_path, "w", encoding="utf-8") as fh:
+        json.dump(wf_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("winfollow report:", wf_report_path)
+    wf_demo_path = os.path.join(
+        OUT_DIR, "film_winfollow_demo.json")
+    with open(wf_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(wf_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("winfollow demo:", wf_demo_path)
+    wf_svg_path = os.path.join(
+        OUT_DIR, "film_winfollow_dawn.svg")
+    with open(wf_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(winfollow_svg_text(
+            "dawn-demo", _winfollow_windows_demo(), 14.0,
+            captions=_winfollow_captions_demo()))
+    print("winfollow svg:", wf_svg_path)
+    wf_chapters_path = os.path.join(
+        OUT_DIR, "film_winfollow_chapters.txt")
+    with open(wf_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(winfollow_chapters_text(
+            "dawn-demo", _winfollow_windows_demo(), 14.0,
+            captions=_winfollow_captions_demo()))
+    print("winfollow chapters:", wf_chapters_path)
+    wf_manifest_path = os.path.join(
+        OUT_DIR, "film_winfollow_manifest.txt")
+    with open(wf_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(winfollow_manifest_text(
+            "dawn-demo", _winfollow_windows_demo(), 14.0,
+            captions=_winfollow_captions_demo()))
+    print("winfollow manifest:", wf_manifest_path)
+    wf_sheet_img = _draw_winfollow_sheet(wf_good)
+    wf_sheet_path = os.path.join(
+        OUT_DIR, "film_winfollow_sheet.png")
+    wf_sheet_img.save(wf_sheet_path)
+    print("winfollow sheet:", wf_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -29051,7 +29233,10 @@ def main():
                  gcov_audit_path,
                  sz_report_path, sz_demo_path,
                  sz_svg_path, sz_chapters_path,
-                 sz_manifest_path, sz_sheet_path):
+                 sz_manifest_path, sz_sheet_path,
+                 wf_report_path, wf_demo_path,
+                 wf_svg_path, wf_chapters_path,
+                 wf_manifest_path, wf_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
