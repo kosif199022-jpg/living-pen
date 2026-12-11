@@ -1085,6 +1085,18 @@ from film_check import (
     layerforge_text,
     layerforge_coverage,
     LAYERFORGE_GUARANTEES,
+    pixvec_compile,
+    pixvec_at,
+    pixvec_png_bytes,
+    pixvec_svg_text,
+    pixvec_chapters_text,
+    pixvec_manifest_text,
+    pixvec_plan,
+    pixvec_check,
+    pixvec_report,
+    pixvec_text,
+    pixvec_coverage,
+    PIXVEC_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -20845,6 +20857,123 @@ def _draw_layerforge_sheet(good):
     return img
 
 
+def _pixvec_palette_demo():
+    return {".": "transparent", "S": "#87CEEB",
+            "G": "#3E9B4F", "R": "#B03040",
+            "K": "#22222A", "Y": "#F2C230",
+            "W": "#F5F0E6"}
+
+
+def _pixvec_layers_demo():
+    backdrop = ["SSSSSSSSSSSSSSSS"] * 8 \
+        + ["GGGGGGGGGGGGGGGG"] * 4
+    hero = ["................",
+            "................",
+            "......KKKK......",
+            ".....KWWWWK.....",
+            ".....KWWWWK.....",
+            "......KKKK......",
+            "....RRRRRRRR....",
+            "...RRRRRRRRRR...",
+            "...RRRYYYYRRR...",
+            "...RRRRRRRRRR...",
+            "....KKK..KKK....",
+            "....KKK..KKK...."]
+    sparkles = ["................",
+                "..YY........YY..",
+                "..YY........YY.."] \
+        + ["................"] * 9
+    return [
+        {"id": "backdrop", "label": "sky and ground",
+         "z": 0, "rows": backdrop},
+        {"id": "hero", "label": "hero figure",
+         "z": 1, "rows": hero},
+        {"id": "sparkles", "label": "sparkles",
+         "z": 2, "rows": sparkles}]
+
+
+def _pixvec_frames_demo():
+    return [
+        {"id": "idle", "label": "idle", "at_s": 0,
+         "duration_s": 3, "offsets": {}},
+        {"id": "hop", "label": "hop", "at_s": 3,
+         "duration_s": 2,
+         "offsets": {"hero": [0, -1],
+                     "sparkles": [1, 0]}},
+        {"id": "settle", "label": "settle", "at_s": 5,
+         "duration_s": 3, "offsets": {}}]
+
+
+def _pixvec_captions_demo():
+    return [{"start_s": 0, "end_s": 4,
+             "text": "pixels merge into clean paths"},
+            {"start_s": 4, "end_s": 8,
+             "text": "every colour one vector path"}]
+
+
+def _pixvec_kwargs_demo(bundle):
+    return {"captions": bundle["captions"],
+            "frames": bundle["frames"]}
+
+
+def _pixvec_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "layers": _pixvec_layers_demo(),
+              "palette": _pixvec_palette_demo(),
+              "duration_s": 8.0,
+              "captions": _pixvec_captions_demo(),
+              "frames": _pixvec_frames_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = pixvec_compile(
+            bundle["title"], bundle["layers"],
+            bundle["palette"], bundle["duration_s"],
+            **_pixvec_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_pixvec():
+    return {"plan": pixvec_plan(_pixvec_bundle())}
+
+
+def bad_pixvec():
+    return {"plan": pixvec_plan(
+        _pixvec_bundle(licence="MIT", captions=[]))}
+
+
+def warn_pixvec():
+    layers = _pixvec_layers_demo()
+    for item in layers:
+        item["label"] = ""
+    return {"plan": pixvec_plan(
+        _pixvec_bundle(layers=layers))}
+
+
+def _draw_pixvec_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _pixvec_bundle()
+    strip = Image.open(io.BytesIO(pixvec_png_bytes(
+        "dawn-demo", _pixvec_layers_demo(),
+        _pixvec_palette_demo(), 8.0,
+        **_pixvec_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in PIXVEC_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -28199,7 +28328,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 126
+    assert _fc_src.count("return _gate_report(") == 127
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -28459,7 +28588,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 117
+    assert _gt_src.count("return _gate_text(") == 118
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -28747,7 +28876,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 105
+    assert _gp_src.count("return _gate_plan(") == 106
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -29149,7 +29278,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 105
+    assert _gc_src.count("return _gate_check(") == 106
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -29561,8 +29690,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 123
-    assert _ga_src.count("errors_first=True") == 59
+    assert _ga_src.count("return _gate_apply_accepted(") == 124
+    assert _ga_src.count("errors_first=True") == 60
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -30013,7 +30142,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 105
+    assert _ge_src.count("return _gate_evaluate(") == 106
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -30476,7 +30605,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 125
+    assert _gcov_src.count("return _gate_coverage(") == 126
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -30499,7 +30628,8 @@ def main():
                           "wordsync_coverage",
                           "vecavatar_coverage",
                           "framecap_coverage",
-                          "layerforge_coverage")
+                          "layerforge_coverage",
+                          "pixvec_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -30996,8 +31126,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 58
-    assert _gfn_src.count("return _gate_normalise(") == 49
+        "add = _gate_finding_adder_declared(findings)") == 59
+    assert _gfn_src.count("return _gate_normalise(") == 50
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -31979,7 +32109,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 123
+        "return _gate_apply_accepted(") == 124
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -32203,6 +32333,93 @@ def main():
         OUT_DIR, "film_layerforge_sheet.png")
     lf_sheet_img.save(lf_sheet_path)
     print("layerforge sheet:", lf_sheet_path)
+    # 170. Pixvec layered pixel-to-clean-vector gate
+    # (baipix/baipix MIT per listing only, unverified,
+    # contract only): declared pixel layers merged
+    # into maximal rectangles, one SVG path per layer
+    # and colour, exact area proof.
+    pv_good = good_pixvec()
+    pv_bad = bad_pixvec()
+    pv_warn = warn_pixvec()
+    for label, bundle in (("good", pv_good),
+                          ("bad", pv_bad),
+                          ("warn", pv_warn)):
+        print("pixvec", label,
+              pixvec_text(
+                  bundle["plan"]).splitlines()[0])
+    assert pixvec_check(pv_good["plan"])["ok"]
+    assert pixvec_check(
+        pv_good["plan"])["warnings"] == 0
+    assert pixvec_check(pv_bad["plan"])["errors"] == 2
+    assert pixvec_check(pv_warn["plan"])["ok"]
+    pv_rendered = pv_good["plan"]["rendered"]
+    assert pv_rendered["stats"]["layers"] == 3
+    assert pv_rendered["stats"]["frames"] == 3
+    assert pv_rendered["stats"]["ink_cells"] == 270
+    assert pv_rendered["stats"]["rects"] == 18
+    assert pv_rendered["stats"]["merge_ratio"] == 15.0
+    assert pv_rendered["stats"]["area_exact"]
+    assert pv_rendered["stats"][
+        "caption_coverage"] == 1.0
+    pv_bundle = _pixvec_bundle()
+    pv_at = pixvec_at(
+        "dawn-demo", _pixvec_layers_demo(),
+        _pixvec_palette_demo(), 8.0, 4.0,
+        **_pixvec_kwargs_demo(pv_bundle))
+    assert pv_at["frame"] == "hop"
+    assert pv_at["offsets"]["hero"] == [0, -1]
+    assert pv_at["ink_bbox"] == [0, 0, 15, 11]
+    pv_reports = {
+        "good": pixvec_report(pv_good["plan"]),
+        "bad": pixvec_report(pv_bad["plan"]),
+        "warn": pixvec_report(pv_warn["plan"]),
+        "at_4_0s": pv_at}
+    pv_report_path = os.path.join(
+        OUT_DIR, "film_pixvec_report.json")
+    with open(pv_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(pv_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("pixvec report:", pv_report_path)
+    pv_demo_path = os.path.join(
+        OUT_DIR, "film_pixvec_demo.json")
+    with open(pv_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(pv_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("pixvec demo:", pv_demo_path)
+    pv_svg_path = os.path.join(
+        OUT_DIR, "film_pixvec_dawn.svg")
+    with open(pv_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(pixvec_svg_text(
+            "dawn-demo", _pixvec_layers_demo(),
+            _pixvec_palette_demo(), 8.0,
+            **_pixvec_kwargs_demo(pv_bundle)))
+    print("pixvec svg:", pv_svg_path)
+    pv_chapters_path = os.path.join(
+        OUT_DIR, "film_pixvec_chapters.txt")
+    with open(pv_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(pixvec_chapters_text(
+            "dawn-demo", _pixvec_layers_demo(),
+            _pixvec_palette_demo(), 8.0,
+            **_pixvec_kwargs_demo(pv_bundle)))
+    print("pixvec chapters:", pv_chapters_path)
+    pv_manifest_path = os.path.join(
+        OUT_DIR, "film_pixvec_manifest.txt")
+    with open(pv_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(pixvec_manifest_text(
+            "dawn-demo", _pixvec_layers_demo(),
+            _pixvec_palette_demo(), 8.0,
+            **_pixvec_kwargs_demo(pv_bundle)))
+    print("pixvec manifest:", pv_manifest_path)
+    pv_sheet_img = _draw_pixvec_sheet(pv_good)
+    pv_sheet_path = os.path.join(
+        OUT_DIR, "film_pixvec_sheet.png")
+    pv_sheet_img.save(pv_sheet_path)
+    print("pixvec sheet:", pv_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -32494,7 +32711,10 @@ def main():
                  fcap_manifest_path, fcap_sheet_path,
                  lf_report_path, lf_demo_path,
                  lf_svg_path, lf_chapters_path,
-                 lf_manifest_path, lf_sheet_path):
+                 lf_manifest_path, lf_sheet_path,
+                 pv_report_path, pv_demo_path,
+                 pv_svg_path, pv_chapters_path,
+                 pv_manifest_path, pv_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
