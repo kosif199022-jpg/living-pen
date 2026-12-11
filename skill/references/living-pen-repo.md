@@ -4044,3 +4044,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1568/1568** (was 1555, 13 new; gate-plan 102->103, gate-report 123->124, gate-text 114->115, gate-check 102->103, gate-apply 94->95, gate-evaluate 102->103, errors_first 54->55, gate-coverage 122->123, gate-normalise 46->47, top_level_defs 1840->1857; film_check.py 81,715 lines, budget 81000->82000, dead 0/dup 0), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Audit run 126 — 26 legacy apply_accepted bodies collapsed (dev-10min run 126, 2026-12-11 ~07:25 +03)
+- **Slice:** AST scan: largest remaining duplicated templated logic = 26 copied `*_apply_accepted` waiver-filter bodies (24 legacy noun-wording gates + deadcode/tinyvoca errors-first; plan/coverage/report/check groups already delegate to `_gate_*`, remaining lines are data); collapsed into `_gate_apply_accepted` via new `noun` parameter, names/semantics/wording preserved exactly. film_check.py 81,715->81,060 lines (-655); top_level_defs 1857; dead 0/dup 0; demo section 167.
+- **Proof:** `film_gate_apply_accepted_legacy_audit_report.json` sha256 `981d4af8…` (battery 26x5 sha256 `a7071aac…` byte-identical before/after) + 12 regenerated audit/deadcode proofs byte-identical build==skill==program.
+- **Tests:** check_v2 **1571/1571** (was 1568, 3 new; gate-apply delegates 95->121, errors_first 55->57, noun gates 24; film_check.py 81,060 lines, budget 82000, dead 0/dup 0), py_compile clean, demo exit 0 all three trees.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
