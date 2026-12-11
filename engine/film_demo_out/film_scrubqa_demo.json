@@ -1,0 +1,309 @@
+{
+  "title": "scrubqa-demo",
+  "duration_s": 12.0,
+  "rows": 3,
+  "cols": 3,
+  "fps": 60,
+  "width": 1080,
+  "height": 1920,
+  "supersample": 2.0,
+  "colour_space": "bt709",
+  "render_width": 2160,
+  "render_height": 3840,
+  "total_frames": 720,
+  "seed": 100,
+  "samples": [
+    {
+      "id": "s0",
+      "label": "Frame 0",
+      "t_s": 0.0,
+      "seed": 100,
+      "hash": "hash00",
+      "repeat_hash": "hash00",
+      "repeat_match": true,
+      "verdict": "pass",
+      "cell": 0,
+      "row": 0,
+      "col": 0,
+      "pseudo": {
+        "x": 0.397897,
+        "y": 0.174297,
+        "angle": 121.8751,
+        "scale": 1.24612,
+        "model_hash": "65dc972b2c9eb814"
+      }
+    },
+    {
+      "id": "s1",
+      "label": "Frame 1",
+      "t_s": 1.5,
+      "seed": 101,
+      "hash": "hash01",
+      "repeat_hash": "hash01",
+      "repeat_match": true,
+      "verdict": "pass",
+      "cell": 1,
+      "row": 0,
+      "col": 1,
+      "pseudo": {
+        "x": 0.051118,
+        "y": 0.183969,
+        "angle": 324.3929,
+        "scale": 0.691668,
+        "model_hash": "0d160e932f189a5d"
+      }
+    },
+    {
+      "id": "s2",
+      "label": "Frame 2",
+      "t_s": 3.0,
+      "seed": 102,
+      "hash": "hash02",
+      "repeat_hash": "hash02",
+      "repeat_match": true,
+      "verdict": "pass",
+      "cell": 2,
+      "row": 0,
+      "col": 2,
+      "pseudo": {
+        "x": 0.918035,
+        "y": 0.542364,
+        "angle": 203.0545,
+        "scale": 1.192436,
+        "model_hash": "eb0454478ad85c8d"
+      }
+    },
+    {
+      "id": "s3",
+      "label": "Frame 3",
+      "t_s": 4.5,
+      "seed": 103,
+      "hash": "hash03",
+      "repeat_hash": "hash03",
+      "repeat_match": true,
+      "verdict": "pass",
+      "cell": 3,
+      "row": 1,
+      "col": 0,
+      "pseudo": {
+        "x": 0.696076,
+        "y": 0.080332,
+        "angle": 271.9536,
+        "scale": 0.815959,
+        "model_hash": "b23203661490a8c6"
+      }
+    },
+    {
+      "id": "s4",
+      "label": "Frame 4",
+      "t_s": 6.0,
+      "seed": 104,
+      "hash": "hash04",
+      "repeat_hash": "hash04",
+      "repeat_match": true,
+      "verdict": "pass",
+      "cell": 4,
+      "row": 1,
+      "col": 1,
+      "pseudo": {
+        "x": 0.173282,
+        "y": 0.427617,
+        "angle": 86.1829,
+        "scale": 1.044092,
+        "model_hash": "2c5c366b6d7848ed"
+      }
+    },
+    {
+      "id": "s5",
+      "label": "Frame 5",
+      "t_s": 7.5,
+      "seed": 105,
+      "hash": "hash05",
+      "repeat_hash": "hash05",
+      "repeat_match": true,
+      "verdict": "pass",
+      "cell": 5,
+      "row": 1,
+      "col": 2,
+      "pseudo": {
+        "x": 0.534699,
+        "y": 0.465526,
+        "angle": 317.3124,
+        "scale": 0.917712,
+        "model_hash": "88e206e1772cbd1b"
+      }
+    },
+    {
+      "id": "s6",
+      "label": "Frame 6",
+      "t_s": 9.0,
+      "seed": 106,
+      "hash": "hash06",
+      "repeat_hash": "hash06",
+      "repeat_match": true,
+      "verdict": "pass",
+      "cell": 6,
+      "row": 2,
+      "col": 0,
+      "pseudo": {
+        "x": 0.427698,
+        "y": 0.2547,
+        "angle": 211.0526,
+        "scale": 1.21909,
+        "model_hash": "6d7d9cbb41340c30"
+      }
+    },
+    {
+      "id": "s7",
+      "label": "Frame 7",
+      "t_s": 10.5,
+      "seed": 107,
+      "hash": "hash07",
+      "repeat_hash": "hash07",
+      "repeat_match": true,
+      "verdict": "pass",
+      "cell": 7,
+      "row": 2,
+      "col": 1,
+      "pseudo": {
+        "x": 0.246628,
+        "y": 0.642383,
+        "angle": 2.2834,
+        "scale": 0.983208,
+        "model_hash": "3f230637a4733041"
+      }
+    },
+    {
+      "id": "s8",
+      "label": "Frame 8",
+      "t_s": 12.0,
+      "seed": 108,
+      "hash": "hash08",
+      "repeat_hash": "hash08",
+      "repeat_match": true,
+      "verdict": "pass",
+      "cell": 8,
+      "row": 2,
+      "col": 2,
+      "pseudo": {
+        "x": 0.068362,
+        "y": 0.969328,
+        "angle": 350.9525,
+        "scale": 1.490042,
+        "model_hash": "118027c2f825dbc7"
+      }
+    }
+  ],
+  "probes": [
+    {
+      "t_s": 0.2,
+      "expect_sample": "s0",
+      "passed": true,
+      "nearest": "s0",
+      "active": "s0",
+      "cell": 0
+    },
+    {
+      "t_s": 6.0,
+      "expect_sample": "s4",
+      "passed": true,
+      "nearest": "s4",
+      "active": "s4",
+      "cell": 4
+    },
+    {
+      "t_s": 11.8,
+      "expect_sample": "s8",
+      "passed": true,
+      "nearest": "s8",
+      "active": "s7",
+      "cell": 7
+    }
+  ],
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 6.0,
+      "text": "the harbour wakes at dawn"
+    },
+    {
+      "start_s": 6.0,
+      "end_s": 12.0,
+      "text": "every line tells a story"
+    }
+  ],
+  "stats": {
+    "samples": 9,
+    "cells_total": 9,
+    "cells_covered": 9,
+    "uncovered_cells": [],
+    "verdict_mix": {
+      "pass": 9,
+      "fail": 0,
+      "pending": 0
+    },
+    "seeds": [
+      100,
+      101,
+      102,
+      103,
+      104,
+      105,
+      106,
+      107,
+      108
+    ],
+    "repeat_matches": 9,
+    "time_span": [
+      0.0,
+      12.0
+    ],
+    "max_gap_s": 1.5,
+    "row_rollup": {
+      "0": {
+        "samples": 3,
+        "pass": 3,
+        "fail": 0,
+        "pending": 0
+      },
+      "1": {
+        "samples": 3,
+        "pass": 3,
+        "fail": 0,
+        "pending": 0
+      },
+      "2": {
+        "samples": 3,
+        "pass": 3,
+        "fail": 0,
+        "pending": 0
+      }
+    },
+    "probes": 3,
+    "probes_passed": 3,
+    "probes_failed": 0,
+    "bad_format": [],
+    "bad_samples": [],
+    "nondeterministic": [],
+    "outside": [],
+    "duplicate_samples": [],
+    "duplicate_times": [],
+    "duplicate_cells": [],
+    "grid_overflow": false,
+    "verdict_fail": [],
+    "verdict_pending": [],
+    "probe_mismatches": [],
+    "probe_unknown": [],
+    "probe_outside": [],
+    "timeline_outside": [],
+    "unlabelled": [],
+    "duplicate_label_text": {},
+    "unsorted": false,
+    "sparse": false,
+    "caption_coverage": 1.0,
+    "fast_captions": [],
+    "no_samples": false,
+    "ship_ready": true
+  },
+  "sha256": "a20079cfb8308110537f623eb5ba61f95a252e183405550f509681d0329b9786"
+}

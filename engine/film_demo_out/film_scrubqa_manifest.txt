@@ -1,0 +1,14 @@
+# scrubqa scrubqa-demo 12.000s grid 3x3 cells 9/9 samples 9 pass 9 fail 0 pending 0 probes 3/3 export 60fps 2160x3840 x2.0 bt709 ship True captions 100% sha a20079cfb8308110
+sample s0 Frame 0 t 0.000s seed 100 cell 0 pass hash hash00 repeat True
+sample s1 Frame 1 t 1.500s seed 101 cell 1 pass hash hash01 repeat True
+sample s2 Frame 2 t 3.000s seed 102 cell 2 pass hash hash02 repeat True
+sample s3 Frame 3 t 4.500s seed 103 cell 3 pass hash hash03 repeat True
+sample s4 Frame 4 t 6.000s seed 104 cell 4 pass hash hash04 repeat True
+sample s5 Frame 5 t 7.500s seed 105 cell 5 pass hash hash05 repeat True
+sample s6 Frame 6 t 9.000s seed 106 cell 6 pass hash hash06 repeat True
+sample s7 Frame 7 t 10.500s seed 107 cell 7 pass hash hash07 repeat True
+sample s8 Frame 8 t 12.000s seed 108 cell 8 pass hash hash08 repeat True
+probe s0@0.200 passed True
+probe s4@6.000 passed True
+probe s8@11.800 passed True
+nondeterministic none uncovered none fail none pending none probe-mismatch none

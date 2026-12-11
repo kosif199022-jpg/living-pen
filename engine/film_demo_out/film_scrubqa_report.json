@@ -1,0 +1,286 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "scrubqa_ready": true,
+    "complete": true,
+    "scrubqa_verified": true,
+    "facts": {
+      "samples": 9,
+      "cells_covered": 9,
+      "cells_total": 9,
+      "verdict_mix": {
+        "pass": 9,
+        "fail": 0,
+        "pending": 0
+      },
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "a20079cfb8308110537f623eb5ba61f95a252e183405550f509681d0329b9786"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "samples",
+        "determinism",
+        "grid",
+        "verdicts",
+        "export",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "samples",
+          "status": "covered",
+          "note": "id, label, t_s, seed, cell"
+        },
+        {
+          "stage": "determinism",
+          "status": "covered",
+          "note": "repeat hash, seeded pseudo, probes"
+        },
+        {
+          "stage": "grid",
+          "status": "covered",
+          "note": "rows x cols, every cell covered"
+        },
+        {
+          "stage": "verdicts",
+          "status": "covered",
+          "note": "pass/fail/pending per cell"
+        },
+        {
+          "stage": "export",
+          "status": "covered",
+          "note": "fps, size, supersample, colour"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "scrubqa: 0 error(s), 0 warning(s), scrubqa_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "scrubqa-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (r1vak/motion-harness, MIT per aicrier listing, deterministic scrub-QA contract; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "scrubqa-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the timeline",
+        "hint": "caption at least half the timeline",
+        "guarantee": "exports"
+      }
+    ],
+    "waived": [],
+    "scrubqa_ready": false,
+    "complete": true,
+    "scrubqa_verified": true,
+    "facts": {
+      "samples": 9,
+      "cells_covered": 9,
+      "cells_total": 9,
+      "verdict_mix": {
+        "pass": 9,
+        "fail": 0,
+        "pending": 0
+      },
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "4d91618a4a296be61890aa59d4b8fddf9b118df26721f616a7a8089f17c097ea"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "samples",
+        "determinism",
+        "grid",
+        "verdicts",
+        "export",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "samples",
+          "status": "covered",
+          "note": "id, label, t_s, seed, cell"
+        },
+        {
+          "stage": "determinism",
+          "status": "covered",
+          "note": "repeat hash, seeded pseudo, probes"
+        },
+        {
+          "stage": "grid",
+          "status": "covered",
+          "note": "rows x cols, every cell covered"
+        },
+        {
+          "stage": "verdicts",
+          "status": "covered",
+          "note": "pass/fail/pending per cell"
+        },
+        {
+          "stage": "export",
+          "status": "covered",
+          "note": "fps, size, supersample, colour"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "scrubqa-licence": 1,
+      "scrubqa-caption-coverage": 1
+    },
+    "text": "scrubqa: 2 error(s), 0 warning(s), scrubqa_ready=False — BLOCKED\n[scrubqa-licence] licence 'MIT' is not contract-only (r1vak/motion-harness, MIT per aicrier listing, deterministic scrub-QA contract; house pattern contract-only, host outside, no code or text copied)\n[scrubqa-caption-coverage] captions cover only 0% of the timeline"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "scrubqa-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled sample(s) ['s8']",
+        "hint": "label every sample",
+        "guarantee": "samples"
+      }
+    ],
+    "waived": [],
+    "scrubqa_ready": true,
+    "complete": true,
+    "scrubqa_verified": true,
+    "facts": {
+      "samples": 9,
+      "cells_covered": 9,
+      "cells_total": 9,
+      "verdict_mix": {
+        "pass": 9,
+        "fail": 0,
+        "pending": 0
+      },
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "4e7261be40407a328ca47dbd07da416117f4432898272a4f40ffd7a418e1c018"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "samples",
+        "determinism",
+        "grid",
+        "verdicts",
+        "export",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "samples",
+          "status": "covered",
+          "note": "id, label, t_s, seed, cell"
+        },
+        {
+          "stage": "determinism",
+          "status": "covered",
+          "note": "repeat hash, seeded pseudo, probes"
+        },
+        {
+          "stage": "grid",
+          "status": "covered",
+          "note": "rows x cols, every cell covered"
+        },
+        {
+          "stage": "verdicts",
+          "status": "covered",
+          "note": "pass/fail/pending per cell"
+        },
+        {
+          "stage": "export",
+          "status": "covered",
+          "note": "fps, size, supersample, colour"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "scrubqa-unlabelled": 1
+    },
+    "text": "scrubqa: 0 error(s), 1 warning(s), scrubqa_ready=True — SHIPS\n[scrubqa-unlabelled] unlabelled sample(s) ['s8']"
+  },
+  "at_6": {
+    "t_s": 6.0,
+    "active": "s4",
+    "nearest": "s4",
+    "cell": 4,
+    "row": 1,
+    "col": 1,
+    "verdict": "pass",
+    "seed": 104,
+    "pseudo": {
+      "x": 0.173282,
+      "y": 0.427617,
+      "angle": 86.1829,
+      "scale": 1.044092,
+      "model_hash": "2c5c366b6d7848ed"
+    },
+    "sha256": "2f22394c636920e7e50f738ed48302945ba02588cb91fcd9d5278a6d1acdf7cb",
+    "title": "scrubqa-demo",
+    "summary": {
+      "samples": 9,
+      "cells_covered": 9,
+      "cells_total": 9,
+      "verdict_mix": {
+        "pass": 9,
+        "fail": 0,
+        "pending": 0
+      },
+      "probes_passed": 3,
+      "ship_ready": true
+    }
+  }
+}

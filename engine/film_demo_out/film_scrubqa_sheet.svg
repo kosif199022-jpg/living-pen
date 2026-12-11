@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="420">
+<rect width="1100" height="420" fill="#181820"/>
+<rect id="sample-s0" x="30" y="40" width="339" height="92" fill="#35a58c"/>
+<text x="34" y="154" fill="#f0f0f5" font-size="12">s0 t 0.00s</text>
+<rect id="sample-s1" x="377" y="40" width="339" height="92" fill="#35a58c"/>
+<text x="381" y="154" fill="#f0f0f5" font-size="12">s1 t 1.50s</text>
+<rect id="sample-s2" x="723" y="40" width="339" height="92" fill="#35a58c"/>
+<text x="727" y="154" fill="#f0f0f5" font-size="12">s2 t 3.00s</text>
+<rect id="sample-s3" x="30" y="140" width="339" height="92" fill="#35a58c"/>
+<text x="34" y="254" fill="#f0f0f5" font-size="12">s3 t 4.50s</text>
+<rect id="sample-s4" x="377" y="140" width="339" height="92" fill="#35a58c"/>
+<text x="381" y="254" fill="#f0f0f5" font-size="12">s4 t 6.00s</text>
+<rect id="sample-s5" x="723" y="140" width="339" height="92" fill="#35a58c"/>
+<text x="727" y="254" fill="#f0f0f5" font-size="12">s5 t 7.50s</text>
+<rect id="sample-s6" x="30" y="240" width="339" height="92" fill="#35a58c"/>
+<text x="34" y="354" fill="#f0f0f5" font-size="12">s6 t 9.00s</text>
+<rect id="sample-s7" x="377" y="240" width="339" height="92" fill="#35a58c"/>
+<text x="381" y="354" fill="#f0f0f5" font-size="12">s7 t 10.50s</text>
+<rect id="sample-s8" x="723" y="240" width="339" height="92" fill="#35a58c"/>
+<text x="727" y="354" fill="#f0f0f5" font-size="12">s8 t 12.00s</text>
+<text x="30" y="392" fill="#b4f0c8" font-size="13">scrubqa scrubqa-demo: 3x3, 9 samples, probes 3/3</text>
+</svg>

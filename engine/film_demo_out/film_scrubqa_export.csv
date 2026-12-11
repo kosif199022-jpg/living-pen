@@ -1,0 +1,11 @@
+sample,label,t_s,seed,cell,verdict,hash,repeat_match
+s0,Frame 0,0.0,100,0,pass,hash00,True
+s1,Frame 1,1.5,101,1,pass,hash01,True
+s2,Frame 2,3.0,102,2,pass,hash02,True
+s3,Frame 3,4.5,103,3,pass,hash03,True
+s4,Frame 4,6.0,104,4,pass,hash04,True
+s5,Frame 5,7.5,105,5,pass,hash05,True
+s6,Frame 6,9.0,106,6,pass,hash06,True
+s7,Frame 7,10.5,107,7,pass,hash07,True
+s8,Frame 8,12.0,108,8,pass,hash08,True
+total,60,9,9,9,9,3,3
