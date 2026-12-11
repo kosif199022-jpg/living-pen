@@ -4561,6 +4561,52 @@ def _gate_coverage(guarantees, stages):
                           "note": note}
                          for stage, status, note in stages]}
 
+def _gate_finding_adder(findings):
+    """Shared ``add`` closure of the gate ``*_findings``
+    functions (audit run 114): appends one finding dict
+    (code/severity/message/hint/guarantee) to *findings*.
+    This flavour requires the guarantee argument, exactly
+    as the 67 copied closures it replaces did."""
+    def add(code, severity, message, hint, guarantee):
+        findings.append({"code": code,
+                         "severity": severity,
+                         "message": message,
+                         "hint": hint,
+                         "guarantee": guarantee})
+    return add
+
+
+def _gate_finding_adder_declared(findings):
+    """_gate_finding_adder with guarantee defaulting to
+    "declared" — the flavour the other 46 copied ``add``
+    closures had (audit run 114).  The two flavours are
+    not interchangeable: each findings function keeps
+    the one it had."""
+    base = _gate_finding_adder(findings)
+
+    def add(code, severity, message, hint,
+            guarantee="declared"):
+        base(code, severity, message, hint, guarantee)
+    return add
+
+
+def _gate_normalise(d, label, keys, kwargs_fn):
+    """Shared body of the 37 templated gate
+    ``*_normalise`` functions (audit run 114): *d* must
+    be a dict (else ValueError naming the bundle), the
+    declared *keys* are picked verbatim, the gate's own
+    ``_*_kwargs`` dict is merged over them, and the
+    rendered/status/accepted tail is appended last.
+    Each gate keeps its name, label, keys and kwargs."""
+    if not isinstance(d, dict):
+        raise ValueError("%s bundle must be a dict" % label)
+    out = {key: d.get(key) for key in keys}
+    out.update(kwargs_fn(d))
+    out.update({"rendered": d.get("rendered"),
+                "status": d.get("status", "completed"),
+                "accepted": d.get("accepted") or []})
+    return out
+
 
 
 def checkin_report(plan):
@@ -4675,10 +4721,7 @@ def _film_publish_gate_findings(film):
     trusting the plan's own list)."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     title = film.get("title", "")
     if not isinstance(title, str) or not title.strip():
@@ -5037,10 +5080,7 @@ def _motif_review_findings(film):
     trusting the plan's own list)."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     duration = _gate_num(film.get("duration_s"), 0.0) or 0.0
     if duration <= 0:
@@ -5406,10 +5446,7 @@ def _ship_gate_raw_findings(delivery):
     code, so the raw list decides which codes are real)."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     ship = bool(delivery.get("ship", False))
     file_ = delivery.get("file")
@@ -5821,10 +5858,7 @@ def _export_check_raw_findings(export):
     code, so the raw list decides which codes are real)."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     upload = bool(export.get("upload", False))
     file_ = export.get("file")
@@ -6369,10 +6403,7 @@ def _two_view_raw_findings(motion):
     decides which codes are real)."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     motion = motion if isinstance(motion, dict) else {}
     review_approved = False
@@ -6795,10 +6826,7 @@ def _style_kit_raw_findings(kit):
     list decides which codes are real)."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     kit = kit if isinstance(kit, dict) else {}
     review_approved = False
@@ -7290,10 +7318,7 @@ def _determinism_raw_findings(d):
     real)."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     repeat_verified = False
@@ -7681,10 +7706,7 @@ def _segment_sync_raw_findings(d):
     so the raw list decides which codes are real)."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     fps = _gate_num(d.get("fps"), 30.0)
@@ -8040,10 +8062,7 @@ def _two_gate_raw_findings(d):
     which codes are real)."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     film = d.get("film")
@@ -8450,10 +8469,7 @@ def _seek_t_raw_findings(d):
     which codes are real)."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     film = d.get("film")
@@ -8908,10 +8924,7 @@ def _cartoon_timing_raw_findings(d):
     so the raw list decides which codes are real)."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     film = d.get("film")
@@ -9452,10 +9465,7 @@ def _lip_sync_raw_findings(d):
     decides which codes are real)."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     film = d.get("film")
@@ -10075,10 +10085,7 @@ def _expression_sheet_raw_findings(d):
     are real)."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     film = d.get("film")
@@ -10590,10 +10597,7 @@ def _avatar_package_raw_findings(d):
     which codes are real)."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     film = d.get("film")
@@ -11136,10 +11140,7 @@ def _viseme_track_raw_findings(d):
     the raw list decides which codes are real)."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     film = d.get("film")
@@ -11585,10 +11586,7 @@ def _project_bible_raw_findings(d):
     which codes are real."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     film = d.get("film")
@@ -12173,10 +12171,7 @@ def _audio_health_raw_findings(d):
     code, so the raw list decides which codes are real."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     film = d.get("film")
@@ -12651,10 +12646,7 @@ def _word_alignment_raw_findings(d):
     which codes are real."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     film = d.get("film")
@@ -13157,10 +13149,7 @@ def _loudnorm_job_raw_findings(d):
     skip), the expected gain and the predicted peak."""
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     film = d.get("film")
@@ -13689,10 +13678,7 @@ def _tiled_upscale_raw_findings(d):
     import math as _math
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
 
@@ -14132,10 +14118,7 @@ def _palette_raw_findings(d):
     import math as _math
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     film = d.get("film") if isinstance(d.get("film"), dict) \
@@ -14552,10 +14535,7 @@ def stitch_coverage_fraction(sources, width, height):
 def _stitch_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     film = d.get("film") if isinstance(d.get("film"), dict) \
@@ -15005,10 +14985,7 @@ def svg_export_savings_fraction(before_bytes, after_bytes):
 def _svg_export_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     film = d.get("film") if isinstance(d.get("film"), dict) \
@@ -15472,10 +15449,7 @@ def texture_atlas_pack(sprites, width, height, padding=2,
 def _texture_atlas_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     film = d.get("film") if isinstance(d.get("film"), dict) else {}
@@ -16038,10 +16012,7 @@ def _arap_measure(rest, tris, deformed, pinned):
 def _arap_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     film = d.get("film") if isinstance(d.get("film"), dict) else {}
@@ -16569,10 +16540,7 @@ def morph_shapes(from_pts, to_pts, points=64, frames=9):
 def _morph_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     d = d if isinstance(d, dict) else {}
     film = d.get("film") if isinstance(d.get("film"), dict) else {}
@@ -16906,10 +16874,7 @@ def shot_sheet_schedule(sheet, fps=12):
 def _shot_sheet_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -17294,10 +17259,7 @@ def sprite_manifest_compile(image, width, height, frames,
 def _sprite_manifest_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -17802,10 +17764,7 @@ def font_qa_probe(path, texts):
 def _font_qa_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -18153,10 +18112,7 @@ def _caption_norm(text):
 def _caption_qa_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -18567,10 +18523,7 @@ def arabic_spell_fix(text, lexicon, protected=(),
 def _arabic_spell_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -19019,10 +18972,7 @@ def grade_lut_measure(compiled, pixels):
 def _grade_lut_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -19436,10 +19386,7 @@ def auto_grade_correct(pixels, target_mid=AUTO_GRADE_TARGET_MID,
 def _auto_grade_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -19807,10 +19754,7 @@ def _word_caption_raw_findings(d):
     import hashlib as _hashlib
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -20129,10 +20073,7 @@ def _vad_raw_findings(d):
     import json as _json
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -20545,10 +20486,7 @@ def _lyric_anchor_raw_findings(d):
     import json as _json
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -20864,10 +20802,7 @@ def _text_path_raw_findings(d):
     import json as _json
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -21192,10 +21127,7 @@ def _kinetic_text_raw_findings(d):
     import json as _json
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -21557,10 +21489,7 @@ def arabic_fold_search(text, query, rules=None):
 def _arabic_fold_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -22112,10 +22041,7 @@ def _penfill_raw_findings(d):
     import math as _math
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -22612,10 +22538,7 @@ def caption_doc_render(word_timings, speech_segments=(),
 def _wordcaps_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -23060,10 +22983,7 @@ def speech_runtime_compile(models, jobs):
 def _rawi_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -23446,10 +23366,7 @@ def font_stack_resolve(fonts, texts):
 def _fontstack_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -24071,10 +23988,7 @@ def arabic_phoneme_timing(text, rate=1.0, pausal=False,
 def _phoneme_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -24618,10 +24532,7 @@ def caption_doc_retime(doc, auto_timings, hand_ids=(),
 def _handtime_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -25201,10 +25112,7 @@ def codeswitch_spans(text, dialect="egyptian", rate=1.0):
 def _codeswitch_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -25768,12 +25676,7 @@ def notation_convert(text, source, target,
 def _notation_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -26340,12 +26243,7 @@ def cue_segment(words, params=None):
 def _cueseg_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -26819,12 +26717,7 @@ def tashkeel_gate_apply(text, proposals,
 def _diactag_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -27294,12 +27187,7 @@ def av_sync_measure(audio_onsets, picture_changes,
 def _avsync_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -27767,12 +27655,7 @@ def arabic_dedupe_index(items,
 def _foldkey_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -28279,12 +28162,7 @@ def shaping_oracle_diff(reference, candidate,
 def _shapeoracle_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -28850,12 +28728,7 @@ def sketch_proof(props, seed, time_s):
 def _doodla_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -29360,12 +29233,7 @@ def retake_wav_bytes(takes, script, sample_rate=16000,
 def _retake_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -29973,12 +29841,7 @@ def glyphmorph_png_bytes(words, points=64, size=160,
 def _glyphmorph_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -30570,10 +30433,7 @@ def stroke_ir_png_bytes(strokes, source=None, **params):
 def _strokeir_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -31190,10 +31050,7 @@ def key_library_png_bytes(keys, source=None, sheet=None,
 def _keylib_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -31672,10 +31529,7 @@ def presence_png_bytes(words, duration_s,
 def _fusealign_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -32205,10 +32059,7 @@ def darija_png_bytes(words, aligners, duration_s=None,
 def _darija_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -32678,10 +32529,7 @@ def snapwords_png_bytes(words, start_s, end_s,
 def _snapwords_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -33162,10 +33010,7 @@ def pgrid_png_bytes(rows, palette, scale=16,
 def _pgrid_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -33752,10 +33597,7 @@ def subalign_png_bytes(cues, heard,
 def _subalign_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -34321,10 +34163,7 @@ def phonepost_png_bytes(frames, **kwargs):
 def _phonepost_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -34817,10 +34656,7 @@ def g2p_png_bytes(text, **kwargs):
 def _g2p_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -35352,10 +35188,7 @@ def ctc_png_bytes(frames, **kwargs):
 def _ctc_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -35922,10 +35755,7 @@ def jais_png_bytes(segments, **kwargs):
 def _jais_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -36493,10 +36323,7 @@ def cohere_png_bytes(words, **kwargs):
 def _cohere_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint, guarantee):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder(findings)
 
     film = d.get("film") if isinstance(d, dict) else {}
     film = film if isinstance(film, dict) else {}
@@ -36955,13 +36782,7 @@ def deadcode_png_bytes(source, **kwargs):
 def _deadcode_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -37381,13 +37202,7 @@ def tinyvoca_png_bytes(text, **kwargs):
 def _tinyvoca_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -37986,13 +37801,7 @@ def metro_png_bytes(frames, **kwargs):
 def _metro_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -38586,13 +38395,7 @@ def egwhisper_png_bytes(words, **kwargs):
 def _egwhisper_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -39124,13 +38927,7 @@ def inklayer_png_bytes(existing, agent_strokes, **kwargs):
 def _inklayer_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -39812,13 +39609,7 @@ def cosprite_png_bytes(project, agent_ops, **kwargs):
 def _cosprite_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -40415,13 +40206,7 @@ def paintback_png_bytes(canvas, steps, live_view=None):
 def _paintback_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -41210,13 +40995,7 @@ def brushstudio_png_bytes(canvas, brushes, strokes,
 def _brushstudio_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -41799,13 +41578,7 @@ def poseguide_png_bytes(canvas, joints, style="realistic",
 def _poseguide_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -42527,13 +42300,7 @@ def _scatter_kwargs(d):
 def _scatter_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -42675,16 +42442,9 @@ def _scatter_evaluate(d):
 
 
 def _scatter_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("scatter bundle must be a dict")
-    out = {"film": d.get("film"),
-           "licence": d.get("licence"),
-           "canvas": d.get("canvas")}
-    out.update(_scatter_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(d, 'scatter',
+                           ('film', 'licence', 'canvas'),
+                           _scatter_kwargs)
 
 
 def scatter_plan(d):
@@ -43079,13 +42839,7 @@ def _feedback_kwargs(d):
 def _feedback_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -43201,16 +42955,9 @@ def _feedback_evaluate(d):
 
 
 def _feedback_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("feedback bundle must be a dict")
-    out = {"film": d.get("film"),
-           "licence": d.get("licence"),
-           "canvas": d.get("canvas")}
-    out.update(_feedback_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(d, 'feedback',
+                           ('film', 'licence', 'canvas'),
+                           _feedback_kwargs)
 
 
 def feedback_plan(d):
@@ -43626,13 +43373,7 @@ def _particles_kwargs(d):
 def _particles_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -43731,16 +43472,9 @@ def _particles_evaluate(d):
 
 
 def _particles_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("particles bundle must be a dict")
-    out = {"film": d.get("film"),
-           "licence": d.get("licence"),
-           "canvas": d.get("canvas")}
-    out.update(_particles_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(d, 'particles',
+                           ('film', 'licence', 'canvas'),
+                           _particles_kwargs)
 
 
 def particles_plan(d):
@@ -44102,13 +43836,7 @@ def _snaplook_kwargs(d):
 def _snaplook_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -44218,16 +43946,9 @@ def _snaplook_evaluate(d):
 
 
 def _snaplook_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("snaplook bundle must be a dict")
-    out = {"film": d.get("film"),
-           "licence": d.get("licence"),
-           "canvas": d.get("canvas")}
-    out.update(_snaplook_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(d, 'snaplook',
+                           ('film', 'licence', 'canvas'),
+                           _snaplook_kwargs)
 
 
 def snaplook_plan(d):
@@ -44720,13 +44441,7 @@ def _readback_kwargs(d):
 def _readback_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -44834,16 +44549,9 @@ def _readback_evaluate(d):
 
 
 def _readback_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("readback bundle must be a dict")
-    out = {"film": d.get("film"),
-           "licence": d.get("licence"),
-           "versions": d.get("versions")}
-    out.update(_readback_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(d, 'readback',
+                           ('film', 'licence', 'versions'),
+                           _readback_kwargs)
 
 
 def readback_plan(d):
@@ -45326,13 +45034,7 @@ def _gridinspect_kwargs(d):
 def _gridinspect_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -45444,17 +45146,9 @@ def _gridinspect_evaluate(d):
 
 
 def _gridinspect_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("gridinspect bundle must be a dict")
-    out = {"film": d.get("film"),
-           "licence": d.get("licence"),
-           "canvas": d.get("canvas"),
-           "elements": d.get("elements")}
-    out.update(_gridinspect_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(d, 'gridinspect',
+                           ('film', 'licence', 'canvas', 'elements'),
+                           _gridinspect_kwargs)
 
 
 def gridinspect_plan(d):
@@ -45867,13 +45561,7 @@ def _flowdesc_kwargs(d):
 def _flowdesc_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -45985,16 +45673,9 @@ def _flowdesc_evaluate(d):
 
 
 def _flowdesc_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("flowdesc bundle must be a dict")
-    out = {"film": d.get("film"),
-           "licence": d.get("licence"),
-           "nodes": d.get("nodes")}
-    out.update(_flowdesc_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(d, 'flowdesc',
+                           ('film', 'licence', 'nodes'),
+                           _flowdesc_kwargs)
 
 
 def flowdesc_plan(d):
@@ -46456,13 +46137,7 @@ def _coordgrid_kwargs(d):
 def _coordgrid_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -46587,17 +46262,9 @@ def _coordgrid_evaluate(d):
 
 
 def _coordgrid_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("coordgrid bundle must be a dict")
-    out = {"film": d.get("film"),
-           "licence": d.get("licence"),
-           "viewport": d.get("viewport"),
-           "targets": d.get("targets")}
-    out.update(_coordgrid_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(d, 'coordgrid',
+                           ('film', 'licence', 'viewport', 'targets'),
+                           _coordgrid_kwargs)
 
 
 def coordgrid_plan(d):
@@ -46938,13 +46605,7 @@ def _algostory_kwargs(d):
 def _algostory_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -47047,18 +46708,9 @@ def _algostory_evaluate(d):
 
 
 def _algostory_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("algostory bundle must be a dict")
-    out = {"film": d.get("film"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "initial": d.get("initial"),
-           "steps": d.get("steps")}
-    out.update(_algostory_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'algostory',
+        ('film', 'licence', 'title', 'initial', 'steps'), _algostory_kwargs)
 
 
 def algostory_plan(d):
@@ -47440,13 +47092,7 @@ def _liveboard_kwargs(d):
 def _liveboard_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -47556,18 +47202,9 @@ def _liveboard_evaluate(d):
 
 
 def _liveboard_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("liveboard bundle must be a dict")
-    out = {"film": d.get("film"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "participants": d.get("participants"),
-           "ops": d.get("ops")}
-    out.update(_liveboard_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'liveboard',
+        ('film', 'licence', 'title', 'participants', 'ops'), _liveboard_kwargs)
 
 
 def liveboard_plan(d):
@@ -48040,13 +47677,7 @@ def _vertfilm_kwargs(d):
 def _vertfilm_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     film = d.get("film") if isinstance(d, dict) else None
     if not isinstance(film, dict) \
@@ -48160,17 +47791,9 @@ def _vertfilm_evaluate(d):
 
 
 def _vertfilm_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("vertfilm bundle must be a dict")
-    out = {"film": d.get("film"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "scenes": d.get("scenes")}
-    out.update(_vertfilm_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(d, 'vertfilm',
+                           ('film', 'licence', 'title', 'scenes'),
+                           _vertfilm_kwargs)
 
 
 def vertfilm_plan(d):
@@ -48673,13 +48296,7 @@ def _demostudio_kwargs(d):
 def _demostudio_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     demo = d.get("demo") if isinstance(d, dict) else None
     if not isinstance(demo, dict) \
@@ -48799,17 +48416,9 @@ def _demostudio_evaluate(d):
 
 
 def _demostudio_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("demostudio bundle must be a dict")
-    out = {"demo": d.get("demo"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "steps": d.get("steps")}
-    out.update(_demostudio_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(d, 'demostudio',
+                           ('demo', 'licence', 'title', 'steps'),
+                           _demostudio_kwargs)
 
 
 def demostudio_plan(d):
@@ -49313,13 +48922,7 @@ def _animatic_kwargs(d):
 def _animatic_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -49442,17 +49045,9 @@ def _animatic_evaluate(d):
 
 
 def _animatic_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("animatic bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "panels": d.get("panels")}
-    out.update(_animatic_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(d, 'animatic',
+                           ('board', 'licence', 'title', 'panels'),
+                           _animatic_kwargs)
 
 
 def animatic_plan(d):
@@ -49959,13 +49554,7 @@ def _aidemo_kwargs(d):
 def _aidemo_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -50097,17 +49686,9 @@ def _aidemo_evaluate(d):
 
 
 def _aidemo_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("aidemo bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "steps": d.get("steps")}
-    out.update(_aidemo_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(d, 'aidemo',
+                           ('board', 'licence', 'title', 'steps'),
+                           _aidemo_kwargs)
 
 
 def aidemo_plan(d):
@@ -50611,13 +50192,7 @@ def _demoreel_kwargs(d):
 def _demoreel_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -50747,17 +50322,9 @@ def _demoreel_evaluate(d):
 
 
 def _demoreel_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("demoreel bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "segments": d.get("segments")}
-    out.update(_demoreel_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(d, 'demoreel',
+                           ('board', 'licence', 'title', 'segments'),
+                           _demoreel_kwargs)
 
 
 def demoreel_plan(d):
@@ -51281,13 +50848,7 @@ def _autokast_kwargs(d):
 def _autokast_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -51405,17 +50966,9 @@ def _autokast_evaluate(d):
 
 
 def _autokast_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("autokast bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "events": d.get("events")}
-    out.update(_autokast_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(d, 'autokast',
+                           ('board', 'licence', 'title', 'events'),
+                           _autokast_kwargs)
 
 
 def autokast_plan(d):
@@ -52185,13 +51738,7 @@ def _openscreen_kwargs(d):
 def _openscreen_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -52328,17 +51875,9 @@ def _openscreen_evaluate(d):
 
 
 def _openscreen_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("openscreen bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "clips": d.get("clips")}
-    out.update(_openscreen_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(d, 'openscreen',
+                           ('board', 'licence', 'title', 'clips'),
+                           _openscreen_kwargs)
 
 
 def openscreen_plan(d):
@@ -53089,13 +52628,7 @@ def _recordly_kwargs(d):
 def _recordly_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -53242,17 +52775,9 @@ def _recordly_evaluate(d):
 
 
 def _recordly_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("recordly bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "scenes": d.get("scenes")}
-    out.update(_recordly_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(d, 'recordly',
+                           ('board', 'licence', 'title', 'scenes'),
+                           _recordly_kwargs)
 
 
 def recordly_plan(d):
@@ -53965,13 +53490,7 @@ def _focuszone_kwargs(d):
 def _focuszone_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -54113,17 +53632,9 @@ def _focuszone_evaluate(d):
 
 
 def _focuszone_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("focuszone bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "beats": d.get("beats")}
-    out.update(_focuszone_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(d, 'focuszone',
+                           ('board', 'licence', 'title', 'beats'),
+                           _focuszone_kwargs)
 
 
 def focuszone_plan(d):
@@ -54810,13 +54321,7 @@ def _springcam_kwargs(d):
 def _springcam_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -54956,18 +54461,9 @@ def _springcam_evaluate(d):
 
 
 def _springcam_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("springcam bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "events": d.get("events"),
-           "duration_s": d.get("duration_s")}
-    out.update(_springcam_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'springcam',
+        ('board', 'licence', 'title', 'events', 'duration_s'), _springcam_kwargs)
 
 
 def springcam_plan(d):
@@ -55578,13 +55074,7 @@ def _tracklay_kwargs(d):
 def _tracklay_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -55723,17 +55213,9 @@ def _tracklay_evaluate(d):
 
 
 def _tracklay_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("tracklay bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "tracks": d.get("tracks")}
-    out.update(_tracklay_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(d, 'tracklay',
+                           ('board', 'licence', 'title', 'tracks'),
+                           _tracklay_kwargs)
 
 
 def tracklay_plan(d):
@@ -56344,13 +55826,7 @@ def _caretzoom_kwargs(d):
 def _caretzoom_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -56479,18 +55955,9 @@ def _caretzoom_evaluate(d):
 
 
 def _caretzoom_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("caretzoom bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "events": d.get("events"),
-           "duration_s": d.get("duration_s")}
-    out.update(_caretzoom_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'caretzoom',
+        ('board', 'licence', 'title', 'events', 'duration_s'), _caretzoom_kwargs)
 
 
 def caretzoom_plan(d):
@@ -57154,13 +56621,7 @@ def _elemzoom_kwargs(d):
 def _elemzoom_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -57319,19 +56780,9 @@ def _elemzoom_evaluate(d):
 
 
 def _elemzoom_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("elemzoom bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "elements": d.get("elements"),
-           "clicks": d.get("clicks"),
-           "duration_s": d.get("duration_s")}
-    out.update(_elemzoom_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'elemzoom',
+        ('board', 'licence', 'title', 'elements', 'clicks', 'duration_s'), _elemzoom_kwargs)
 
 
 def elemzoom_plan(d):
@@ -58121,13 +57572,7 @@ def _settlezoom_kwargs(d):
 def _settlezoom_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -58259,19 +57704,9 @@ def _settlezoom_evaluate(d):
 
 
 def _settlezoom_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError(
-            "settlezoom bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "events": d.get("events"),
-           "duration_s": d.get("duration_s")}
-    out.update(_settlezoom_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'settlezoom',
+        ('board', 'licence', 'title', 'events', 'duration_s'), _settlezoom_kwargs)
 
 
 def settlezoom_plan(d):
@@ -59151,13 +58586,7 @@ def _clickblock_kwargs(d):
 def _clickblock_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -59305,20 +58734,9 @@ def _clickblock_evaluate(d):
 
 
 def _clickblock_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError(
-            "clickblock bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "events": d.get("events"),
-           "blocks": d.get("blocks"),
-           "duration_s": d.get("duration_s")}
-    out.update(_clickblock_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'clickblock',
+        ('board', 'licence', 'title', 'events', 'blocks', 'duration_s'), _clickblock_kwargs)
 
 
 def clickblock_plan(d):
@@ -59948,11 +59366,7 @@ def _springseg_kwargs(d):
 def _springseg_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -60087,19 +59501,9 @@ def _springseg_evaluate(d):
 
 
 def _springseg_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError(
-            "springseg bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "segments": d.get("segments"),
-           "duration_s": d.get("duration_s")}
-    out.update(_springseg_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'springseg',
+        ('board', 'licence', 'title', 'segments', 'duration_s'), _springseg_kwargs)
 
 
 def springseg_plan(d):
@@ -60715,11 +60119,7 @@ def _activeregion_kwargs(d):
 def _activeregion_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -60843,19 +60243,9 @@ def _activeregion_evaluate(d):
 
 
 def _activeregion_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError(
-            "activeregion bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "samples": d.get("samples"),
-           "duration_s": d.get("duration_s")}
-    out.update(_activeregion_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'activeregion',
+        ('board', 'licence', 'title', 'samples', 'duration_s'), _activeregion_kwargs)
 
 
 def activeregion_plan(d):
@@ -61506,11 +60896,7 @@ def _edgesettle_kwargs(d):
 def _edgesettle_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code, "severity": severity,
-                         "message": message, "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -61640,19 +61026,9 @@ def _edgesettle_evaluate(d):
 
 
 def _edgesettle_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError(
-            "edgesettle bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "events": d.get("events"),
-           "duration_s": d.get("duration_s")}
-    out.update(_edgesettle_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'edgesettle',
+        ('board', 'licence', 'title', 'events', 'duration_s'), _edgesettle_kwargs)
 
 
 def edgesettle_plan(d):
@@ -62338,13 +61714,7 @@ def _a11ytarget_kwargs(d):
 def _a11ytarget_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -62512,20 +61882,9 @@ def _a11ytarget_evaluate(d):
 
 
 def _a11ytarget_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError(
-            "a11ytarget bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "elements": d.get("elements"),
-           "intents": d.get("intents"),
-           "duration_s": d.get("duration_s")}
-    out.update(_a11ytarget_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'a11ytarget',
+        ('board', 'licence', 'title', 'elements', 'intents', 'duration_s'), _a11ytarget_kwargs)
 
 
 def a11ytarget_plan(d):
@@ -63199,13 +62558,7 @@ def _camkey_kwargs(d):
 def _camkey_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -63349,18 +62702,9 @@ def _camkey_evaluate(d):
 
 
 def _camkey_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("camkey bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "keyframes": d.get("keyframes"),
-           "duration_s": d.get("duration_s")}
-    out.update(_camkey_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'camkey',
+        ('board', 'licence', 'title', 'keyframes', 'duration_s'), _camkey_kwargs)
 
 
 def camkey_plan(d):
@@ -63957,13 +63301,7 @@ def _lookspring_kwargs(d):
 def _lookspring_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -64105,18 +63443,9 @@ def _lookspring_evaluate(d):
 
 
 def _lookspring_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("lookspring bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "events": d.get("events"),
-           "duration_s": d.get("duration_s")}
-    out.update(_lookspring_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'lookspring',
+        ('board', 'licence', 'title', 'events', 'duration_s'), _lookspring_kwargs)
 
 
 def lookspring_plan(d):
@@ -64936,13 +64265,7 @@ def _clickcluster_kwargs(d):
 def _clickcluster_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -65119,18 +64442,9 @@ def _clickcluster_evaluate(d):
 
 
 def _clickcluster_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("clickcluster bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "events": d.get("events"),
-           "duration_s": d.get("duration_s")}
-    out.update(_clickcluster_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'clickcluster',
+        ('board', 'licence', 'title', 'events', 'duration_s'), _clickcluster_kwargs)
 
 
 def clickcluster_plan(d):
@@ -65983,13 +65297,7 @@ def _suggestzoom_kwargs(d):
 def _suggestzoom_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -66171,18 +65479,9 @@ def _suggestzoom_evaluate(d):
 
 
 def _suggestzoom_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("suggestzoom bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "events": d.get("events"),
-           "duration_s": d.get("duration_s")}
-    out.update(_suggestzoom_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'suggestzoom',
+        ('board', 'licence', 'title', 'events', 'duration_s'), _suggestzoom_kwargs)
 
 
 def suggestzoom_plan(d):
@@ -66806,13 +66105,7 @@ def _winfollow_kwargs(d):
 def _winfollow_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -66972,18 +66265,9 @@ def _winfollow_evaluate(d):
 
 
 def _winfollow_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("winfollow bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "windows": d.get("windows"),
-           "duration_s": d.get("duration_s")}
-    out.update(_winfollow_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'winfollow',
+        ('board', 'licence', 'title', 'windows', 'duration_s'), _winfollow_kwargs)
 
 
 def winfollow_plan(d):
@@ -67723,13 +67007,7 @@ def _silencecut_kwargs(d):
 def _silencecut_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -67887,18 +67165,9 @@ def _silencecut_evaluate(d):
 
 
 def _silencecut_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("silencecut bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "intervals": d.get("intervals"),
-           "duration_s": d.get("duration_s")}
-    out.update(_silencecut_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'silencecut',
+        ('board', 'licence', 'title', 'intervals', 'duration_s'), _silencecut_kwargs)
 
 
 def silencecut_plan(d):
@@ -68713,13 +67982,7 @@ def _talkingcut_kwargs(d):
 def _talkingcut_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -68902,18 +68165,9 @@ def _talkingcut_evaluate(d):
 
 
 def _talkingcut_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("talkingcut bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "segments": d.get("segments"),
-           "duration_s": d.get("duration_s")}
-    out.update(_talkingcut_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'talkingcut',
+        ('board', 'licence', 'title', 'segments', 'duration_s'), _talkingcut_kwargs)
 
 
 def talkingcut_plan(d):
@@ -69742,13 +68996,7 @@ def _undostack_kwargs(d):
 def _undostack_raw_findings(d):
     findings = []
 
-    def add(code, severity, message, hint,
-            guarantee="declared"):
-        findings.append({"code": code,
-                         "severity": severity,
-                         "message": message,
-                         "hint": hint,
-                         "guarantee": guarantee})
+    add = _gate_finding_adder_declared(findings)
 
     board = d.get("board") if isinstance(d, dict) else None
     if not isinstance(board, dict) \
@@ -69913,18 +69161,9 @@ def _undostack_evaluate(d):
 
 
 def _undostack_normalise(d):
-    if not isinstance(d, dict):
-        raise ValueError("undostack bundle must be a dict")
-    out = {"board": d.get("board"),
-           "licence": d.get("licence"),
-           "title": d.get("title"),
-           "ops": d.get("ops"),
-           "duration_s": d.get("duration_s")}
-    out.update(_undostack_kwargs(d))
-    out.update({"rendered": d.get("rendered"),
-                "status": d.get("status", "completed"),
-                "accepted": d.get("accepted") or []})
-    return out
+    return _gate_normalise(
+        d, 'undostack',
+        ('board', 'licence', 'title', 'ops', 'duration_s'), _undostack_kwargs)
 
 
 def undostack_plan(d):

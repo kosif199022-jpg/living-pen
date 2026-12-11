@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1679
+    assert audit["top_level_defs"] == 1682
 
 
 
@@ -23517,7 +23517,7 @@ def test_gate_check_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1679
+    assert audit["top_level_defs"] == 1682
 
 
 # --- run 93: idle-speedup + spring-camera gate -------------------
@@ -27283,8 +27283,8 @@ def test_gate_apply_accepted_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1679
-    assert src.count("\n") == 73389
+    assert audit["top_level_defs"] == 1682
+    assert src.count("\n") == 72628
 
 
 def test_gate_evaluate_delegate_counts():
@@ -27342,8 +27342,8 @@ def test_gate_evaluate_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1679
-    assert src.count("\n") == 73389
+    assert audit["top_level_defs"] == 1682
+    assert src.count("\n") == 72628
 
 
 def test_gate_coverage_delegate_counts():
@@ -27415,8 +27415,8 @@ def test_gate_coverage_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1679
-    assert src.count("\n") == 73389
+    assert audit["top_level_defs"] == 1682
+    assert src.count("\n") == 72628
 
 
 from film_check import (suggestzoom_compile,
@@ -28789,6 +28789,149 @@ def test_undostack_coverage_shape():
     assert src.count("return _gate_report(") == 114
     assert src.count("return _gate_text(") == 105
     assert src.count("return _gate_coverage(") == 113
+
+
+def test_gate_findings_normalise_delegate_counts():
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert src.count(
+        "add = _gate_finding_adder(findings)") == 67
+    assert src.count(
+        "add = _gate_finding_adder_declared(findings)") == 46
+    assert src.count("return _gate_normalise(") == 37
+    assert src.count("def _gate_finding_adder(") == 1
+    assert src.count("def _gate_finding_adder_declared(") == 1
+    assert src.count("def _gate_normalise(") == 1
+
+
+def test_gate_finding_adder_flavours_exact():
+    import film_check as fc
+    out = []
+    add = fc._gate_finding_adder(out)
+    add("c1", "error", "m", "h", "declared")
+    assert out == [{"code": "c1", "severity": "error",
+                    "message": "m", "hint": "h",
+                    "guarantee": "declared"}]
+    try:
+        add("c2", "error", "m", "h")
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("guarantee must stay required")
+    out2 = []
+    add2 = fc._gate_finding_adder_declared(out2)
+    add2("c3", "warning", "m", "h")
+    add2("c4", "warning", "m", "h", "rendered")
+    assert [f["guarantee"] for f in out2] == [
+        "declared", "rendered"]
+
+
+def test_gate_normalise_helper_and_gate_exact():
+    import film_check as fc
+    out = fc._undostack_normalise(
+        {"board": {"name": "dawn"}, "licence": "MIT",
+         "title": "dawn", "ops": [], "duration_s": 24.0,
+         "fps": 30, "history": [], "captions": []})
+    assert out == {
+        "board": {"name": "dawn"}, "licence": "MIT",
+        "title": "dawn", "ops": [], "duration_s": 24.0,
+        "fps": 30, "history": [], "captions": [],
+        "rendered": None, "status": "completed",
+        "accepted": []}
+    try:
+        fc._undostack_normalise("junk")
+    except ValueError as exc:
+        assert str(exc) == "undostack bundle must be a dict"
+    else:
+        raise AssertionError("non-dict must raise")
+    direct = fc._gate_normalise(
+        {"a": 1, "status": None, "accepted": 0},
+        "demo", ("a", "b"), lambda d: {"b": 2})
+    assert direct == {"a": 1, "b": 2, "rendered": None,
+                      "status": None, "accepted": []}
+
+
+def test_gate_findings_normalise_battery_identical():
+    # 113 findings + 37 normalise functions x 5 cases,
+    # byte-identical to the pre-collapse battery
+    # captured in audit run 114.
+    import ast
+    import copy
+    import hashlib
+    import json
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    tree = ast.parse(src)
+    findings_names = []
+    normalise_names = []
+    keys = {"rendered", "status", "accepted"}
+    for f in tree.body:
+        if not isinstance(f, ast.FunctionDef):
+            continue
+        if f.name.endswith("_findings") \
+                and f.name != "_checkin_findings" \
+                and "_gate_finding_adder" in \
+                ast.get_source_segment(src, f):
+            findings_names.append(f.name)
+        if f.name.endswith("_normalise") and len(f.body) == 1 \
+                and isinstance(f.body[0], ast.Return) \
+                and isinstance(f.body[0].value, ast.Call) \
+                and getattr(f.body[0].value.func, "id", "") \
+                == "_gate_normalise":
+            normalise_names.append(f.name)
+        if f.name in normalise_names \
+                or f.name.endswith("_kwargs"):
+            for n in ast.walk(f):
+                if isinstance(n, ast.Tuple):
+                    for e in n.elts:
+                        if isinstance(e, ast.Constant) \
+                                and isinstance(e.value, str):
+                            keys.add(e.value)
+                if isinstance(n, ast.Dict):
+                    for k in n.keys:
+                        if isinstance(k, ast.Constant) \
+                                and isinstance(k.value, str):
+                            keys.add(k.value)
+    assert len(findings_names) == 113
+    assert len(normalise_names) == 37
+    rich = {k: ("v-" + k) for k in sorted(keys)}
+    rich.update({"film": {"name": "dawn"},
+                 "board": {"name": "dawn"},
+                 "licence": "MIT", "title": "dawn",
+                 "duration_s": 14.0, "status": "completed",
+                 "accepted": [], "rendered": {"stats": {}}})
+    cases = [{}, rich,
+             {"status": None, "accepted": 0,
+              "licence": "GPL-3.0"}, "junk", None]
+
+    def run(fn, arg):
+        try:
+            return {"ok": getattr(fc, fn)(copy.deepcopy(arg))}
+        except Exception as exc:
+            return {"err": type(exc).__name__,
+                    "msg": str(exc)}
+
+    blob = {}
+    for n in sorted(findings_names):
+        blob[n] = [run(n, c) for c in cases]
+    for n in sorted(normalise_names):
+        blob[n] = [run(n, c) for c in cases]
+    data = json.dumps(blob, sort_keys=True,
+                      ensure_ascii=False,
+                      default=str).encode("utf-8")
+    assert hashlib.sha256(data).hexdigest() == (
+        "2e66a693b9b8083958d5a04587341082ce62c4e07ecd41"
+        "d528c99455fe003da2")
+
+
+def test_gate_findings_normalise_audit_clean():
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    audit = fc.dead_code_audit(src, module="film_check")
+    assert audit["dead_count"] == 0
+    assert audit["duplicate_count"] == 0
+    assert audit["top_level_defs"] == 1682
+    assert src.count("\n") == 72628
 
 
 

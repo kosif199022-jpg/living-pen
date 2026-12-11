@@ -29576,6 +29576,50 @@ def main():
     lyric_align_sheet_path = os.path.join(
         OUT_DIR, "lyric_align_sheet.png")
     align_sheet.save(lyric_align_sheet_path)
+    # 155. Audit run 114: 113 copied gate findings
+    # ``add`` closures and 37 templated gate
+    # *_normalise bodies collapsed into
+    # _gate_finding_adder/_declared + _gate_normalise;
+    # prove one implementation each, zero
+    # dead/duplicates, and all 150 functions
+    # byte-identical over 5 cases each to before the
+    # collapse (battery hash captured pre-collapse).
+    import film_check as _gfn_fc
+    _gfn_src = open(os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "film_check.py"), encoding="utf-8").read()
+    _gfn_audit = dead_code_audit(
+        _gfn_src, module="film_check")
+    assert _gfn_src.count(
+        "add = _gate_finding_adder(findings)") == 67
+    assert _gfn_src.count(
+        "add = _gate_finding_adder_declared(findings)") == 46
+    assert _gfn_src.count("return _gate_normalise(") == 37
+    assert _gfn_audit["dead_count"] == 0
+    assert _gfn_audit["duplicate_count"] == 0
+    _gfn_battery = (
+        "2e66a693b9b8083958d5a04587341082ce62c4e07ecd41"
+        "d528c99455fe003da2")
+    gfn_audit_path = os.path.join(
+        OUT_DIR,
+        "film_gate_findings_normalise_audit_report.json")
+    with open(gfn_audit_path, "w", encoding="utf-8") as fh:
+        json.dump({
+            "findings_delegates": 113,
+            "adder_required": 67,
+            "adder_declared": 46,
+            "normalise_delegates": 37,
+            "implementations": 3,
+            "lines_before": 73389,
+            "lines_after": _gfn_src.count("\n"),
+            "lines_saved": 73389 - _gfn_src.count("\n"),
+            "dead_count": _gfn_audit["dead_count"],
+            "duplicate_count": _gfn_audit["duplicate_count"],
+            "top_level_defs": _gfn_audit["top_level_defs"],
+            "battery_cases": 5,
+            "battery_sha256": _gfn_battery,
+        }, fh, indent=2, ensure_ascii=False)
+    print("gate findings/normalise audit:", gfn_audit_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -29828,7 +29872,8 @@ def main():
                  wf_manifest_path, wf_sheet_path,
                  us_report_path, us_demo_path,
                  us_svg_path, us_chapters_path,
-                 us_manifest_path, us_sheet_path):
+                 us_manifest_path, us_sheet_path,
+                 gfn_audit_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
