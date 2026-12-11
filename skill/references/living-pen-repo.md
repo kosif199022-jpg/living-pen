@@ -3932,3 +3932,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1379/1379** (was 1365, 14 new; gate-plan 88->89, gate-report 109->110, gate-text 100->101, gate-check 88->89, gate-apply 80->81, gate-evaluate 88->89, errors_first 40->41, gate-coverage 108->109, top_level_defs 1593->1610; film_check.py 69,539 lines, line budget 70000, dead 0/dup 0), py_compile clean, demo exit 0 (build+skill).
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Screen-Motion-Lab active-window follow gate (2026-12-11 ~03:10 +03)
+- **Slice:** TheAndreyZakharov/Screen-Motion-Lab Apache-2.0 per listing queued lead, contract only (recorder host outside, no code copied): `winfollow_compile/at/png_bytes/svg_text/chapters_text/manifest_text` + `WINFOLLOW_GUARANTEES` (7) + `winfollow_plan/check/report/text/coverage` in film_check.py — topmost non-minimized active window framed with padding in a source-aspect clamped crop, focus switches eased, overlaps shadowed by z, minimized skipped, fullscreen held, gaps ease out; licence must be `Apache-2.0`; wired opt-in `winfollow`, demo section 151 (4 windows 4 segments 3 switches, 420f follow 100% contained 100% max 1.75x captions 100% SHIPS 0/0; bad GPL+outside 2 BLOCKED; warn unlabelled).
+- **Proof:** `film_winfollow_report.json` sha256 `320515b7…` + demo `1670a39a…` + svg `a4aa965d…` + chapters `dcb9fbb8…` + manifest `7a97d3d1…` + sheet `f4518ad3…` byte-identical build==skill==program; sheet visually checked. Audit/deadcode proofs regenerated with new counts and synced too.
+- **Tests:** check_v2 **1391/1391** (was 1379, 12 new; gate-plan 89->90, gate-report 110->111, gate-text 101->102, gate-check 89->90, gate-apply 81->82, gate-evaluate 89->90, errors_first 41->42, gate-coverage 109->110, top_level_defs 1610->1627; film_check.py 70,363 lines, line budget 71000, dead 0/dup 0), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
