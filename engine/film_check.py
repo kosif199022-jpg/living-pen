@@ -2108,6 +2108,19 @@ __all__ = [
     "motionenergy_report",
     "motionenergy_text",
     "motionenergy_coverage",
+    "gitboard_compile",
+    "gitboard_at",
+    "gitboard_png_bytes",
+    "gitboard_svg_text",
+    "gitboard_chapters_text",
+    "gitboard_manifest_text",
+    "gitboard_ledger_json_text",
+    "gitboard_ledger_csv_text",
+    "gitboard_plan",
+    "gitboard_check",
+    "gitboard_report",
+    "gitboard_text",
+    "gitboard_coverage",
     "A11YTARGET_GUARANTEES",
     "CLICKBLOCK_GUARANTEES",
     "FOCUSZONE_GUARANTEES",
@@ -36137,7 +36150,7 @@ DEADCODE_GUARANTEES = (
 DEADCODE_STATUSES = ("completed", "failed")
 DEADCODE_MIN_DEFS = 3
 DEADCODE_MAX_DEFS = 5000
-DEADCODE_MAX_SOURCE_CHARS = 4200000
+DEADCODE_MAX_SOURCE_CHARS = 4300000
 
 
 def dead_code_audit(source, module="film_check",
@@ -97462,6 +97475,903 @@ def motionenergy_coverage():
           'coverage, reading speed, renders')])
 
 
+GITBOARD_GUARANTEES = (
+    ("declared", "board named and licence contract-only "
+     "(patricktoohey/storyboard MIT verified in the "
+     "discovery log STUDIED 311; house pattern keeps "
+     "the host outside, no code copied, and a claimed "
+     "non-contract licence blocks)"),
+    ("shots", "every shot declares an id and a "
+     "start/end tiling the timeline; duplicate ids, "
+     "malformed shots, gaps and overlaps are "
+     "measured, never guessed"),
+    ("takes", "every take declares an id, a shot ref, "
+     "a branch, a score, continuity, a status and a "
+     "cost; duplicate ids/branches, unknown shot "
+     "refs and bad score/cost/status are measured"),
+    ("print", "branch is a take of one shot and merge "
+     "is printing a take: exactly one printed take "
+     "per shot is required for print-ready; "
+     "double-print and unprinted shots block, a "
+     "printed take that is not the best warns"),
+    ("continuity", "continuity (bool or 0..1 score) "
+     "gates the best take; a printed take failing "
+     "continuity blocks and a rejected best warns"),
+    ("ledger", "a jobs ledger row per take (open / "
+     "printed / closed) with printed vs total cost "
+     "is compiled and exports as JSON and CSV; "
+     "branch names follow cell/<shot>/take-N"),
+    ("captioned", "caption coverage and reading speed "
+     "are measured; captions under half block; sheet, "
+     "SVG, chapters and manifest are compiled "
+     "deterministically and hashed"),
+)
+GITBOARD_STATUSES = ("completed", "failed")
+GITBOARD_TAKE_STATUSES = ("candidate", "printed",
+                          "rejected")
+GITBOARD_MAX_ITEMS = 65536
+GITBOARD_MIN_SCORE = 0.5
+GITBOARD_MIN_CONTINUITY = 0.5
+
+
+def _gitboard_num(value, what):
+    out = _gate_num_strict(value)
+    if out is None or out != out or out in (
+            float("inf"), float("-inf")):
+        raise ValueError("%s must be a finite number" % what)
+    return out
+
+
+def gitboard_compile(title, shots, takes, duration_s,
+                     fps=24, captions=None,
+                     min_score=GITBOARD_MIN_SCORE,
+                     min_continuity=(
+                         GITBOARD_MIN_CONTINUITY)):
+    """Compile a declared git-board contract.
+
+    Searched first: stripboard compiles a production
+    strip board and blockingroom compiles shot
+    blocking; none modelled every board as a Git repo
+    (branch = take of one shot, merge = printing a
+    take, jobs ledger, continuity checks, print
+    exactly once). This gate does that
+    deterministically. Structural problems raise;
+    contract violations are measured in stats."""
+    import re as _re
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError("gitboard title required")
+    duration = _gitboard_num(duration_s, "duration_s")
+    if duration <= 0:
+        raise ValueError("duration_s must be positive")
+    fps_value = _gitboard_num(fps, "fps")
+    if fps_value != int(fps_value) \
+            or not (1 <= fps_value <= 120):
+        raise ValueError("fps must be an integer 1..120")
+    fps_value = int(fps_value)
+    score_floor = _gitboard_num(min_score, "min_score")
+    if not (0.0 <= score_floor <= 1.0):
+        raise ValueError("min_score must be 0..1")
+    cont_floor = _gitboard_num(
+        min_continuity, "min_continuity")
+    if not (0.0 <= cont_floor <= 1.0):
+        raise ValueError("min_continuity must be 0..1")
+    for name, value in (("shots", shots),
+                        ("takes", takes),
+                        ("captions", captions)):
+        if value is not None and (
+                not isinstance(value, (list, tuple))
+                or len(value) > GITBOARD_MAX_ITEMS):
+            raise ValueError("%s must be a list" % name)
+
+    shot_rows, bad_shots, timeline_outside = [], [], []
+    for item in shots or []:
+        if not isinstance(item, dict):
+            raise ValueError("shot must be a dict")
+        sid = str(item.get("id") or "").strip()
+        label = str(item.get("label") or "").strip()
+        start = _gitboard_num(
+            item.get("start_s", item.get("start")),
+            "shot start_s")
+        end = _gitboard_num(
+            item.get("end_s", item.get("end")),
+            "shot end_s")
+        if not sid or end <= start:
+            bad_shots.append(sid or "?")
+        if start < 0 or end > duration + 1e-9:
+            timeline_outside.append(sid or "?")
+        shot_rows.append({
+            "id": sid, "label": label,
+            "start_s": round(start, 6),
+            "end_s": round(end, 6),
+            "duration_s": round(end - start, 6),
+            "frames": max(0, int(round(
+                (end - start) * fps_value)))})
+    shot_ids = [r["id"] for r in shot_rows if r["id"]]
+
+    take_rows, bad_takes, unknown_shot = [], [], []
+    branch_bad = []
+    for item in takes or []:
+        if not isinstance(item, dict):
+            raise ValueError("take must be a dict")
+        tid = str(item.get("id") or "").strip()
+        label = str(item.get("label") or "").strip()
+        shot = str(item.get("shot") or "").strip()
+        branch = str(item.get("branch") or "").strip()
+        score = _gitboard_num(item.get("score"),
+                              "take score")
+        cost = _gitboard_num(item.get("cost", 0.0),
+                             "take cost")
+        status = str(item.get("status")
+                     or "candidate").strip().lower()
+        raw_cont = item.get("continuity", True)
+        if isinstance(raw_cont, bool):
+            continuity = 1.0 if raw_cont else 0.0
+            cont_ok = raw_cont
+            cont_bad = False
+        else:
+            continuity = _gitboard_num(
+                raw_cont, "take continuity")
+            cont_ok = continuity >= cont_floor
+            cont_bad = not (0.0 <= continuity <= 1.0)
+        if (not tid or not shot or not branch
+                or not (0.0 <= score <= 1.0)
+                or cost < 0 or cont_bad
+                or status not in GITBOARD_TAKE_STATUSES):
+            bad_takes.append(tid or "?")
+        if shot and shot not in shot_ids:
+            unknown_shot.append(tid or "?")
+        want = r"^cell/%s/take-[0-9]+$" % _re.escape(shot)
+        if branch and shot and not _re.match(want, branch):
+            branch_bad.append(tid or "?")
+        take_rows.append({
+            "id": tid, "label": label, "shot": shot,
+            "branch": branch,
+            "score": round(score, 6),
+            "continuity": round(continuity, 6),
+            "continuity_ok": bool(cont_ok),
+            "status": status,
+            "cost": round(cost, 6)})
+
+    def _dups(values):
+        seen = {}
+        for value in values:
+            if value:
+                seen[value] = seen.get(value, 0) + 1
+        return sorted(k for k, v in seen.items() if v > 1)
+
+    ordered = sorted(shot_rows,
+                     key=lambda r: (r["start_s"], r["id"]))
+    gaps, overlaps = [], []
+    cursor = 0.0
+    for row in ordered:
+        if row["start_s"] > cursor + 1e-9:
+            gaps.append([round(cursor, 6),
+                         row["start_s"]])
+        elif row["start_s"] < cursor - 1e-9:
+            overlaps.append([row["start_s"],
+                             round(cursor, 6)])
+        cursor = max(cursor, row["end_s"])
+    if ordered and cursor < duration - 1e-9:
+        gaps.append([round(cursor, 6),
+                     round(duration, 6)])
+
+    board_rows, ledger = [], []
+    double_printed, unprinted = [], []
+    not_best, cont_fail, below_min = [], [], []
+    rejected_best = []
+    for shot in shot_rows:
+        mine = [t for t in take_rows
+                if t["shot"] == shot["id"]]
+        passing = [t for t in mine if t["continuity_ok"]
+                   and 0.0 <= t["score"] <= 1.0]
+        eligible = [t for t in passing
+                    if t["status"] != "rejected"]
+        best = max(eligible, key=lambda t: t["score"],
+                   default=None)
+        best_any = max(passing, key=lambda t: t["score"],
+                       default=None)
+        if best_any is not None \
+                and best_any["status"] == "rejected":
+            rejected_best.append(shot["id"])
+        printed = [t for t in mine
+                   if t["status"] == "printed"]
+        if len(printed) > 1:
+            double_printed.append(shot["id"])
+        if not printed:
+            unprinted.append(shot["id"])
+        for take in printed:
+            if not take["continuity_ok"]:
+                cont_fail.append(take["id"])
+            if take["score"] < score_floor:
+                below_min.append(take["id"])
+            if best is not None \
+                    and take["id"] != best["id"] \
+                    and take["score"] < best["score"] - 1e-9 \
+                    and take["continuity_ok"]:
+                not_best.append(take["id"])
+        board_rows.append({
+            "shot": shot["id"], "label": shot["label"],
+            "start_s": shot["start_s"],
+            "end_s": shot["end_s"],
+            "frames": shot["frames"],
+            "candidates": [t["id"] for t in mine],
+            "best_take": best["id"] if best else None,
+            "best_score": best["score"] if best else None,
+            "printed_takes": [t["id"] for t in printed],
+            "printed_take": printed[0]["id"]
+            if len(printed) == 1 else None,
+            "print_ready": len(printed) == 1
+            and printed[0]["continuity_ok"]
+            and printed[0]["score"] >= score_floor})
+    best_ids = {r["best_take"] for r in board_rows}
+    state_of = {"printed": "printed",
+                "candidate": "open",
+                "rejected": "closed"}
+    for index, take in enumerate(take_rows):
+        ledger.append({
+            "job": "JOB-%03d" % (index + 1),
+            "take": take["id"], "shot": take["shot"],
+            "branch": take["branch"],
+            "state": state_of.get(take["status"],
+                                  "unknown"),
+            "status": take["status"],
+            "score": take["score"],
+            "continuity": take["continuity"],
+            "continuity_ok": take["continuity_ok"],
+            "cost": take["cost"],
+            "is_best": take["id"] in best_ids,
+            "is_printed": take["status"] == "printed"})
+
+    def _union(spans):
+        covered, cur = 0.0, None
+        for start, end in sorted(spans):
+            start, end = max(0.0, start), min(duration, end)
+            if end <= start:
+                continue
+            if cur is None or start > cur[1]:
+                if cur is not None:
+                    covered += cur[1] - cur[0]
+                cur = [start, end]
+            else:
+                cur[1] = max(cur[1], end)
+        if cur is not None:
+            covered += cur[1] - cur[0]
+        return covered
+
+    caption_rows, cspans, fast_captions = [], [], []
+    for item in captions or []:
+        if not isinstance(item, dict):
+            raise ValueError("caption must be a dict")
+        start = _gitboard_num(item.get("start_s"),
+                              "caption start_s")
+        end = _gitboard_num(item.get("end_s"),
+                            "caption end_s")
+        if end <= start:
+            raise ValueError("caption needs start < end")
+        text = str(item.get("text") or "").strip()
+        if start < 0 or end > duration + 1e-9:
+            timeline_outside.append(text[:24] or "?")
+        wps = len(text.split()) / (end - start)
+        caption_rows.append({
+            "start_s": round(start, 6),
+            "end_s": round(end, 6), "text": text,
+            "words_per_s": round(wps, 6)})
+        cspans.append((start, end))
+        if wps > 4.0:
+            fast_captions.append(text[:24])
+    cap_covered = _union(cspans)
+
+    labels = {}
+    for row in shot_rows + take_rows:
+        if row["label"]:
+            labels.setdefault(
+                row["label"].lower(), []).append(row["id"])
+    printed_rows = [t for t in take_rows
+                    if t["status"] == "printed"]
+    out = {
+        "title": title,
+        "duration_s": round(duration, 6),
+        "fps": fps_value,
+        "min_score": round(score_floor, 6),
+        "min_continuity": round(cont_floor, 6),
+        "shots": shot_rows,
+        "takes": take_rows,
+        "board": board_rows,
+        "ledger": ledger,
+        "captions": caption_rows,
+        "stats": {
+            "shots": len(shot_rows),
+            "takes": len(take_rows),
+            "total_frames": max(1, int(round(
+                duration * fps_value))),
+            "printed": len(printed_rows),
+            "candidates": sum(
+                1 for t in take_rows
+                if t["status"] == "candidate"),
+            "rejected": sum(
+                1 for t in take_rows
+                if t["status"] == "rejected"),
+            "print_ready": bool(board_rows) and all(
+                r["print_ready"] for r in board_rows),
+            "printed_cost": round(sum(
+                t["cost"] for t in printed_rows), 6),
+            "total_cost": round(sum(
+                t["cost"] for t in take_rows), 6),
+            "mean_printed_score": round(
+                sum(t["score"] for t in printed_rows)
+                / len(printed_rows), 6)
+            if printed_rows else 0.0,
+            "bad_shots": sorted(set(bad_shots)),
+            "bad_takes": sorted(set(bad_takes)),
+            "duplicate_shots": _dups(
+                [r["id"] for r in shot_rows]),
+            "duplicate_takes": _dups(
+                [t["id"] for t in take_rows]),
+            "duplicate_branches": _dups(
+                [t["branch"] for t in take_rows]),
+            "unknown_shot_takes": sorted(set(unknown_shot)),
+            "double_printed": sorted(set(double_printed)),
+            "unprinted_shots": sorted(set(unprinted)),
+            "printed_not_best": sorted(set(not_best)),
+            "printed_continuity_fail": sorted(
+                set(cont_fail)),
+            "printed_below_min": sorted(set(below_min)),
+            "rejected_best_shots": sorted(
+                set(rejected_best)),
+            "branch_name_bad": sorted(set(branch_bad)),
+            "tiling_gaps": gaps,
+            "tiling_overlaps": overlaps,
+            "timeline_outside": sorted(
+                set(timeline_outside)),
+            "unlabelled": [r["id"] for r in
+                           shot_rows + take_rows
+                           if not r["label"]],
+            "duplicate_labels": {
+                k: v for k, v in sorted(labels.items())
+                if len(v) > 1},
+            "unused_takes": [t["id"] for t in take_rows
+                             if t["status"] == "rejected"],
+            "caption_coverage": round(
+                cap_covered / duration, 6),
+            "fast_captions": fast_captions,
+            "no_shots": not shot_rows,
+            "no_takes": not take_rows}}
+    import hashlib as _hashlib
+    import json as _json
+    out["sha256"] = _hashlib.sha256(_json.dumps(
+        out, sort_keys=True,
+        separators=(",", ":")).encode()).hexdigest()
+    return out
+
+
+def gitboard_at(title, shots, takes, duration_s, time_s,
+                **kwargs):
+    """Shot + printed take at one time; out-of-range
+    refused, a tiling gap reports no shot."""
+    req = gitboard_compile(title, shots, takes,
+                           duration_s, **kwargs)
+    when = _gitboard_num(time_s, "time")
+    if when < 0 or when > req["duration_s"]:
+        raise ValueError("time %ss outside 0..%ss"
+                         % (when, req["duration_s"]))
+    row = None
+    for cand in req["board"]:
+        if cand["start_s"] <= when < cand["end_s"] or (
+                when == req["duration_s"]
+                and cand["end_s"] == req["duration_s"]):
+            row = cand
+            break
+    printed = None
+    if row is not None and row["printed_take"]:
+        printed = next(
+            (t for t in req["takes"]
+             if t["id"] == row["printed_take"]), None)
+    return {
+        "t": round(when, 6),
+        "frame": min(req["stats"]["total_frames"] - 1,
+                     int(round(when * req["fps"]))),
+        "shot": row["shot"] if row else None,
+        "printed_take": row["printed_take"] if row else None,
+        "printed": printed,
+        "best_take": row["best_take"] if row else None,
+        "candidates": row["candidates"] if row else [],
+        "print_ready": req["stats"]["print_ready"]}
+
+
+def gitboard_ledger_json_text(title, shots, takes,
+                              duration_s, **kwargs):
+    """Exportable jobs ledger + board as JSON text."""
+    import json as _json
+    req = gitboard_compile(title, shots, takes,
+                           duration_s, **kwargs)
+    payload = {"title": req["title"],
+               "duration_s": req["duration_s"],
+               "fps": req["fps"],
+               "print_ready": req["stats"]["print_ready"],
+               "printed_cost": req["stats"]["printed_cost"],
+               "total_cost": req["stats"]["total_cost"],
+               "sha256": req["sha256"],
+               "board": req["board"],
+               "ledger": req["ledger"]}
+    return _json.dumps(payload, indent=2,
+                       ensure_ascii=False) + "\n"
+
+
+def gitboard_ledger_csv_text(title, shots, takes,
+                             duration_s, **kwargs):
+    """Jobs ledger rows as CSV text."""
+    import csv as _csv
+    import io as _io
+    import json as _json
+    payload = _json.loads(gitboard_ledger_json_text(
+        title, shots, takes, duration_s, **kwargs))
+    buffer = _io.StringIO()
+    writer = _csv.writer(buffer, lineterminator="\n")
+    writer.writerow(["job", "take", "shot", "branch",
+                     "state", "score", "continuity",
+                     "cost", "is_best", "is_printed"])
+    for row in payload["ledger"]:
+        writer.writerow(
+            [row["job"], row["take"], row["shot"],
+             row["branch"], row["state"], row["score"],
+             row["continuity"], row["cost"],
+             row["is_best"], row["is_printed"]])
+    return buffer.getvalue()
+
+
+def gitboard_chapters_text(title, shots, takes,
+                           duration_s, **kwargs):
+    """One chapter line per shot + print rows."""
+    req = gitboard_compile(title, shots, takes,
+                           duration_s, **kwargs)
+    rows = []
+    for row in req["board"]:
+        rows.append(
+            "shot %s %.2f-%.2f frames %d printed %s "
+            "best %s candidates %d %s"
+            % (row["shot"], row["start_s"], row["end_s"],
+               row["frames"],
+               row["printed_take"] or "none",
+               row["best_take"] or "none",
+               len(row["candidates"]), row["label"]))
+    for job in req["ledger"]:
+        rows.append(
+            "job %s take %s branch %s state %s "
+            "score %.2f cost %.2f"
+            % (job["job"], job["take"], job["branch"],
+               job["state"], job["score"], job["cost"]))
+    rows.append("print-ready %s printed-cost %.2f "
+                "total-cost %.2f"
+                % (req["stats"]["print_ready"],
+                   req["stats"]["printed_cost"],
+                   req["stats"]["total_cost"]))
+    return "\n".join(rows) + "\n"
+
+
+def gitboard_manifest_text(title, shots, takes,
+                           duration_s, **kwargs):
+    """Gitboard manifest with print/ledger counts."""
+    req = gitboard_compile(title, shots, takes,
+                           duration_s, **kwargs)
+    st = req["stats"]
+    rows = ["# gitboard %s %.3fs %dfps %d shots "
+            "%d takes printed %d ready %s "
+            "printed-cost %.2f total-cost %.2f "
+            "mean-printed %.3f captions %.0f%% sha %s"
+            % (req["title"], req["duration_s"], req["fps"],
+               st["shots"], st["takes"], st["printed"],
+               st["print_ready"], st["printed_cost"],
+               st["total_cost"], st["mean_printed_score"],
+               100 * st["caption_coverage"],
+               req["sha256"][:16])]
+    for row in req["board"]:
+        rows.append(
+            "shot %s %.2f-%.2f printed %s best %s "
+            "candidates %s %s"
+            % (row["shot"], row["start_s"], row["end_s"],
+               row["printed_take"] or "none",
+               row["best_take"] or "none",
+               ",".join(row["candidates"]) or "none",
+               row["label"]))
+    rows.append(
+        "double %s unprinted %s not-best %s "
+        "continuity-fail %s gaps %s overlaps %s"
+        % (st["double_printed"] or "none",
+           st["unprinted_shots"] or "none",
+           st["printed_not_best"] or "none",
+           st["printed_continuity_fail"] or "none",
+           st["tiling_gaps"] or "none",
+           st["tiling_overlaps"] or "none"))
+    return "\n".join(rows) + "\n"
+
+
+def gitboard_png_bytes(title, shots, takes, duration_s,
+                       **kwargs):
+    """Shot timeline + take score dots sheet."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = gitboard_compile(title, shots, takes,
+                           duration_s, **kwargs)
+    st = req["stats"]
+    height = 460 + min(len(req["board"]), 8) * 24
+    img = Image.new("RGB", (1100, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    draw.text((30, 20),
+              "gitboard %s: %d shots %d takes printed %d "
+              "ready %s cost %.2f/%.2f"
+              % (req["title"], st["shots"], st["takes"],
+                 st["printed"], st["print_ready"],
+                 st["printed_cost"], st["total_cost"]),
+              fill=(240, 240, 245))
+    duration = max(req["duration_s"], 0.001)
+    x0, x1, y0, y1 = 60, 1050, 80, 340
+    draw.rectangle([x0, y0, x1, y1],
+                   outline=(200, 200, 215), width=2)
+    colours = [(242, 194, 48), (120, 220, 160),
+               (130, 180, 250), (240, 130, 160),
+               (180, 240, 200), (250, 170, 90)]
+    for index, row in enumerate(req["board"]):
+        sx0 = x0 + int((x1 - x0) * row["start_s"]
+                       / duration)
+        sx1 = x0 + int((x1 - x0) * row["end_s"]
+                       / duration)
+        colour = colours[index % len(colours)]
+        draw.rectangle([sx0, y0, max(sx1, sx0 + 3), y1],
+                       outline=colour, width=2)
+        draw.text((sx0 + 6, y0 + 8),
+                  "%s %s" % (row["shot"],
+                             row["printed_take"]
+                             or "unprinted"),
+                  fill=colour)
+        for take in req["takes"]:
+            if take["shot"] != row["shot"]:
+                continue
+            tx = (sx0 + sx1) // 2
+            ty = y1 - int((y1 - y0 - 40) * take["score"])
+            fill = (120, 220, 160) \
+                if take["status"] == "printed" else \
+                (240, 90, 90) \
+                if take["status"] == "rejected" else \
+                (200, 200, 215)
+            draw.ellipse([tx - 7, ty - 7, tx + 7, ty + 7],
+                         fill=fill)
+            draw.text((tx + 10, ty - 6),
+                      "%s %.2f" % (take["id"],
+                                   take["score"]),
+                      fill=fill)
+    for index, row in enumerate(req["board"][:8]):
+        ey = y1 + 30 + index * 24
+        draw.text((30, ey),
+                  "%s %.2f-%.2fs printed %s best %s %s"
+                  % (row["shot"], row["start_s"],
+                     row["end_s"],
+                     row["printed_take"] or "none",
+                     row["best_take"] or "none",
+                     row["label"]),
+                  fill=(240, 240, 245))
+    notes = [
+        "double %s unprinted %s not-best %s "
+        "captions %.0f%%"
+        % (st["double_printed"] or "none",
+           st["unprinted_shots"] or "none",
+           st["printed_not_best"] or "none",
+           100 * st["caption_coverage"]),
+        "gitboard sha %s" % req["sha256"][:16]]
+    y = height - 52
+    for note in notes:
+        draw.text((30, y), note[:88], fill=(180, 240, 200))
+        y += 26
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def gitboard_svg_text(title, shots, takes, duration_s,
+                      **kwargs):
+    """Shot blocks + printed takes as SVG."""
+    req = gitboard_compile(title, shots, takes,
+                           duration_s, **kwargs)
+    duration = max(req["duration_s"], 0.001)
+    height = 420
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'width="1100" height="%d">' % height,
+           '<rect width="1100" height="%d" '
+           'fill="#181820"/>' % height]
+    for index, row in enumerate(req["board"]):
+        sx = 60 + int(990 * row["start_s"] / duration)
+        sw = max(3, int(990 * (row["end_s"]
+                               - row["start_s"])
+                        / duration))
+        out.append(
+            '<rect id="shot-%s" x="%d" y="60" width="%d" '
+            'height="240" fill="none" stroke="#f2c230" '
+            'stroke-width="2"/>'
+            % (row["shot"], sx, sw))
+        out.append(
+            '<text x="%d" y="84" fill="#f2c230" '
+            'font-size="12">%s printed %s</text>'
+            % (sx + 6, row["shot"],
+               row["printed_take"] or "none"))
+        for take in req["takes"]:
+            if take["shot"] != row["shot"]:
+                continue
+            ty = 300 - int(200 * take["score"])
+            out.append(
+                '<circle id="take-%s" cx="%d" cy="%d" '
+                'r="7" fill="%s"/>'
+                % (take["id"], sx + sw // 2, ty,
+                   "#78dca0"
+                   if take["status"] == "printed"
+                   else "#c8c8d7"))
+    out.append(
+        '<text x="30" y="%d" fill="#b4f0c8" '
+        'font-size="13">gitboard %s: %d shots, '
+        '%d takes, printed %d, ready %s</text>'
+        % (height - 20, req["title"],
+           req["stats"]["shots"], req["stats"]["takes"],
+           req["stats"]["printed"],
+           req["stats"]["print_ready"]))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def _gitboard_kwargs(d):
+    return {"fps": d.get("fps", 24),
+            "captions": d.get("captions"),
+            "min_score": d.get(
+                "min_score", GITBOARD_MIN_SCORE),
+            "min_continuity": d.get(
+                "min_continuity",
+                GITBOARD_MIN_CONTINUITY)}
+
+
+def _gitboard_raw_findings(d):
+    findings = []
+    add = _gate_finding_adder_declared(findings)
+    board = d.get("board") if isinstance(d, dict) else None
+    if not isinstance(board, dict) \
+            or not str(board.get("name") or "").strip():
+        add("gitboard-board-undeclared", "error",
+            "board name not declared", "declare board {name}")
+    licence = str(d.get("licence") or "").strip().lower()
+    if licence != "contract-only":
+        add("gitboard-licence", "error",
+            "licence %r is not contract-only "
+            "(patricktoohey/storyboard MIT verified in "
+            "the discovery log STUDIED 311; house "
+            "pattern keeps the host outside, no code "
+            "copied)" % (d.get("licence"),),
+            "declare contract-only; no code copied")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = gitboard_compile(
+            d.get("title"), d.get("shots"),
+            d.get("takes"), d.get("duration_s"),
+            **_gitboard_kwargs(d))
+    except (ValueError, TypeError) as exc:
+        add("gitboard-invalid-input", "error", str(exc),
+            "declare shots/takes the compiler can hold",
+            "shots")
+        proof = None
+    if proof is not None:
+        st = proof["stats"]
+        facts = {"shots": st["shots"],
+                 "takes": st["takes"],
+                 "printed": st["printed"],
+                 "print_ready": st["print_ready"],
+                 "sha256": proof["sha256"]}
+        if st["no_shots"] or st["no_takes"]:
+            add("gitboard-empty", "error",
+                "no shots or no takes declared",
+                "declare shots and takes", "shots")
+        if st["duplicate_shots"] or st["duplicate_takes"] \
+                or st["duplicate_branches"]:
+            add("gitboard-duplicate-id", "error",
+                "duplicate shot/take/branch %s %s %s"
+                % (st["duplicate_shots"],
+                   st["duplicate_takes"],
+                   st["duplicate_branches"]),
+                "one id and one branch per take", "takes")
+        if st["bad_shots"]:
+            add("gitboard-bad-shot", "error",
+                "bad shot(s) %s" % (st["bad_shots"],),
+                "id and start < end", "shots")
+        if st["bad_takes"]:
+            add("gitboard-bad-take", "error",
+                "bad take(s) %s" % (st["bad_takes"],),
+                "score/continuity 0..1, cost >= 0, "
+                "known status", "takes")
+        if st["unknown_shot_takes"]:
+            add("gitboard-unknown-shot", "error",
+                "take(s) ref unknown shot %s"
+                % (st["unknown_shot_takes"],),
+                "branch takes from declared shots",
+                "takes")
+        if st["double_printed"]:
+            add("gitboard-double-print", "error",
+                "shot(s) printed more than once %s"
+                % (st["double_printed"],),
+                "print exactly one take per shot",
+                "print")
+        if st["unprinted_shots"]:
+            add("gitboard-unprinted", "error",
+                "shot(s) with no printed take %s"
+                % (st["unprinted_shots"],),
+                "merge one take per shot", "print")
+        if st["printed_continuity_fail"]:
+            add("gitboard-continuity-fail", "error",
+                "printed take(s) fail continuity %s"
+                % (st["printed_continuity_fail"],),
+                "print a continuity-passing take",
+                "continuity")
+        if st["printed_below_min"]:
+            add("gitboard-below-min-score", "error",
+                "printed take(s) below min score %s"
+                % (st["printed_below_min"],),
+                "print a take at or above min_score",
+                "print")
+        if st["tiling_gaps"] or st["tiling_overlaps"]:
+            add("gitboard-tiling", "error",
+                "shots do not tile: gaps %s overlaps %s"
+                % (st["tiling_gaps"],
+                   st["tiling_overlaps"]),
+                "tile the timeline exactly", "shots")
+        if st["timeline_outside"]:
+            add("gitboard-timeline-outside", "error",
+                "shot/caption outside the %.3fs "
+                "piece: %s" % (proof["duration_s"],
+                               st["timeline_outside"][:8]),
+                "keep shots inside the duration",
+                "captioned")
+        if st["caption_coverage"] < 0.5:
+            add("gitboard-caption-coverage", "error",
+                "captions cover only %.0f%% of the "
+                "timeline"
+                % (100 * st["caption_coverage"]),
+                "caption at least half the timeline",
+                "captioned")
+        if st["unlabelled"]:
+            add("gitboard-unlabelled", "warning",
+                "unlabelled id(s) %s" % (st["unlabelled"],),
+                "label every shot and take", "shots")
+        if st["printed_not_best"]:
+            add("gitboard-printed-not-best", "warning",
+                "printed take(s) not the best %s"
+                % (st["printed_not_best"],),
+                "print the best continuity-passing take",
+                "print")
+        if st["rejected_best_shots"]:
+            add("gitboard-rejected-best", "warning",
+                "best take rejected for shot(s) %s"
+                % (st["rejected_best_shots"],),
+                "reopen or re-score the rejected best",
+                "continuity")
+        if st["unused_takes"]:
+            add("gitboard-unused", "warning",
+                "rejected/unused take(s) %s"
+                % (st["unused_takes"],),
+                "closed jobs stay in the ledger",
+                "ledger")
+        if st["duplicate_labels"]:
+            add("gitboard-duplicate-label", "warning",
+                "label(s) shared: %s"
+                % (st["duplicate_labels"],),
+                "one label per shot/take", "shots")
+        if st["branch_name_bad"]:
+            add("gitboard-branch-name", "warning",
+                "branch name(s) off cell/<shot>/take-N "
+                "for take(s) %s" % (st["branch_name_bad"],),
+                "name branches cell/<shot>/take-N",
+                "ledger")
+        if st["fast_captions"]:
+            add("gitboard-fast-caption", "warning",
+                "caption(s) over 4 words/s: %s"
+                % (st["fast_captions"],),
+                "slow captions to reading speed",
+                "captioned")
+        if complete:
+            if rendered != proof:
+                add("gitboard-rendered-mismatch", "error",
+                    "rendered gitboard compile differs "
+                    "from gitboard_compile output",
+                    "ship gitboard_compile(...) verbatim",
+                    "rendered")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in GITBOARD_STATUSES:
+        add("gitboard-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed", "declared")
+    elif status == "failed":
+        add("gitboard-output-failed", "error",
+            "gitboard marked failed",
+            "recompile the board; do not ship", "declared")
+    return findings, complete, verified, facts
+
+
+def _gitboard_apply_accepted(raw, accepted):
+    return _gate_apply_accepted(
+        'gitboard', raw, accepted, errors_first=True)
+
+
+def _gitboard_evaluate(d):
+    return _gate_evaluate(_gitboard_raw_findings,
+                          _gitboard_apply_accepted, d)
+
+
+def _gitboard_normalise(d):
+    return _gate_normalise(
+        d, 'gitboard',
+        ('board', 'licence', 'title', 'shots', 'takes',
+         'duration_s'),
+        _gitboard_kwargs)
+
+
+def gitboard_plan(d):
+    """Plan the gitboard gate. ``d`` is {"board":
+    {"name"}, "licence": "contract-only", "title",
+    "shots", "takes", "duration_s", "fps", "captions",
+    "min_score", "min_continuity", "rendered":
+    <gitboard_compile output>, "status",
+    "accepted": [...]}. Ready needs zero errors AND
+    completeness AND verification."""
+    return _gate_plan("gitboard",
+                      _gitboard_normalise,
+                      _gitboard_evaluate, d)
+
+
+def gitboard_check(plan):
+    """Validate a :func:`gitboard_plan` dict; findings
+    are re-derived, never trusted."""
+    return _gate_check("gitboard", "a",
+                       _gitboard_evaluate,
+                       gitboard_coverage, plan)
+
+
+def gitboard_report(plan):
+    """Gate result + per-code counts for one piece."""
+    return _gate_report(gitboard_check,
+                        gitboard_text, plan)
+
+
+def gitboard_text(plan):
+    """One-line summary + one line per finding."""
+    return _gate_text("gitboard",
+                      gitboard_check, plan)
+
+
+def gitboard_coverage():
+    """The seven gitboard guarantees, all enforced,
+    plus honest pipeline coverage: the Pen compiles
+    the declared board itself (shot tiling, take
+    branches, best/printed selection, continuity
+    gating, jobs ledger JSON/CSV, caption coverage);
+    the storyboard host (patricktoohey/storyboard
+    MIT verified in the discovery log STUDIED 311,
+    contract only by house pattern), git operations
+    and host file write stay outside."""
+    return _gate_coverage(
+        GITBOARD_GUARANTEES,
+        [('declared', 'covered',
+          'board, contract-only licence'),
+         ('shots', 'covered',
+          'tiling, gaps, overlaps, duplicate checks'),
+         ('takes', 'covered',
+          'branch, score, continuity, status, cost'),
+         ('print', 'covered',
+          'exactly one printed take per shot'),
+         ('continuity', 'covered',
+          'bool/score gating, rejected best'),
+         ('ledger', 'covered',
+          'jobs ledger, costs, JSON/CSV export'),
+         ('captioned', 'covered',
+          'coverage, reading speed, renders')])
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -97598,7 +98508,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      stripboard=None,
                      reelcue=None,
                      eventsfx=None,
-                     motionenergy=None):
+                     motionenergy=None,
+                     gitboard=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -100296,6 +101207,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if gitboard is not None:
+        bundle = gitboard
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "gitboard must be a dict with a plan")
+        for finding in gitboard_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "gitboard", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -100438,7 +101362,8 @@ def check_report(board, layers=(), shot_tests=None,
                  stripboard=None,
                  reelcue=None,
                  eventsfx=None,
-                 motionenergy=None) -> dict:
+                 motionenergy=None,
+                 gitboard=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -100612,7 +101537,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 stripboard=stripboard,
                                 reelcue=reelcue,
                                 eventsfx=eventsfx,
-                                motionenergy=motionenergy)
+                                motionenergy=motionenergy,
+                                gitboard=gitboard)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

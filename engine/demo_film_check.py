@@ -1300,6 +1300,19 @@ from film_check import (
     motionenergy_report,
     motionenergy_text,
     MOTIONENERGY_GUARANTEES,
+    gitboard_compile,
+    gitboard_at,
+    gitboard_png_bytes,
+    gitboard_svg_text,
+    gitboard_chapters_text,
+    gitboard_manifest_text,
+    gitboard_ledger_json_text,
+    gitboard_ledger_csv_text,
+    gitboard_plan,
+    gitboard_check,
+    gitboard_report,
+    gitboard_text,
+    GITBOARD_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -23237,6 +23250,119 @@ def _draw_motionenergy_sheet(good):
     return img
 
 
+def _gitboard_shots_demo():
+    return [
+        {"id": "s1", "label": "opening",
+         "start_s": 0, "end_s": 4},
+        {"id": "s2", "label": "crossing",
+         "start_s": 4, "end_s": 8},
+        {"id": "s3", "label": "arrival",
+         "start_s": 8, "end_s": 12}]
+
+
+def _gitboard_takes_demo():
+    return [
+        {"id": "t1", "label": "s1 hero", "shot": "s1",
+         "branch": "cell/s1/take-1", "score": 0.92,
+         "continuity": 0.95, "status": "printed",
+         "cost": 10},
+        {"id": "t2", "label": "s1 alt", "shot": "s1",
+         "branch": "cell/s1/take-2", "score": 0.8,
+         "continuity": True, "status": "candidate",
+         "cost": 6},
+        {"id": "t3", "label": "s2 hero", "shot": "s2",
+         "branch": "cell/s2/take-1", "score": 0.88,
+         "continuity": 0.9, "status": "printed",
+         "cost": 12},
+        {"id": "t4", "label": "s2 alt", "shot": "s2",
+         "branch": "cell/s2/take-2", "score": 0.75,
+         "continuity": 0.8, "status": "candidate",
+         "cost": 5},
+        {"id": "t5", "label": "s3 hero", "shot": "s3",
+         "branch": "cell/s3/take-1", "score": 0.95,
+         "continuity": True, "status": "printed",
+         "cost": 9},
+        {"id": "t6", "label": "s3 alt", "shot": "s3",
+         "branch": "cell/s3/take-2", "score": 0.7,
+         "continuity": 0.6, "status": "candidate",
+         "cost": 4}]
+
+
+def _gitboard_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "hero crosses the quiet square"},
+            {"start_s": 6, "end_s": 12,
+             "text": "lantern light follows them home"}]
+
+
+def _gitboard_kwargs_demo(bundle):
+    return {"fps": bundle["fps"],
+            "captions": bundle["captions"],
+            "min_score": bundle["min_score"],
+            "min_continuity": bundle["min_continuity"]}
+
+
+def _gitboard_bundle(**over):
+    bundle = {"board": {"name": "board-demo"},
+              "licence": "contract-only",
+              "title": "board-demo",
+              "shots": _gitboard_shots_demo(),
+              "takes": _gitboard_takes_demo(),
+              "duration_s": 12.0, "fps": 24,
+              "captions": _gitboard_captions_demo(),
+              "min_score": 0.5,
+              "min_continuity": 0.5,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = gitboard_compile(
+            bundle["title"], bundle["shots"],
+            bundle["takes"], bundle["duration_s"],
+            **_gitboard_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_gitboard():
+    return {"plan": gitboard_plan(_gitboard_bundle())}
+
+
+def bad_gitboard():
+    return {"plan": gitboard_plan(
+        _gitboard_bundle(licence="MIT", captions=[]))}
+
+
+def warn_gitboard():
+    shots = _gitboard_shots_demo()
+    for row in shots:
+        row["label"] = ""
+    return {"plan": gitboard_plan(
+        _gitboard_bundle(shots=shots))}
+
+
+def _draw_gitboard_sheet(good):
+    """Board sheet + guarantees."""
+    import io
+    bundle = _gitboard_bundle()
+    strip = Image.open(io.BytesIO(
+        gitboard_png_bytes(
+            "board-demo", _gitboard_shots_demo(),
+            _gitboard_takes_demo(), 12.0,
+            **_gitboard_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in GITBOARD_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -30591,7 +30717,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 144
+    assert _fc_src.count("return _gate_report(") == 145
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -30851,7 +30977,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 135
+    assert _gt_src.count("return _gate_text(") == 136
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -31139,7 +31265,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 123
+    assert _gp_src.count("return _gate_plan(") == 124
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -31541,7 +31667,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 123
+    assert _gc_src.count("return _gate_check(") == 124
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -31953,8 +32079,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 141
-    assert _ga_src.count("errors_first=True") == 77
+    assert _ga_src.count("return _gate_apply_accepted(") == 142
+    assert _ga_src.count("errors_first=True") == 78
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -32405,7 +32531,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 123
+    assert _ge_src.count("return _gate_evaluate(") == 124
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -32868,7 +32994,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 143
+    assert _gcov_src.count("return _gate_coverage(") == 144
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -32909,7 +33035,8 @@ def main():
                             "stripboard_coverage",
                             "reelcue_coverage",
                             "eventsfx_coverage",
-                            "motionenergy_coverage")
+                            "motionenergy_coverage",
+                            "gitboard_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -33406,8 +33533,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 76
-    assert _gfn_src.count("return _gate_normalise(") == 67
+        "add = _gate_finding_adder_declared(findings)") == 77
+    assert _gfn_src.count("return _gate_normalise(") == 68
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -34389,7 +34516,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 141
+        "return _gate_apply_accepted(") == 142
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -36393,6 +36520,117 @@ def main():
         OUT_DIR, "film_motionenergy_sheet.png")
     me_sheet_img.save(me_sheet_path)
     print("motionenergy sheet:", me_sheet_path)
+    # 188. Gitboard git-board gate
+    # (patricktoohey/storyboard MIT verified in the
+    # discovery log STUDIED 311; house pattern keeps
+    # contract only, host outside, no code copied):
+    # every board is a Git repo — branch = take of one
+    # shot, merge = printing a take, jobs ledger,
+    # continuity checks, print exactly once.
+    gb_good = good_gitboard()
+    gb_bad = bad_gitboard()
+    gb_warn = warn_gitboard()
+    for label, bundle in (("good", gb_good),
+                          ("bad", gb_bad),
+                          ("warn", gb_warn)):
+        print("gitboard", label,
+              gitboard_text(
+                  bundle["plan"]).splitlines()[0])
+    assert gitboard_check(gb_good["plan"])["ok"]
+    assert gitboard_check(
+        gb_good["plan"])["warnings"] == 0
+    assert gitboard_check(gb_bad["plan"])["errors"] == 2
+    assert gitboard_check(gb_warn["plan"])["ok"]
+    gb_rendered = gb_good["plan"]["rendered"]
+    assert gb_rendered["stats"]["shots"] == 3
+    assert gb_rendered["stats"]["takes"] == 6
+    assert gb_rendered["stats"]["total_frames"] == 288
+    assert gb_rendered["stats"]["printed"] == 3
+    assert gb_rendered["stats"]["print_ready"] is True
+    assert gb_rendered["stats"]["printed_cost"] == 31.0
+    assert gb_rendered["stats"]["total_cost"] == 46.0
+    assert gb_rendered["stats"][
+        "caption_coverage"] == 1.0
+    assert [r["printed_take"]
+            for r in gb_rendered["board"]] == \
+        ["t1", "t3", "t5"]
+    gb_bundle = _gitboard_bundle()
+    gb_at = gitboard_at(
+        "board-demo", _gitboard_shots_demo(),
+        _gitboard_takes_demo(), 12.0, 5.0,
+        **_gitboard_kwargs_demo(gb_bundle))
+    assert gb_at["shot"] == "s2"
+    assert gb_at["printed_take"] == "t3"
+    assert gb_at["frame"] == 120
+    gb_reports = {
+        "good": gitboard_report(gb_good["plan"]),
+        "bad": gitboard_report(gb_bad["plan"]),
+        "warn": gitboard_report(gb_warn["plan"]),
+        "at_5s": gb_at}
+    gb_report_path = os.path.join(
+        OUT_DIR, "film_gitboard_report.json")
+    with open(gb_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(gb_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("gitboard report:", gb_report_path)
+    gb_demo_path = os.path.join(
+        OUT_DIR, "film_gitboard_demo.json")
+    with open(gb_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(gb_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("gitboard demo:", gb_demo_path)
+    gb_svg_path = os.path.join(
+        OUT_DIR, "film_gitboard_board.svg")
+    with open(gb_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(gitboard_svg_text(
+            "board-demo", _gitboard_shots_demo(),
+            _gitboard_takes_demo(), 12.0,
+            **_gitboard_kwargs_demo(gb_bundle)))
+    print("gitboard svg:", gb_svg_path)
+    gb_chapters_path = os.path.join(
+        OUT_DIR, "film_gitboard_chapters.txt")
+    with open(gb_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(gitboard_chapters_text(
+            "board-demo", _gitboard_shots_demo(),
+            _gitboard_takes_demo(), 12.0,
+            **_gitboard_kwargs_demo(gb_bundle)))
+    print("gitboard chapters:", gb_chapters_path)
+    gb_manifest_path = os.path.join(
+        OUT_DIR, "film_gitboard_manifest.txt")
+    with open(gb_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(gitboard_manifest_text(
+            "board-demo", _gitboard_shots_demo(),
+            _gitboard_takes_demo(), 12.0,
+            **_gitboard_kwargs_demo(gb_bundle)))
+    print("gitboard manifest:", gb_manifest_path)
+    gb_ledger_path = os.path.join(
+        OUT_DIR, "film_gitboard_ledger.json")
+    with open(gb_ledger_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(gitboard_ledger_json_text(
+            "board-demo", _gitboard_shots_demo(),
+            _gitboard_takes_demo(), 12.0,
+            **_gitboard_kwargs_demo(gb_bundle)))
+    print("gitboard ledger:", gb_ledger_path)
+    gb_csv_path = os.path.join(
+        OUT_DIR, "film_gitboard_ledger.csv")
+    with open(gb_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(gitboard_ledger_csv_text(
+            "board-demo", _gitboard_shots_demo(),
+            _gitboard_takes_demo(), 12.0,
+            **_gitboard_kwargs_demo(gb_bundle)))
+    print("gitboard ledger csv:", gb_csv_path)
+    gb_sheet_img = _draw_gitboard_sheet(gb_good)
+    gb_sheet_path = os.path.join(
+        OUT_DIR, "film_gitboard_sheet.png")
+    gb_sheet_img.save(gb_sheet_path)
+    print("gitboard sheet:", gb_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -36745,7 +36983,11 @@ def main():
                  me_report_path, me_demo_path,
                  me_svg_path, me_chapters_path,
                  me_manifest_path, me_track_path,
-                 me_csv_path, me_sheet_path):
+                 me_csv_path, me_sheet_path,
+                 gb_report_path, gb_demo_path,
+                 gb_svg_path, gb_chapters_path,
+                 gb_manifest_path, gb_ledger_path,
+                 gb_csv_path, gb_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
