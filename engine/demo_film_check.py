@@ -1248,6 +1248,19 @@ from film_check import (
     foleychamber_report,
     foleychamber_text,
     FOLEYCHAMBER_GUARANTEES,
+    stripboard_compile,
+    stripboard_at,
+    stripboard_png_bytes,
+    stripboard_svg_text,
+    stripboard_chapters_text,
+    stripboard_manifest_text,
+    stripboard_dod_json_text,
+    stripboard_dod_csv_text,
+    stripboard_plan,
+    stripboard_check,
+    stripboard_report,
+    stripboard_text,
+    STRIPBOARD_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -22681,6 +22694,136 @@ def _draw_foleychamber_sheet(good):
     return img
 
 
+def _stripboard_scenes_demo():
+    return [
+        {"id": "sc1", "label": "kitchen arrival",
+         "location": "house", "int_ext": "INT",
+         "day_night": "DAY", "pages_eighths": 16,
+         "cast": ["lead", "partner"], "est_hours": 3},
+        {"id": "sc2", "label": "house search",
+         "location": "house", "int_ext": "INT",
+         "day_night": "DAY", "pages_eighths": 12,
+         "cast": ["lead"], "est_hours": 2},
+        {"id": "sc3", "label": "street chase",
+         "location": "street", "int_ext": "EXT",
+         "day_night": "DAY", "pages_eighths": 20,
+         "cast": ["lead", "support"], "est_hours": 4},
+        {"id": "sc4", "label": "street meeting",
+         "location": "street", "int_ext": "EXT",
+         "day_night": "NIGHT", "pages_eighths": 8,
+         "cast": ["partner", "support"], "est_hours": 2},
+        {"id": "sc5", "label": "office reveal",
+         "location": "office", "int_ext": "INT",
+         "day_night": "DAY", "pages_eighths": 24,
+         "cast": ["lead", "partner", "support"],
+         "est_hours": 5},
+        {"id": "sc6", "label": "office farewell",
+         "location": "office", "int_ext": "INT",
+         "day_night": "NIGHT", "pages_eighths": 16,
+         "cast": ["lead", "partner"], "est_hours": 3}]
+
+
+def _stripboard_days_demo():
+    return [
+        {"id": "d1", "label": "day one",
+         "capacity_hours": 10, "start_hour": 7},
+        {"id": "d2", "label": "day two",
+         "capacity_hours": 10, "start_hour": 7},
+        {"id": "d3", "label": "day three",
+         "capacity_hours": 8, "start_hour": 8}]
+
+
+def _stripboard_strips_demo():
+    return [
+        {"scene": "sc1", "day": "d1", "sequence": 1},
+        {"scene": "sc2", "day": "d1", "sequence": 2},
+        {"scene": "sc3", "day": "d1", "sequence": 3},
+        {"scene": "sc4", "day": "d2", "sequence": 1},
+        {"scene": "sc5", "day": "d2", "sequence": 2},
+        {"scene": "sc6", "day": "d3", "sequence": 1}]
+
+
+def _stripboard_cast_demo():
+    return [
+        {"id": "lead", "label": "lead role"},
+        {"id": "partner", "label": "partner role"},
+        {"id": "support", "label": "support role"}]
+
+
+def _stripboard_captions_demo():
+    return [{"start_s": 0, "end_s": 3,
+             "text": "the schedule opens at house"},
+            {"start_s": 3, "end_s": 6,
+             "text": "then office farewell closes"}]
+
+
+def _stripboard_kwargs_demo(bundle):
+    return {"fps": bundle["fps"], "cast": bundle["cast"],
+            "captions": bundle["captions"]}
+
+
+def _stripboard_bundle(**over):
+    bundle = {"board": {"name": "schedule-demo"},
+              "licence": "contract-only",
+              "title": "schedule-demo",
+              "scenes": _stripboard_scenes_demo(),
+              "days": _stripboard_days_demo(),
+              "strips": _stripboard_strips_demo(),
+              "duration_s": 6.0, "fps": 24,
+              "cast": _stripboard_cast_demo(),
+              "captions": _stripboard_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = stripboard_compile(
+            bundle["title"], bundle["scenes"],
+            bundle["days"], bundle["strips"],
+            bundle["duration_s"],
+            **_stripboard_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_stripboard():
+    return {"plan": stripboard_plan(
+        _stripboard_bundle())}
+
+
+def bad_stripboard():
+    return {"plan": stripboard_plan(
+        _stripboard_bundle(licence="MIT",
+                           captions=[]))}
+
+
+def warn_stripboard():
+    scenes = _stripboard_scenes_demo()
+    for row in scenes:
+        row["label"] = ""
+    return {"plan": stripboard_plan(
+        _stripboard_bundle(scenes=scenes))}
+
+
+def _draw_stripboard_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _stripboard_bundle()
+    strip = Image.open(io.BytesIO(
+        stripboard_png_bytes(
+            "schedule-demo", _stripboard_scenes_demo(),
+            _stripboard_days_demo(),
+            _stripboard_strips_demo(), 6.0,
+            **_stripboard_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in STRIPBOARD_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
 
 
 
@@ -30037,7 +30180,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 140
+    assert _fc_src.count("return _gate_report(") == 141
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -30297,7 +30440,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 131
+    assert _gt_src.count("return _gate_text(") == 132
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -30585,7 +30728,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 119
+    assert _gp_src.count("return _gate_plan(") == 120
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -30987,7 +31130,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 119
+    assert _gc_src.count("return _gate_check(") == 120
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -31399,8 +31542,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 137
-    assert _ga_src.count("errors_first=True") == 73
+    assert _ga_src.count("return _gate_apply_accepted(") == 138
+    assert _ga_src.count("errors_first=True") == 74
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -31851,7 +31994,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 119
+    assert _ge_src.count("return _gate_evaluate(") == 120
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -32314,7 +32457,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 139
+    assert _gcov_src.count("return _gate_coverage(") == 140
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -32351,7 +32494,8 @@ def main():
                           "claudepxl_coverage",
                           "blockingroom_coverage",
                             "camdirector_coverage",
-                            "foleychamber_coverage")
+                            "foleychamber_coverage",
+                            "stripboard_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -32848,8 +32992,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 72
-    assert _gfn_src.count("return _gate_normalise(") == 63
+        "add = _gate_finding_adder_declared(findings)") == 73
+    assert _gfn_src.count("return _gate_normalise(") == 64
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -33831,7 +33975,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 137
+        "return _gate_apply_accepted(") == 138
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -35399,6 +35543,120 @@ def main():
         OUT_DIR, "film_foleychamber_sheet.png")
     fc_sheet_img.save(fc_sheet_path)
     print("foleychamber sheet:", fc_sheet_path)
+    # 184. Stripboard stripboard/day-out-of-days gate
+    # (Method Schedule/methodschedule licence
+    # unverified, contract only): declared scenes,
+    # shooting days and an ordered strip assignment
+    # compiled to per-day pages, hours vs capacity,
+    # company moves, turnaround and cast
+    # day-out-of-days.
+    sb_good = good_stripboard()
+    sb_bad = bad_stripboard()
+    sb_warn = warn_stripboard()
+    for label, bundle in (("good", sb_good),
+                          ("bad", sb_bad),
+                          ("warn", sb_warn)):
+        print("stripboard", label,
+              stripboard_text(
+                  bundle["plan"]).splitlines()[0])
+    assert stripboard_check(sb_good["plan"])["ok"]
+    assert stripboard_check(
+        sb_good["plan"])["warnings"] == 0
+    assert stripboard_check(sb_bad["plan"])["errors"] == 2
+    assert stripboard_check(sb_warn["plan"])["ok"]
+    sb_rendered = sb_good["plan"]["rendered"]
+    assert sb_rendered["stats"]["scenes"] == 6
+    assert sb_rendered["stats"]["days"] == 3
+    assert sb_rendered["stats"]["cast"] == 3
+    assert sb_rendered["stats"]["total_pages"] == 12.0
+    assert sb_rendered["stats"]["company_moves"] == 2
+    assert sb_rendered["stats"]["min_turnaround"] == 15.0
+    assert sb_rendered["stats"]["max_hold_days"] == 0
+    assert sb_rendered["stats"][
+        "caption_coverage"] == 1.0
+    sb_bundle = _stripboard_bundle()
+    sb_at = stripboard_at(
+        "schedule-demo", _stripboard_scenes_demo(),
+        _stripboard_days_demo(), _stripboard_strips_demo(),
+        6.0, day_index=1,
+        **_stripboard_kwargs_demo(sb_bundle))
+    assert sb_at["day"] == "d2"
+    assert sb_at["scenes"] == ["sc4", "sc5"]
+    assert sb_at["pages"] == 4.0
+    sb_reports = {
+        "good": stripboard_report(sb_good["plan"]),
+        "bad": stripboard_report(sb_bad["plan"]),
+        "warn": stripboard_report(sb_warn["plan"]),
+        "day_1": sb_at}
+    sb_report_path = os.path.join(
+        OUT_DIR, "film_stripboard_report.json")
+    with open(sb_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(sb_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("stripboard report:", sb_report_path)
+    sb_demo_path = os.path.join(
+        OUT_DIR, "film_stripboard_demo.json")
+    with open(sb_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(sb_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("stripboard demo:", sb_demo_path)
+    sb_svg_path = os.path.join(
+        OUT_DIR, "film_stripboard_board.svg")
+    with open(sb_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(stripboard_svg_text(
+            "schedule-demo", _stripboard_scenes_demo(),
+            _stripboard_days_demo(),
+            _stripboard_strips_demo(), 6.0,
+            **_stripboard_kwargs_demo(sb_bundle)))
+    print("stripboard svg:", sb_svg_path)
+    sb_chapters_path = os.path.join(
+        OUT_DIR, "film_stripboard_chapters.txt")
+    with open(sb_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(stripboard_chapters_text(
+            "schedule-demo", _stripboard_scenes_demo(),
+            _stripboard_days_demo(),
+            _stripboard_strips_demo(), 6.0,
+            **_stripboard_kwargs_demo(sb_bundle)))
+    print("stripboard chapters:", sb_chapters_path)
+    sb_manifest_path = os.path.join(
+        OUT_DIR, "film_stripboard_manifest.txt")
+    with open(sb_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(stripboard_manifest_text(
+            "schedule-demo", _stripboard_scenes_demo(),
+            _stripboard_days_demo(),
+            _stripboard_strips_demo(), 6.0,
+            **_stripboard_kwargs_demo(sb_bundle)))
+    print("stripboard manifest:", sb_manifest_path)
+    sb_dod_path = os.path.join(
+        OUT_DIR, "film_stripboard_dod.json")
+    with open(sb_dod_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(stripboard_dod_json_text(
+            "schedule-demo", _stripboard_scenes_demo(),
+            _stripboard_days_demo(),
+            _stripboard_strips_demo(), 6.0,
+            **_stripboard_kwargs_demo(sb_bundle)))
+    print("stripboard dod:", sb_dod_path)
+    sb_csv_path = os.path.join(
+        OUT_DIR, "film_stripboard_dod.csv")
+    with open(sb_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(stripboard_dod_csv_text(
+            "schedule-demo", _stripboard_scenes_demo(),
+            _stripboard_days_demo(),
+            _stripboard_strips_demo(), 6.0,
+            **_stripboard_kwargs_demo(sb_bundle)))
+    print("stripboard dod csv:", sb_csv_path)
+    sb_sheet_img = _draw_stripboard_sheet(sb_good)
+    sb_sheet_path = os.path.join(
+        OUT_DIR, "film_stripboard_sheet.png")
+    sb_sheet_img.save(sb_sheet_path)
+    print("stripboard sheet:", sb_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -35731,7 +35989,15 @@ def main():
                  cd_report_path, cd_demo_path,
                  cd_svg_path, cd_chapters_path,
                  cd_manifest_path, cd_track_path,
-                 cd_csv_path, cd_sheet_path):
+                 cd_csv_path, cd_sheet_path,
+                 fc_report_path, fc_demo_path,
+                 fc_svg_path, fc_chapters_path,
+                 fc_manifest_path, fc_track_path,
+                 fc_csv_path, fc_sheet_path,
+                 sb_report_path, sb_demo_path,
+                 sb_svg_path, sb_chapters_path,
+                 sb_manifest_path, sb_dod_path,
+                 sb_csv_path, sb_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
