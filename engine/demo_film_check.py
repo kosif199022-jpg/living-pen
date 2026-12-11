@@ -1612,6 +1612,19 @@ from film_check import (
     isostory_report,
     isostory_text,
     ISOSTORY_GUARANTEES,
+    mathtrack_compile,
+    mathtrack_at,
+    mathtrack_png_bytes,
+    mathtrack_svg_text,
+    mathtrack_chapters_text,
+    mathtrack_manifest_text,
+    mathtrack_export_json_text,
+    mathtrack_export_csv_text,
+    mathtrack_plan,
+    mathtrack_check,
+    mathtrack_report,
+    mathtrack_text,
+    MATHTRACK_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -26689,6 +26702,108 @@ def _draw_isostory_sheet(good):
     return img
 
 
+def _mathtrack_tracks_demo():
+    return [
+        {"id": "v", "label": "Media", "kind": "media"},
+        {"id": "l", "label": "LaTeX", "kind": "latex"},
+        {"id": "g", "label": "Graph", "kind": "graph"},
+        {"id": "a", "label": "Audio", "kind": "audio"}]
+
+
+def _mathtrack_clips_demo():
+    return [
+        {"id": "intro", "label": "Intro", "track": "v",
+         "kind": "media", "start_s": 0, "end_s": 4,
+         "speed": 1, "source_duration_s": 4},
+        {"id": "eq", "label": "Equation", "track": "l",
+         "kind": "latex", "start_s": 4, "end_s": 10,
+         "expression": r"$\frac{d}{dx} x^2 = 2x$"},
+        {"id": "curve", "label": "Curve", "track": "g",
+         "kind": "graph", "start_s": 10, "end_s": 16,
+         "expression": "x**2", "x_min": -2, "x_max": 2},
+        {"id": "voice", "label": "Voice", "track": "a",
+         "kind": "audio", "start_s": 0, "end_s": 16,
+         "speed": 1.25, "source_duration_s": 20,
+         "pitch_preserve": True}]
+
+
+def _mathtrack_probes_demo():
+    return [{"t_s": 2, "expect_clip": "intro"},
+            {"t_s": 7, "expect_clip": "eq"},
+            {"t_s": 13, "expect_clip": "curve"}]
+
+
+def _mathtrack_captions_demo():
+    return [{"start_s": 0, "end_s": 8,
+             "text": "today we derive the square"},
+            {"start_s": 8, "end_s": 16,
+             "text": "the slope grows with x"}]
+
+
+def _mathtrack_kwargs_demo(bundle):
+    return {"fps": bundle["fps"],
+            "probes": bundle["probes"],
+            "captions": bundle["captions"]}
+
+
+def _mathtrack_bundle(**over):
+    bundle = {"board": {"name": "mathtrack-demo"},
+              "licence": "contract-only",
+              "title": "mathtrack-demo",
+              "tracks": _mathtrack_tracks_demo(),
+              "clips": _mathtrack_clips_demo(),
+              "duration_s": 16.0, "fps": 30,
+              "probes": _mathtrack_probes_demo(),
+              "captions": _mathtrack_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = mathtrack_compile(
+            bundle["title"], bundle["tracks"],
+            bundle["clips"], bundle["duration_s"],
+            **_mathtrack_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_mathtrack():
+    return {"plan": mathtrack_plan(_mathtrack_bundle())}
+
+
+def bad_mathtrack():
+    return {"plan": mathtrack_plan(
+        _mathtrack_bundle(licence="MIT", captions=[]))}
+
+
+def warn_mathtrack():
+    clips = _mathtrack_clips_demo()
+    clips[-1]["label"] = ""
+    return {"plan": mathtrack_plan(
+        _mathtrack_bundle(clips=clips))}
+
+
+def _draw_mathtrack_sheet(good):
+    """Mathtrack sheet + guarantees."""
+    import io
+    bundle = _mathtrack_bundle()
+    strip = Image.open(io.BytesIO(
+        mathtrack_png_bytes(
+            "mathtrack-demo", _mathtrack_tracks_demo(),
+            _mathtrack_clips_demo(), 16.0,
+            **_mathtrack_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in MATHTRACK_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -34042,7 +34157,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 168
+    assert _fc_src.count("return _gate_report(") == 169
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -34302,7 +34417,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 159
+    assert _gt_src.count("return _gate_text(") == 160
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -34590,7 +34705,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 147
+    assert _gp_src.count("return _gate_plan(") == 148
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -34992,7 +35107,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 147
+    assert _gc_src.count("return _gate_check(") == 148
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -35404,8 +35519,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 165
-    assert _ga_src.count("errors_first=True") == 101
+    assert _ga_src.count("return _gate_apply_accepted(") == 166
+    assert _ga_src.count("errors_first=True") == 102
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -35856,7 +35971,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 147
+    assert _ge_src.count("return _gate_evaluate(") == 148
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -36319,7 +36434,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 167
+    assert _gcov_src.count("return _gate_coverage(") == 168
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -36384,7 +36499,8 @@ def main():
                             "liveface_coverage",
                             "keeplist_coverage",
                             "actlock_coverage",
-                            "isostory_coverage")
+                            "isostory_coverage",
+                            "mathtrack_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -36881,8 +36997,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 100
-    assert _gfn_src.count("return _gate_normalise(") == 91
+        "add = _gate_finding_adder_declared(findings)") == 101
+    assert _gfn_src.count("return _gate_normalise(") == 92
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -37864,7 +37980,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 165
+        "return _gate_apply_accepted(") == 166
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -42771,6 +42887,122 @@ def main():
         OUT_DIR, "film_isostory_sheet.png")
     iso_sheet_img.save(iso_sheet_path)
     print("isostory sheet:", iso_sheet_path)
+    # 212. Mathtrack math-lesson timeline contract gate
+    # (AniMathIO/AniMathIO, MIT per listing, 13 stars;
+    # media, editable LaTeX, graphs and shapes on a
+    # multi-track timeline, clip speed edits maintaining
+    # pitch; house pattern contract only, host outside,
+    # no code or text copied): sampled graph f(x),
+    # balanced LaTeX, speed/pitch honesty checks.
+    mth_good = good_mathtrack()
+    mth_bad = bad_mathtrack()
+    mth_warn = warn_mathtrack()
+    for label, bundle in (("good", mth_good),
+                          ("bad", mth_bad),
+                          ("warn", mth_warn)):
+        print("mathtrack", label,
+              mathtrack_text(
+                  bundle["plan"]).splitlines()[0])
+    assert mathtrack_check(mth_good["plan"])["ok"]
+    assert mathtrack_check(
+        mth_good["plan"])["warnings"] == 0
+    assert mathtrack_check(mth_bad["plan"])["errors"] == 2
+    assert mathtrack_check(mth_warn["plan"])["ok"]
+    assert mathtrack_check(
+        mth_warn["plan"])["warnings"] == 1
+    mth_rendered = mth_good["plan"]["rendered"]
+    assert mth_rendered["stats"]["tracks"] == 4
+    assert mth_rendered["stats"]["clips"] == 4
+    assert mth_rendered["frames"] == 480
+    assert mth_rendered["stats"]["graph_samples"] == 41
+    assert mth_rendered["stats"]["coverage"] == 1.0
+    assert mth_rendered["stats"]["ship_ready"]
+    assert mth_rendered["stats"][
+        "caption_coverage"] == 1.0
+    mth_bundle = _mathtrack_bundle()
+    mth_at = mathtrack_at(
+        "mathtrack-demo", _mathtrack_tracks_demo(),
+        _mathtrack_clips_demo(), 16.0, 13.0,
+        **_mathtrack_kwargs_demo(mth_bundle))
+    assert mth_at["active_ids"] == ["voice", "curve"]
+    curve = [a for a in mth_at["active"]
+             if a["id"] == "curve"][0]
+    assert curve["progress"] == 0.5
+    assert curve["point"] == [0.0, 0.0]
+    mth_again = mathtrack_at(
+        "mathtrack-demo", _mathtrack_tracks_demo(),
+        _mathtrack_clips_demo(), 16.0, 13.0,
+        **_mathtrack_kwargs_demo(mth_bundle))
+    assert mth_again["sha256"] == mth_at["sha256"]
+    mth_reports = {
+        "good": mathtrack_report(mth_good["plan"]),
+        "bad": mathtrack_report(mth_bad["plan"]),
+        "warn": mathtrack_report(mth_warn["plan"]),
+        "at_13": mth_at}
+    mth_report_path = os.path.join(
+        OUT_DIR, "film_mathtrack_report.json")
+    with open(mth_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(mth_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("mathtrack report:", mth_report_path)
+    mth_demo_path = os.path.join(
+        OUT_DIR, "film_mathtrack_demo.json")
+    with open(mth_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(mth_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("mathtrack demo:", mth_demo_path)
+    mth_svg_path = os.path.join(
+        OUT_DIR, "film_mathtrack_sheet.svg")
+    with open(mth_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(mathtrack_svg_text(
+            "mathtrack-demo", _mathtrack_tracks_demo(),
+            _mathtrack_clips_demo(), 16.0,
+            **_mathtrack_kwargs_demo(mth_bundle)))
+    print("mathtrack svg:", mth_svg_path)
+    mth_chapters_path = os.path.join(
+        OUT_DIR, "film_mathtrack_chapters.txt")
+    with open(mth_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(mathtrack_chapters_text(
+            "mathtrack-demo", _mathtrack_tracks_demo(),
+            _mathtrack_clips_demo(), 16.0,
+            **_mathtrack_kwargs_demo(mth_bundle)))
+    print("mathtrack chapters:", mth_chapters_path)
+    mth_manifest_path = os.path.join(
+        OUT_DIR, "film_mathtrack_manifest.txt")
+    with open(mth_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(mathtrack_manifest_text(
+            "mathtrack-demo", _mathtrack_tracks_demo(),
+            _mathtrack_clips_demo(), 16.0,
+            **_mathtrack_kwargs_demo(mth_bundle)))
+    print("mathtrack manifest:", mth_manifest_path)
+    mth_export_path = os.path.join(
+        OUT_DIR, "film_mathtrack_export.json")
+    with open(mth_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(mathtrack_export_json_text(
+            "mathtrack-demo", _mathtrack_tracks_demo(),
+            _mathtrack_clips_demo(), 16.0,
+            **_mathtrack_kwargs_demo(mth_bundle)))
+    print("mathtrack export:", mth_export_path)
+    mth_csv_path = os.path.join(
+        OUT_DIR, "film_mathtrack_export.csv")
+    with open(mth_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(mathtrack_export_csv_text(
+            "mathtrack-demo", _mathtrack_tracks_demo(),
+            _mathtrack_clips_demo(), 16.0,
+            **_mathtrack_kwargs_demo(mth_bundle)))
+    print("mathtrack export csv:", mth_csv_path)
+    mth_sheet_img = _draw_mathtrack_sheet(mth_good)
+    mth_sheet_path = os.path.join(
+        OUT_DIR, "film_mathtrack_sheet.png")
+    mth_sheet_img.save(mth_sheet_path)
+    print("mathtrack sheet:", mth_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -43203,7 +43435,15 @@ def main():
                  kp_report_path, kp_demo_path,
                  kp_svg_path, kp_chapters_path,
                  kp_manifest_path, kp_export_path,
-                 kp_csv_path, kp_sheet_path):
+                 kp_csv_path, kp_sheet_path,
+                 iso_report_path, iso_demo_path,
+                 iso_svg_path, iso_chapters_path,
+                 iso_manifest_path, iso_export_path,
+                 iso_csv_path, iso_sheet_path,
+                 mth_report_path, mth_demo_path,
+                 mth_svg_path, mth_chapters_path,
+                 mth_manifest_path, mth_export_path,
+                 mth_csv_path, mth_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
