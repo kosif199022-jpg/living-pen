@@ -1209,6 +1209,19 @@ from film_check import (
     claudepxl_report,
     claudepxl_text,
     CLAUDEPXL_GUARANTEES,
+    blockingroom_compile,
+    blockingroom_at,
+    blockingroom_png_bytes,
+    blockingroom_svg_text,
+    blockingroom_chapters_text,
+    blockingroom_manifest_text,
+    blockingroom_shotlist_json_text,
+    blockingroom_shotlist_csv_text,
+    blockingroom_plan,
+    blockingroom_check,
+    blockingroom_report,
+    blockingroom_text,
+    BLOCKINGROOM_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -22306,6 +22319,116 @@ def _draw_claudepxl_sheet(good):
 
 
 
+def _blockingroom_actors_demo():
+    return [
+        {"id": "hero", "label": "hero actor",
+         "height": 1.7, "radius": 0.35, "keyframes": [
+             {"t": 0, "position": [-1.5, 0, 0]},
+             {"t": 3, "position": [-0.75, 0, 0]},
+             {"t": 6, "position": [0, 0, 0]}]},
+        {"id": "partner", "label": "partner actor",
+         "height": 1.65, "radius": 0.35, "keyframes": [
+             {"t": 0, "position": [1.5, 0, -0.5]},
+             {"t": 6, "position": [1.0, 0, -0.5]}]}]
+
+
+def _blockingroom_cameras_demo():
+    return [
+        {"id": "wide", "label": "wide camera",
+         "position": [0, 1.6, 8], "look_at": [0, 0.9, 0],
+         "focal_mm": 24},
+        {"id": "close", "label": "close camera",
+         "position": [1.8, 1.6, 4.5],
+         "look_at": [-0.4, 0.9, 0], "focal_mm": 50}]
+
+
+def _blockingroom_shots_demo():
+    return [
+        {"id": "s1", "label": "wide two shot",
+         "camera": "wide",
+         "subjects": ["hero", "partner"],
+         "duration_s": 3},
+        {"id": "s2", "label": "hero close shot",
+         "camera": "close", "subjects": ["hero"],
+         "duration_s": 3}]
+
+
+def _blockingroom_captions_demo():
+    return [{"start_s": 0, "end_s": 3,
+             "text": "they meet in room"},
+            {"start_s": 3, "end_s": 6,
+             "text": "hero steps closer now"}]
+
+
+def _blockingroom_kwargs_demo(bundle):
+    return {"fps": bundle["fps"],
+            "captions": bundle["captions"]}
+
+
+def _blockingroom_bundle(**over):
+    bundle = {"board": {"name": "room-demo"},
+              "licence": "contract-only",
+              "title": "room-demo",
+              "actors": _blockingroom_actors_demo(),
+              "cameras": _blockingroom_cameras_demo(),
+              "shots": _blockingroom_shots_demo(),
+              "duration_s": 6.0, "fps": 24,
+              "captions": _blockingroom_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = blockingroom_compile(
+            bundle["title"], bundle["actors"],
+            bundle["cameras"], bundle["shots"],
+            bundle["duration_s"],
+            **_blockingroom_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_blockingroom():
+    return {"plan": blockingroom_plan(
+        _blockingroom_bundle())}
+
+
+def bad_blockingroom():
+    return {"plan": blockingroom_plan(
+        _blockingroom_bundle(licence="MIT",
+                             captions=[]))}
+
+
+def warn_blockingroom():
+    actors = _blockingroom_actors_demo()
+    for row in actors:
+        row["label"] = ""
+    return {"plan": blockingroom_plan(
+        _blockingroom_bundle(actors=actors))}
+
+
+def _draw_blockingroom_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _blockingroom_bundle()
+    strip = Image.open(io.BytesIO(
+        blockingroom_png_bytes(
+            "room-demo", _blockingroom_actors_demo(),
+            _blockingroom_cameras_demo(),
+            _blockingroom_shots_demo(), 6.0,
+            **_blockingroom_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in BLOCKINGROOM_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -29659,7 +29782,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 137
+    assert _fc_src.count("return _gate_report(") == 138
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -29919,7 +30042,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 128
+    assert _gt_src.count("return _gate_text(") == 129
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -30207,7 +30330,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 116
+    assert _gp_src.count("return _gate_plan(") == 117
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -30609,7 +30732,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 116
+    assert _gc_src.count("return _gate_check(") == 117
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -31021,8 +31144,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 134
-    assert _ga_src.count("errors_first=True") == 70
+    assert _ga_src.count("return _gate_apply_accepted(") == 135
+    assert _ga_src.count("errors_first=True") == 71
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -31473,7 +31596,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 116
+    assert _ge_src.count("return _gate_evaluate(") == 117
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -31936,7 +32059,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 136
+    assert _gcov_src.count("return _gate_coverage(") == 137
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -31970,7 +32093,8 @@ def main():
                           "lensblock_coverage",
                           "blockout_coverage",
                           "bonedry_coverage",
-                          "claudepxl_coverage")
+                          "claudepxl_coverage",
+                          "blockingroom_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -32467,8 +32591,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 69
-    assert _gfn_src.count("return _gate_normalise(") == 60
+        "add = _gate_finding_adder_declared(findings)") == 70
+    assert _gfn_src.count("return _gate_normalise(") == 61
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -33450,7 +33574,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 134
+        "return _gate_apply_accepted(") == 135
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -34684,6 +34808,120 @@ def main():
         OUT_DIR, "film_claudepxl_sheet.png")
     cp_sheet_img.save(cp_sheet_path)
     print("claudepxl sheet:", cp_sheet_path)
+    # 181. Blockingroom previs/blocking gate
+    # (mangerik/Blocking-Room licence unverified,
+    # contract only): actor keyframes interpolated,
+    # focal-length cameras with sensor-derived FOV,
+    # sequential shot queue, framing/collision checks
+    # and a JSON/CSV shot list.
+    br_good = good_blockingroom()
+    br_bad = bad_blockingroom()
+    br_warn = warn_blockingroom()
+    for label, bundle in (("good", br_good),
+                          ("bad", br_bad),
+                          ("warn", br_warn)):
+        print("blockingroom", label,
+              blockingroom_text(
+                  bundle["plan"]).splitlines()[0])
+    assert blockingroom_check(br_good["plan"])["ok"]
+    assert blockingroom_check(
+        br_good["plan"])["warnings"] == 0
+    assert blockingroom_check(br_bad["plan"])["errors"] == 2
+    assert blockingroom_check(br_warn["plan"])["ok"]
+    br_rendered = br_good["plan"]["rendered"]
+    assert br_rendered["stats"]["actors"] == 2
+    assert br_rendered["stats"]["cameras"] == 2
+    assert br_rendered["stats"]["shots"] == 2
+    assert br_rendered["stats"]["total_frames"] == 144
+    assert br_rendered["stats"]["shot_frames"] == 144
+    assert br_rendered["stats"]["collisions"] == []
+    assert br_rendered["stats"]["out_of_frame"] == []
+    assert br_rendered["stats"][
+        "caption_coverage"] == 1.0
+    assert br_rendered["cameras"][0][
+        "hfov_deg"] == 73.739795
+    br_bundle = _blockingroom_bundle()
+    br_at = blockingroom_at(
+        "room-demo", _blockingroom_actors_demo(),
+        _blockingroom_cameras_demo(),
+        _blockingroom_shots_demo(), 6.0, 4.0,
+        **_blockingroom_kwargs_demo(br_bundle))
+    assert br_at["shot"] == "s2"
+    assert br_at["positions"]["hero"] == [-0.5, 0.0, 0.0]
+    br_reports = {
+        "good": blockingroom_report(br_good["plan"]),
+        "bad": blockingroom_report(br_bad["plan"]),
+        "warn": blockingroom_report(br_warn["plan"]),
+        "at_4s": br_at}
+    br_report_path = os.path.join(
+        OUT_DIR, "film_blockingroom_report.json")
+    with open(br_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(br_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("blockingroom report:", br_report_path)
+    br_demo_path = os.path.join(
+        OUT_DIR, "film_blockingroom_demo.json")
+    with open(br_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(br_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("blockingroom demo:", br_demo_path)
+    br_svg_path = os.path.join(
+        OUT_DIR, "film_blockingroom_room.svg")
+    with open(br_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(blockingroom_svg_text(
+            "room-demo", _blockingroom_actors_demo(),
+            _blockingroom_cameras_demo(),
+            _blockingroom_shots_demo(), 6.0,
+            **_blockingroom_kwargs_demo(br_bundle)))
+    print("blockingroom svg:", br_svg_path)
+    br_chapters_path = os.path.join(
+        OUT_DIR, "film_blockingroom_chapters.txt")
+    with open(br_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(blockingroom_chapters_text(
+            "room-demo", _blockingroom_actors_demo(),
+            _blockingroom_cameras_demo(),
+            _blockingroom_shots_demo(), 6.0,
+            **_blockingroom_kwargs_demo(br_bundle)))
+    print("blockingroom chapters:", br_chapters_path)
+    br_manifest_path = os.path.join(
+        OUT_DIR, "film_blockingroom_manifest.txt")
+    with open(br_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(blockingroom_manifest_text(
+            "room-demo", _blockingroom_actors_demo(),
+            _blockingroom_cameras_demo(),
+            _blockingroom_shots_demo(), 6.0,
+            **_blockingroom_kwargs_demo(br_bundle)))
+    print("blockingroom manifest:", br_manifest_path)
+    br_shotlist_path = os.path.join(
+        OUT_DIR, "film_blockingroom_shotlist.json")
+    with open(br_shotlist_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(blockingroom_shotlist_json_text(
+            "room-demo", _blockingroom_actors_demo(),
+            _blockingroom_cameras_demo(),
+            _blockingroom_shots_demo(), 6.0,
+            **_blockingroom_kwargs_demo(br_bundle)))
+    print("blockingroom shotlist:", br_shotlist_path)
+    br_csv_path = os.path.join(
+        OUT_DIR, "film_blockingroom_shotlist.csv")
+    with open(br_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(blockingroom_shotlist_csv_text(
+            "room-demo", _blockingroom_actors_demo(),
+            _blockingroom_cameras_demo(),
+            _blockingroom_shots_demo(), 6.0,
+            **_blockingroom_kwargs_demo(br_bundle)))
+    print("blockingroom shotlist csv:", br_csv_path)
+    br_sheet_img = _draw_blockingroom_sheet(br_good)
+    br_sheet_path = os.path.join(
+        OUT_DIR, "film_blockingroom_sheet.png")
+    br_sheet_img.save(br_sheet_path)
+    print("blockingroom sheet:", br_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -35008,7 +35246,11 @@ def main():
                  bd_manifest_path, bd_sheet_path,
                  cp_report_path, cp_demo_path,
                  cp_svg_path, cp_chapters_path,
-                 cp_manifest_path, cp_sheet_path):
+                 cp_manifest_path, cp_sheet_path,
+                 br_report_path, br_demo_path,
+                 br_svg_path, br_chapters_path,
+                 br_manifest_path, br_shotlist_path,
+                 br_csv_path, br_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
