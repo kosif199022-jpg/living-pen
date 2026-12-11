@@ -1121,6 +1121,17 @@ from film_check import (
     gridforge_text,
     gridforge_coverage,
     GRIDFORGE_GUARANTEES,
+    pincel_compile,
+    pincel_at,
+    pincel_png_bytes,
+    pincel_svg_text,
+    pincel_chapters_text,
+    pincel_manifest_text,
+    pincel_plan,
+    pincel_check,
+    pincel_report,
+    pincel_text,
+    PINCEL_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -21216,6 +21227,96 @@ def _draw_gridforge_sheet(good):
     return img
 
 
+def _pincel_frames_demo():
+    return [{"id": "f%d" % i, "label": "frame %d" % i,
+             "duration_ms": 250} for i in range(8)]
+
+
+def _pincel_tags_demo():
+    return [{"name": "idle", "label": "idle sway",
+             "from": 0, "to": 3, "mode": "pingpong"},
+            {"name": "wave", "label": "wave hello",
+             "from": 4, "to": 7, "mode": "forward"}]
+
+
+def _pincel_playlist_demo():
+    return [{"tag": "idle", "loops": 2},
+            {"tag": "wave", "loops": 2}]
+
+
+def _pincel_captions_demo():
+    return [{"start_s": 0, "end_s": 2.5,
+             "text": "idle sway ping pong"},
+            {"start_s": 2.5, "end_s": 5,
+             "text": "wave forward twice now"}]
+
+
+def _pincel_kwargs_demo(bundle):
+    return {"captions": bundle["captions"],
+            "playlist": bundle["playlist"]}
+
+
+def _pincel_bundle(**over):
+    bundle = {"board": {"name": "anim-demo"},
+              "licence": "contract-only",
+              "title": "anim-demo",
+              "frames": _pincel_frames_demo(),
+              "tags": _pincel_tags_demo(),
+              "duration_s": 5.0,
+              "captions": _pincel_captions_demo(),
+              "playlist": _pincel_playlist_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = pincel_compile(
+            bundle["title"], bundle["frames"],
+            bundle["tags"], bundle["duration_s"],
+            **_pincel_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_pincel():
+    return {"plan": pincel_plan(_pincel_bundle())}
+
+
+def bad_pincel():
+    return {"plan": pincel_plan(
+        _pincel_bundle(licence="MIT", captions=[]))}
+
+
+def warn_pincel():
+    frames = _pincel_frames_demo()
+    for frame in frames:
+        frame["label"] = ""
+    tags = _pincel_tags_demo()
+    for tag in tags:
+        tag["label"] = ""
+    return {"plan": pincel_plan(
+        _pincel_bundle(frames=frames, tags=tags))}
+
+
+def _draw_pincel_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _pincel_bundle()
+    strip = Image.open(io.BytesIO(pincel_png_bytes(
+        "anim-demo", _pincel_frames_demo(),
+        _pincel_tags_demo(), 5.0,
+        **_pincel_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in PINCEL_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -28570,7 +28671,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 129
+    assert _fc_src.count("return _gate_report(") == 130
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -28830,7 +28931,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 120
+    assert _gt_src.count("return _gate_text(") == 121
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -29118,7 +29219,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 108
+    assert _gp_src.count("return _gate_plan(") == 109
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -29520,7 +29621,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 108
+    assert _gc_src.count("return _gate_check(") == 109
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -29932,8 +30033,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 126
-    assert _ga_src.count("errors_first=True") == 62
+    assert _ga_src.count("return _gate_apply_accepted(") == 127
+    assert _ga_src.count("errors_first=True") == 63
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -30384,7 +30485,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 108
+    assert _ge_src.count("return _gate_evaluate(") == 109
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -30847,7 +30948,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 128
+    assert _gcov_src.count("return _gate_coverage(") == 129
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -30873,7 +30974,8 @@ def main():
                           "layerforge_coverage",
                           "pixvec_coverage",
                           "cinedeck_coverage",
-                          "gridforge_coverage")
+                          "gridforge_coverage",
+                          "pincel_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -31370,8 +31472,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 61
-    assert _gfn_src.count("return _gate_normalise(") == 52
+        "add = _gate_finding_adder_declared(findings)") == 62
+    assert _gfn_src.count("return _gate_normalise(") == 53
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -32353,7 +32455,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 126
+        "return _gate_apply_accepted(") == 127
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -32829,6 +32931,96 @@ def main():
         OUT_DIR, "film_gridforge_sheet.png")
     gf_sheet_img.save(gf_sheet_path)
     print("gridforge sheet:", gf_sheet_path)
+    # 173. Pincel tag / ping-pong animation gate
+    # (amigo-labs/pincel MIT/Apache-2.0 per site
+    # listing only, unverified, contract only):
+    # declared frames + named tags + playlist loops
+    # expanded into an exact per-tick schedule.
+    pc_good = good_pincel()
+    pc_bad = bad_pincel()
+    pc_warn = warn_pincel()
+    for label, bundle in (("good", pc_good),
+                          ("bad", pc_bad),
+                          ("warn", pc_warn)):
+        print("pincel", label,
+              pincel_text(
+                  bundle["plan"]).splitlines()[0])
+    assert pincel_check(pc_good["plan"])["ok"]
+    assert pincel_check(
+        pc_good["plan"])["warnings"] == 0
+    assert pincel_check(pc_bad["plan"])["errors"] == 2
+    assert pincel_check(pc_warn["plan"])["ok"]
+    pc_rendered = pc_good["plan"]["rendered"]
+    assert pc_rendered["stats"]["frames"] == 8
+    assert pc_rendered["stats"]["tags"] == 2
+    assert pc_rendered["stats"]["ticks"] == 20
+    assert pc_rendered["stats"]["loops_total"] == 4
+    assert pc_rendered["stats"]["schedule_s"] == 5.0
+    assert pc_rendered["stats"]["tag_coverage"] == 1.0
+    assert pc_rendered["stats"][
+        "caption_coverage"] == 1.0
+    assert [t["frame"] for t in pc_rendered["ticks"][:6]] \
+        == ["f0", "f1", "f2", "f3", "f2", "f1"]
+    pc_bundle = _pincel_bundle()
+    pc_at = pincel_at(
+        "anim-demo", _pincel_frames_demo(),
+        _pincel_tags_demo(), 5.0, 1.6,
+        **_pincel_kwargs_demo(pc_bundle))
+    assert pc_at["frame"] == "f0"
+    assert pc_at["tag"] == "idle"
+    assert pc_at["loop"] == 2
+    assert pc_at["progress"] == 0.4
+    pc_reports = {
+        "good": pincel_report(pc_good["plan"]),
+        "bad": pincel_report(pc_bad["plan"]),
+        "warn": pincel_report(pc_warn["plan"]),
+        "at_1_6s": pc_at}
+    pc_report_path = os.path.join(
+        OUT_DIR, "film_pincel_report.json")
+    with open(pc_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(pc_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("pincel report:", pc_report_path)
+    pc_demo_path = os.path.join(
+        OUT_DIR, "film_pincel_demo.json")
+    with open(pc_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(pc_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("pincel demo:", pc_demo_path)
+    pc_svg_path = os.path.join(
+        OUT_DIR, "film_pincel_ticks.svg")
+    with open(pc_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(pincel_svg_text(
+            "anim-demo", _pincel_frames_demo(),
+            _pincel_tags_demo(), 5.0,
+            **_pincel_kwargs_demo(pc_bundle)))
+    print("pincel svg:", pc_svg_path)
+    pc_chapters_path = os.path.join(
+        OUT_DIR, "film_pincel_chapters.txt")
+    with open(pc_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(pincel_chapters_text(
+            "anim-demo", _pincel_frames_demo(),
+            _pincel_tags_demo(), 5.0,
+            **_pincel_kwargs_demo(pc_bundle)))
+    print("pincel chapters:", pc_chapters_path)
+    pc_manifest_path = os.path.join(
+        OUT_DIR, "film_pincel_manifest.txt")
+    with open(pc_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(pincel_manifest_text(
+            "anim-demo", _pincel_frames_demo(),
+            _pincel_tags_demo(), 5.0,
+            **_pincel_kwargs_demo(pc_bundle)))
+    print("pincel manifest:", pc_manifest_path)
+    pc_sheet_img = _draw_pincel_sheet(pc_good)
+    pc_sheet_path = os.path.join(
+        OUT_DIR, "film_pincel_sheet.png")
+    pc_sheet_img.save(pc_sheet_path)
+    print("pincel sheet:", pc_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -33129,7 +33321,10 @@ def main():
                  cd_manifest_path, cd_sheet_path,
                  gf_report_path, gf_demo_path,
                  gf_svg_path, gf_chapters_path,
-                 gf_manifest_path, gf_sheet_path):
+                 gf_manifest_path, gf_sheet_path,
+                 pc_report_path, pc_demo_path,
+                 pc_svg_path, pc_chapters_path,
+                 pc_manifest_path, pc_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
