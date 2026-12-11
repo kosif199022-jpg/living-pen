@@ -1198,6 +1198,17 @@ from film_check import (
     bonedry_report,
     bonedry_text,
     BONEDRY_GUARANTEES,
+    claudepxl_compile,
+    claudepxl_at,
+    claudepxl_png_bytes,
+    claudepxl_svg_text,
+    claudepxl_chapters_text,
+    claudepxl_manifest_text,
+    claudepxl_plan,
+    claudepxl_check,
+    claudepxl_report,
+    claudepxl_text,
+    CLAUDEPXL_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -22172,6 +22183,128 @@ def _draw_bonedry_sheet(good):
     return img
 
 
+def _claudepxl_canvas_demo():
+    return {"width": 24, "height": 16,
+            "background": "sky"}
+
+
+def _claudepxl_palette_demo():
+    return [
+        {"key": "sky", "label": "sky blue",
+         "char": ".", "hex": "#87ceeb"},
+        {"key": "grass", "label": "grass green",
+         "char": "g", "hex": "#3e9b4f"},
+        {"key": "sun", "label": "sun yellow",
+         "char": "s", "hex": "#f2c230"},
+        {"key": "wall", "label": "wall cream",
+         "char": "w", "hex": "#f4ead8"},
+        {"key": "roof", "label": "roof red",
+         "char": "r", "hex": "#b03040"},
+        {"key": "door", "label": "door brown",
+         "char": "d", "hex": "#7a4a21"}]
+
+
+def _claudepxl_frame_demo(fid, label, start, end, sunx):
+    return {"id": fid, "label": label,
+            "start_s": start, "end_s": end, "ops": [
+                {"op": "fill", "color": "sky"},
+                {"op": "rect", "color": "grass",
+                 "x": 0, "y": 12, "w": 24, "h": 4},
+                {"op": "circle", "color": "sun",
+                 "cx": sunx, "cy": 3, "r": 2},
+                {"op": "rect", "color": "wall",
+                 "x": 9, "y": 7, "w": 7, "h": 5},
+                {"op": "line", "color": "roof",
+                 "x1": 8, "y1": 7, "x2": 12, "y2": 4},
+                {"op": "line", "color": "roof",
+                 "x1": 12, "y1": 4, "x2": 16, "y2": 7},
+                {"op": "rect", "color": "door",
+                 "x": 11, "y": 9, "w": 2, "h": 3},
+                {"op": "point", "color": "roof",
+                 "x": 12, "y": 3}]}
+
+
+def _claudepxl_frames_demo():
+    return [_claudepxl_frame_demo("dawn", "dawn frame",
+                                  0, 1.5, 4),
+            _claudepxl_frame_demo("noon", "noon frame",
+                                  1.5, 3, 12),
+            _claudepxl_frame_demo("dusk", "dusk frame",
+                                  3, 4, 20)]
+
+
+def _claudepxl_captions_demo():
+    return [{"start_s": 0, "end_s": 2,
+             "text": "sun rises over house"},
+            {"start_s": 2, "end_s": 4,
+             "text": "then sets down softly"}]
+
+
+def _claudepxl_kwargs_demo(bundle):
+    return {"captions": bundle["captions"]}
+
+
+def _claudepxl_bundle(**over):
+    bundle = {"board": {"name": "pxl-demo"},
+              "licence": "contract-only",
+              "title": "pxl-demo",
+              "canvas": _claudepxl_canvas_demo(),
+              "palette": _claudepxl_palette_demo(),
+              "frames": _claudepxl_frames_demo(),
+              "duration_s": 4.0,
+              "captions": _claudepxl_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = claudepxl_compile(
+            bundle["title"], bundle["canvas"],
+            bundle["palette"], bundle["frames"],
+            bundle["duration_s"],
+            **_claudepxl_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_claudepxl():
+    return {"plan": claudepxl_plan(_claudepxl_bundle())}
+
+
+def bad_claudepxl():
+    return {"plan": claudepxl_plan(
+        _claudepxl_bundle(licence="MIT", captions=[]))}
+
+
+def warn_claudepxl():
+    palette = _claudepxl_palette_demo()
+    for row in palette:
+        row["label"] = ""
+    return {"plan": claudepxl_plan(
+        _claudepxl_bundle(palette=palette))}
+
+
+def _draw_claudepxl_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _claudepxl_bundle()
+    strip = Image.open(io.BytesIO(
+        claudepxl_png_bytes(
+            "pxl-demo", _claudepxl_canvas_demo(),
+            _claudepxl_palette_demo(),
+            _claudepxl_frames_demo(), 4.0,
+            **_claudepxl_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in CLAUDEPXL_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -29526,7 +29659,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 136
+    assert _fc_src.count("return _gate_report(") == 137
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -29786,7 +29919,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 127
+    assert _gt_src.count("return _gate_text(") == 128
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -30074,7 +30207,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 115
+    assert _gp_src.count("return _gate_plan(") == 116
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -30476,7 +30609,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 115
+    assert _gc_src.count("return _gate_check(") == 116
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -30888,8 +31021,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 133
-    assert _ga_src.count("errors_first=True") == 69
+    assert _ga_src.count("return _gate_apply_accepted(") == 134
+    assert _ga_src.count("errors_first=True") == 70
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -31340,7 +31473,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 115
+    assert _ge_src.count("return _gate_evaluate(") == 116
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -31803,7 +31936,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 135
+    assert _gcov_src.count("return _gate_coverage(") == 136
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -31836,7 +31969,8 @@ def main():
                           "onianvil_coverage",
                           "lensblock_coverage",
                           "blockout_coverage",
-                          "bonedry_coverage")
+                          "bonedry_coverage",
+                          "claudepxl_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -32333,8 +32467,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 68
-    assert _gfn_src.count("return _gate_normalise(") == 59
+        "add = _gate_finding_adder_declared(findings)") == 69
+    assert _gfn_src.count("return _gate_normalise(") == 60
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -33316,7 +33450,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 133
+        "return _gate_apply_accepted(") == 134
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -34459,6 +34593,97 @@ def main():
         OUT_DIR, "film_bonedry_sheet.png")
     bd_sheet_img.save(bd_sheet_path)
     print("bonedry sheet:", bd_sheet_path)
+    # 180. Claudepxl pixel-as-code DSL gate
+    # (augusto-scarvalho/claude-pxl licence
+    # unverified, contract only): declared palette +
+    # fill/rect/circle/line/point ops compiled frame
+    # by frame into exact pixel grids with replay,
+    # clipped/overdraw and changed-pixel accounting.
+    cp_good = good_claudepxl()
+    cp_bad = bad_claudepxl()
+    cp_warn = warn_claudepxl()
+    for label, bundle in (("good", cp_good),
+                          ("bad", cp_bad),
+                          ("warn", cp_warn)):
+        print("claudepxl", label,
+              claudepxl_text(
+                  bundle["plan"]).splitlines()[0])
+    assert claudepxl_check(cp_good["plan"])["ok"]
+    assert claudepxl_check(
+        cp_good["plan"])["warnings"] == 0
+    assert claudepxl_check(cp_bad["plan"])["errors"] == 2
+    assert claudepxl_check(cp_warn["plan"])["ok"]
+    cp_rendered = cp_good["plan"]["rendered"]
+    assert cp_rendered["stats"]["palette"] == 6
+    assert cp_rendered["stats"]["frames"] == 3
+    assert cp_rendered["stats"]["ops"] == 24
+    assert cp_rendered["stats"]["clipped"] == 0
+    assert cp_rendered["stats"]["replay_ok"] is True
+    assert cp_rendered["stats"][
+        "caption_coverage"] == 1.0
+    assert cp_rendered["changed"][0][
+        "changed_pixels"] == 24
+    cp_bundle = _claudepxl_bundle()
+    cp_at = claudepxl_at(
+        "pxl-demo", _claudepxl_canvas_demo(),
+        _claudepxl_palette_demo(),
+        _claudepxl_frames_demo(), 4.0, 2.0,
+        **_claudepxl_kwargs_demo(cp_bundle))
+    assert cp_at["frame"] == "noon"
+    cp_reports = {
+        "good": claudepxl_report(cp_good["plan"]),
+        "bad": claudepxl_report(cp_bad["plan"]),
+        "warn": claudepxl_report(cp_warn["plan"]),
+        "at_2s": cp_at}
+    cp_report_path = os.path.join(
+        OUT_DIR, "film_claudepxl_report.json")
+    with open(cp_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(cp_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("claudepxl report:", cp_report_path)
+    cp_demo_path = os.path.join(
+        OUT_DIR, "film_claudepxl_demo.json")
+    with open(cp_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(cp_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("claudepxl demo:", cp_demo_path)
+    cp_svg_path = os.path.join(
+        OUT_DIR, "film_claudepxl_frames.svg")
+    with open(cp_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(claudepxl_svg_text(
+            "pxl-demo", _claudepxl_canvas_demo(),
+            _claudepxl_palette_demo(),
+            _claudepxl_frames_demo(), 4.0,
+            **_claudepxl_kwargs_demo(cp_bundle)))
+    print("claudepxl svg:", cp_svg_path)
+    cp_chapters_path = os.path.join(
+        OUT_DIR, "film_claudepxl_chapters.txt")
+    with open(cp_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(claudepxl_chapters_text(
+            "pxl-demo", _claudepxl_canvas_demo(),
+            _claudepxl_palette_demo(),
+            _claudepxl_frames_demo(), 4.0,
+            **_claudepxl_kwargs_demo(cp_bundle)))
+    print("claudepxl chapters:", cp_chapters_path)
+    cp_manifest_path = os.path.join(
+        OUT_DIR, "film_claudepxl_manifest.txt")
+    with open(cp_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(claudepxl_manifest_text(
+            "pxl-demo", _claudepxl_canvas_demo(),
+            _claudepxl_palette_demo(),
+            _claudepxl_frames_demo(), 4.0,
+            **_claudepxl_kwargs_demo(cp_bundle)))
+    print("claudepxl manifest:", cp_manifest_path)
+    cp_sheet_img = _draw_claudepxl_sheet(cp_good)
+    cp_sheet_path = os.path.join(
+        OUT_DIR, "film_claudepxl_sheet.png")
+    cp_sheet_img.save(cp_sheet_path)
+    print("claudepxl sheet:", cp_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -34780,7 +35005,10 @@ def main():
                  bo_manifest_path, bo_sheet_path,
                  bd_report_path, bd_demo_path,
                  bd_svg_path, bd_chapters_path,
-                 bd_manifest_path, bd_sheet_path):
+                 bd_manifest_path, bd_sheet_path,
+                 cp_report_path, cp_demo_path,
+                 cp_svg_path, cp_chapters_path,
+                 cp_manifest_path, cp_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
