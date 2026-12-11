@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="320">
+<rect width="1100" height="320" fill="#181820"/>
+<rect id="layer-g1" x="50" y="80" width="92" height="140" fill="#7882a0"/>
+<text x="54" y="244" fill="#f0f0f5" font-size="12">g1 guide</text>
+<text x="54" y="262" fill="#a0a0af" font-size="11">keys 1 visible True</text>
+<rect id="layer-m1" x="154" y="80" width="92" height="140" fill="#e9c46a"/>
+<text x="158" y="244" fill="#f0f0f5" font-size="12">m1 mask</text>
+<text x="158" y="262" fill="#a0a0af" font-size="11">keys 1 visible True</text>
+<rect id="layer-h1" x="258" y="80" width="92" height="140" fill="#2a9d8f"/>
+<text x="262" y="244" fill="#f0f0f5" font-size="12">h1 masked</text>
+<text x="262" y="262" fill="#a0a0af" font-size="11">keys 3 visible True</text>
+<rect id="layer-t1" x="362" y="80" width="92" height="140" fill="#35a58c"/>
+<text x="366" y="244" fill="#f0f0f5" font-size="12">t1 normal</text>
+<text x="366" y="262" fill="#a0a0af" font-size="11">keys 2 visible True</text>
+<rect id="layer-b1" x="466" y="80" width="92" height="140" fill="#35a58c"/>
+<text x="470" y="244" fill="#f0f0f5" font-size="12">b1 normal</text>
+<text x="470" y="262" fill="#a0a0af" font-size="11">keys 2 visible True</text>
+<rect id="layer-s1" x="570" y="80" width="92" height="140" fill="#35a58c"/>
+<text x="574" y="244" fill="#f0f0f5" font-size="12">s1 normal</text>
+<text x="574" y="262" fill="#a0a0af" font-size="11">keys 2 visible True</text>
+<rect id="layer-c1" x="674" y="80" width="92" height="140" fill="#9a86c8"/>
+<text x="678" y="244" fill="#f0f0f5" font-size="12">c1 camera</text>
+<text x="678" y="262" fill="#a0a0af" font-size="11">keys 2 visible True</text>
+<rect id="layer-a1" x="778" y="80" width="92" height="140" fill="#5a6480"/>
+<text x="782" y="244" fill="#f0f0f5" font-size="12">a1 audio</text>
+<text x="782" y="262" fill="#a0a0af" font-size="11">keys 1 visible True</text>
+<rect id="layer-f1" x="882" y="80" width="92" height="140" fill="#5a6480"/>
+<text x="886" y="244" fill="#f0f0f5" font-size="12">f1 folder</text>
+<text x="886" y="262" fill="#a0a0af" font-size="11">keys 1 visible True</text>
+<rect id="layer-mg1" x="986" y="80" width="92" height="140" fill="#7882a0"/>
+<text x="990" y="244" fill="#f0f0f5" font-size="12">mg1 motion_guide</text>
+<text x="990" y="262" fill="#a0a0af" font-size="11">keys 2 visible True</text>
+<text x="30" y="292" fill="#b4f0c8" font-size="13">frameeval frameeval-demo: mp4, 10 layers, probes 3/3</text>
+</svg>

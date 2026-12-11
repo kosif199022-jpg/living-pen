@@ -1,0 +1,12 @@
+layer,label,kind,visible,keyframes,first_frame,last_frame,easings
+g1,safe area,guide,True,1,0,0,linear
+m1,harbour mask,mask,True,1,0,0,linear
+h1,hero,masked,True,3,0,359,ease_in_out+linear
+t1,dawn title,normal,True,2,0,60,ease_out+linear
+b1,painted backdrop,normal,True,2,0,359,linear
+s1,lantern,normal,True,2,0,120,hold+linear
+c1,wide camera,camera,True,2,0,359,linear
+a1,bell sound,audio,True,1,0,0,linear
+f1,harbour folder,folder,True,1,0,0,linear
+mg1,boat path,motion_guide,True,2,0,359,linear
+total,mp4,frame-doc,10,17,4,3,360

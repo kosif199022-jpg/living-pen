@@ -1,0 +1,321 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "frameeval_ready": true,
+    "complete": true,
+    "frameeval_verified": true,
+    "facts": {
+      "layers": 10,
+      "keyframes": 17,
+      "renderable": 4,
+      "probes_passed": 3,
+      "total_frames": 360,
+      "ship_ready": true,
+      "sha256": "f9e7708a86e79030a4f06b7edd397c3e00ffd630582b7a788eda95e3bbeb5823"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "layers",
+        "kinds",
+        "evaluation",
+        "probes",
+        "coverage",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "layers",
+          "status": "covered",
+          "note": "id, label, kind, keyframes, easing"
+        },
+        {
+          "stage": "kinds",
+          "status": "covered",
+          "note": "guides excluded, masks not drawn"
+        },
+        {
+          "stage": "evaluation",
+          "status": "covered",
+          "note": "pure, deterministic, hashed state"
+        },
+        {
+          "stage": "probes",
+          "status": "covered",
+          "note": "declared visible set verified"
+        },
+        {
+          "stage": "coverage",
+          "status": "covered",
+          "note": "totals, mixes, per-kind rollups"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "frameeval: 0 error(s), 0 warning(s), frameeval_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "frameeval-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (storytold/anicraft, MIT OR Apache-2.0, pure-function frame evaluation model; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "frameeval-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the timeline",
+        "hint": "caption at least half the timeline",
+        "guarantee": "exports"
+      }
+    ],
+    "waived": [],
+    "frameeval_ready": false,
+    "complete": true,
+    "frameeval_verified": true,
+    "facts": {
+      "layers": 10,
+      "keyframes": 17,
+      "renderable": 4,
+      "probes_passed": 3,
+      "total_frames": 360,
+      "ship_ready": true,
+      "sha256": "b7320d8d9251bbeded660b3c57542fd2d21e5a5a20c57d32d65af7c1d124451d"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "layers",
+        "kinds",
+        "evaluation",
+        "probes",
+        "coverage",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "layers",
+          "status": "covered",
+          "note": "id, label, kind, keyframes, easing"
+        },
+        {
+          "stage": "kinds",
+          "status": "covered",
+          "note": "guides excluded, masks not drawn"
+        },
+        {
+          "stage": "evaluation",
+          "status": "covered",
+          "note": "pure, deterministic, hashed state"
+        },
+        {
+          "stage": "probes",
+          "status": "covered",
+          "note": "declared visible set verified"
+        },
+        {
+          "stage": "coverage",
+          "status": "covered",
+          "note": "totals, mixes, per-kind rollups"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "frameeval-licence": 1,
+      "frameeval-caption-coverage": 1
+    },
+    "text": "frameeval: 2 error(s), 0 warning(s), frameeval_ready=False — BLOCKED\n[frameeval-licence] licence 'MIT' is not contract-only (storytold/anicraft, MIT OR Apache-2.0, pure-function frame evaluation model; house pattern contract-only, host outside, no code or text copied)\n[frameeval-caption-coverage] captions cover only 0% of the timeline"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "frameeval-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled layer(s) ['mg1']",
+        "hint": "label every layer",
+        "guarantee": "layers"
+      }
+    ],
+    "waived": [],
+    "frameeval_ready": true,
+    "complete": true,
+    "frameeval_verified": true,
+    "facts": {
+      "layers": 10,
+      "keyframes": 17,
+      "renderable": 4,
+      "probes_passed": 3,
+      "total_frames": 360,
+      "ship_ready": true,
+      "sha256": "ba2109402b06c6e30178876fedf74107f4a25bcd2df835276213317728742657"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "layers",
+        "kinds",
+        "evaluation",
+        "probes",
+        "coverage",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "layers",
+          "status": "covered",
+          "note": "id, label, kind, keyframes, easing"
+        },
+        {
+          "stage": "kinds",
+          "status": "covered",
+          "note": "guides excluded, masks not drawn"
+        },
+        {
+          "stage": "evaluation",
+          "status": "covered",
+          "note": "pure, deterministic, hashed state"
+        },
+        {
+          "stage": "probes",
+          "status": "covered",
+          "note": "declared visible set verified"
+        },
+        {
+          "stage": "coverage",
+          "status": "covered",
+          "note": "totals, mixes, per-kind rollups"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "frameeval-unlabelled": 1
+    },
+    "text": "frameeval: 0 error(s), 1 warning(s), frameeval_ready=True — SHIPS\n[frameeval-unlabelled] unlabelled layer(s) ['mg1']"
+  },
+  "at_90": {
+    "frame": 90,
+    "layers": [
+      {
+        "id": "h1",
+        "label": "hero",
+        "kind": "masked",
+        "frame": 90,
+        "x": 200.0,
+        "y": 200.0,
+        "scale": 1.25,
+        "rotation": 5.0,
+        "opacity": 0.9
+      },
+      {
+        "id": "t1",
+        "label": "dawn title",
+        "kind": "normal",
+        "frame": 90,
+        "x": 540.0,
+        "y": 160.0,
+        "scale": 1.0,
+        "rotation": 0.0,
+        "opacity": 1.0
+      },
+      {
+        "id": "b1",
+        "label": "painted backdrop",
+        "kind": "normal",
+        "frame": 90,
+        "x": -9.972145,
+        "y": 960.0,
+        "scale": 1.0,
+        "rotation": 0.0,
+        "opacity": 1.0
+      },
+      {
+        "id": "s1",
+        "label": "lantern",
+        "kind": "normal",
+        "frame": 90,
+        "x": 500.0,
+        "y": 700.0,
+        "scale": 1.0,
+        "rotation": 0.0,
+        "opacity": 1.0
+      }
+    ],
+    "visible": [
+      "h1",
+      "t1",
+      "b1",
+      "s1"
+    ],
+    "masks": [
+      "m1"
+    ],
+    "excluded": [
+      "g1",
+      "c1",
+      "a1",
+      "f1",
+      "mg1"
+    ],
+    "sha256": "a10c34fe5968868b231341aca75f166d7202166e9e212bb826c4af3ed77ea7dd",
+    "title": "frameeval-demo",
+    "total_frames": 360,
+    "summary": {
+      "layers": 10,
+      "keyframes": 17,
+      "renderable": 4,
+      "guides": 2,
+      "masks": 1,
+      "probes_passed": 3,
+      "total_frames": 360,
+      "ship_ready": true
+    }
+  }
+}

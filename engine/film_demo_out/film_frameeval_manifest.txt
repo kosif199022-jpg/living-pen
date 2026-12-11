@@ -1,0 +1,23 @@
+# frameeval frameeval-demo 12.000s mp4 project frame-doc 10 layers keyframes 17 renderable 4 guides 2 masks 1 probes 3/3 total_frames 360 ship True captions 100% sha f9e7708a86e79030
+kind audio layers 1 keyframes 1 visible 1
+kind camera layers 1 keyframes 2 visible 1
+kind folder layers 1 keyframes 1 visible 1
+kind guide layers 1 keyframes 1 visible 1
+kind mask layers 1 keyframes 1 visible 1
+kind masked layers 1 keyframes 3 visible 1
+kind motion_guide layers 1 keyframes 2 visible 1
+kind normal layers 3 keyframes 6 visible 3
+layer g1 safe area guide visible True keyframes 0:linear
+layer m1 harbour mask mask visible True keyframes 0:linear
+layer h1 hero masked visible True keyframes 0:ease_in_out 180:linear 359:linear
+layer t1 dawn title normal visible True keyframes 0:ease_out 60:linear
+layer b1 painted backdrop normal visible True keyframes 0:linear 359:linear
+layer s1 lantern normal visible True keyframes 0:hold 120:linear
+layer c1 wide camera camera visible True keyframes 0:linear 359:linear
+layer a1 bell sound audio visible True keyframes 0:linear
+layer f1 harbour folder folder visible True keyframes 0:linear
+layer mg1 boat path motion_guide visible True keyframes 0:linear 359:linear
+probe frame 0 expect b1,h1,s1,t1 actual h1,t1,b1,s1 passed True
+probe frame 180 expect b1,h1,s1,t1 actual h1,t1,b1,s1 passed True
+probe frame 359 expect b1,h1,s1,t1 actual h1,t1,b1,s1 passed True
+masked-no-mask none probe-mismatch none duplicate none none outside none

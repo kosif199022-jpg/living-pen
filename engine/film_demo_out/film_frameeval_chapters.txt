@@ -1,0 +1,23 @@
+# frameeval layers frameeval-demo mp4
+## normal (3 layers, 6 keyframes, 3 visible)
+- [x] t1 dawn title normal keyframes 2 frames 0,60
+- [x] b1 painted backdrop normal keyframes 2 frames 0,359
+- [x] s1 lantern normal keyframes 2 frames 0,120
+## guide (1 layers, 1 keyframes, 1 visible)
+- [x] g1 safe area guide keyframes 1 frames 0
+## mask (1 layers, 1 keyframes, 1 visible)
+- [x] m1 harbour mask mask keyframes 1 frames 0
+## masked (1 layers, 3 keyframes, 1 visible)
+- [x] h1 hero masked keyframes 3 frames 0,180,359
+## folder (1 layers, 1 keyframes, 1 visible)
+- [x] f1 harbour folder folder keyframes 1 frames 0
+## motion_guide (1 layers, 2 keyframes, 1 visible)
+- [x] mg1 boat path motion_guide keyframes 2 frames 0,359
+## audio (1 layers, 1 keyframes, 1 visible)
+- [x] a1 bell sound audio keyframes 1 frames 0
+## camera (1 layers, 2 keyframes, 1 visible)
+- [x] c1 wide camera camera keyframes 2 frames 0,359
+probe frame 0 expect b1,h1,s1,t1 actual h1,t1,b1,s1 passed True
+probe frame 180 expect b1,h1,s1,t1 actual h1,t1,b1,s1 passed True
+probe frame 359 expect b1,h1,s1,t1 actual h1,t1,b1,s1 passed True
+layers 10 keyframes 17 renderable 4 guides 2 masks 1 probes 3/3 total_frames 360 captions 100%

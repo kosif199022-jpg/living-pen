@@ -1,0 +1,405 @@
+{
+  "title": "frameeval-demo",
+  "duration_s": 12.0,
+  "format": "mp4",
+  "project_format": "frame-doc",
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "total_frames": 360,
+  "layers": [
+    {
+      "id": "g1",
+      "label": "safe area",
+      "kind": "guide",
+      "visible": true,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 0.0,
+          "y": 0.0,
+          "scale": 1.0,
+          "rotation": 0.0,
+          "opacity": 1.0,
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "label": "harbour mask",
+      "kind": "mask",
+      "visible": true,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 540.0,
+          "y": 960.0,
+          "scale": 1.0,
+          "rotation": 0.0,
+          "opacity": 1.0,
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "h1",
+      "label": "hero",
+      "kind": "masked",
+      "visible": true,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 100.0,
+          "y": 200.0,
+          "scale": 1.0,
+          "rotation": 0.0,
+          "opacity": 1.0,
+          "easing": "ease_in_out"
+        },
+        {
+          "frame": 180,
+          "x": 300.0,
+          "y": 200.0,
+          "scale": 1.5,
+          "rotation": 10.0,
+          "opacity": 0.8,
+          "easing": "linear"
+        },
+        {
+          "frame": 359,
+          "x": 420.0,
+          "y": 260.0,
+          "scale": 1.5,
+          "rotation": 10.0,
+          "opacity": 0.8,
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "t1",
+      "label": "dawn title",
+      "kind": "normal",
+      "visible": true,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 540.0,
+          "y": 100.0,
+          "scale": 1.0,
+          "rotation": 0.0,
+          "opacity": 0.0,
+          "easing": "ease_out"
+        },
+        {
+          "frame": 60,
+          "x": 540.0,
+          "y": 160.0,
+          "scale": 1.0,
+          "rotation": 0.0,
+          "opacity": 1.0,
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "b1",
+      "label": "painted backdrop",
+      "kind": "normal",
+      "visible": true,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": -20.0,
+          "y": 960.0,
+          "scale": 1.0,
+          "rotation": 0.0,
+          "opacity": 1.0,
+          "easing": "linear"
+        },
+        {
+          "frame": 359,
+          "x": 20.0,
+          "y": 960.0,
+          "scale": 1.0,
+          "rotation": 0.0,
+          "opacity": 1.0,
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "s1",
+      "label": "lantern",
+      "kind": "normal",
+      "visible": true,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 500.0,
+          "y": 700.0,
+          "scale": 1.0,
+          "rotation": 0.0,
+          "opacity": 1.0,
+          "easing": "hold"
+        },
+        {
+          "frame": 120,
+          "x": 600.0,
+          "y": 700.0,
+          "scale": 1.0,
+          "rotation": 0.0,
+          "opacity": 1.0,
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "c1",
+      "label": "wide camera",
+      "kind": "camera",
+      "visible": true,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 0.0,
+          "y": 0.0,
+          "scale": 1.0,
+          "rotation": 0.0,
+          "opacity": 1.0,
+          "easing": "linear"
+        },
+        {
+          "frame": 359,
+          "x": 50.0,
+          "y": 0.0,
+          "scale": 1.0,
+          "rotation": 0.0,
+          "opacity": 1.0,
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "a1",
+      "label": "bell sound",
+      "kind": "audio",
+      "visible": true,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 0.0,
+          "y": 0.0,
+          "scale": 1.0,
+          "rotation": 0.0,
+          "opacity": 1.0,
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "f1",
+      "label": "harbour folder",
+      "kind": "folder",
+      "visible": true,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 0.0,
+          "y": 0.0,
+          "scale": 1.0,
+          "rotation": 0.0,
+          "opacity": 1.0,
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "mg1",
+      "label": "boat path",
+      "kind": "motion_guide",
+      "visible": true,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 100.0,
+          "y": 1500.0,
+          "scale": 1.0,
+          "rotation": 0.0,
+          "opacity": 1.0,
+          "easing": "linear"
+        },
+        {
+          "frame": 359,
+          "x": 900.0,
+          "y": 1500.0,
+          "scale": 1.0,
+          "rotation": 0.0,
+          "opacity": 1.0,
+          "easing": "linear"
+        }
+      ]
+    }
+  ],
+  "probes": [
+    {
+      "frame": 0,
+      "expect_visible": [
+        "b1",
+        "h1",
+        "s1",
+        "t1"
+      ],
+      "actual_visible": [
+        "h1",
+        "t1",
+        "b1",
+        "s1"
+      ],
+      "passed": true
+    },
+    {
+      "frame": 180,
+      "expect_visible": [
+        "b1",
+        "h1",
+        "s1",
+        "t1"
+      ],
+      "actual_visible": [
+        "h1",
+        "t1",
+        "b1",
+        "s1"
+      ],
+      "passed": true
+    },
+    {
+      "frame": 359,
+      "expect_visible": [
+        "b1",
+        "h1",
+        "s1",
+        "t1"
+      ],
+      "actual_visible": [
+        "h1",
+        "t1",
+        "b1",
+        "s1"
+      ],
+      "passed": true
+    }
+  ],
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 6.0,
+      "text": "the harbour wakes at dawn",
+      "words_per_s": 0.833333
+    },
+    {
+      "start_s": 6.0,
+      "end_s": 12.0,
+      "text": "every line tells a story",
+      "words_per_s": 0.833333
+    }
+  ],
+  "stats": {
+    "layers": 10,
+    "keyframes": 17,
+    "renderable": 4,
+    "guides": 2,
+    "masks": 1,
+    "masked": 1,
+    "folders": 1,
+    "audio": 1,
+    "cameras": 1,
+    "probes": 3,
+    "probes_passed": 3,
+    "probes_failed": 0,
+    "total_frames": 360,
+    "expected_frames": 360,
+    "kind_mix": {
+      "audio": 1,
+      "camera": 1,
+      "folder": 1,
+      "guide": 1,
+      "mask": 1,
+      "masked": 1,
+      "motion_guide": 1,
+      "normal": 3
+    },
+    "easing_mix": {
+      "ease_in_out": 1,
+      "ease_out": 1,
+      "hold": 1,
+      "linear": 14
+    },
+    "kind_rollup": {
+      "normal": {
+        "layers": 3,
+        "keyframes": 6,
+        "visible": 3
+      },
+      "guide": {
+        "layers": 1,
+        "keyframes": 1,
+        "visible": 1
+      },
+      "mask": {
+        "layers": 1,
+        "keyframes": 1,
+        "visible": 1
+      },
+      "masked": {
+        "layers": 1,
+        "keyframes": 3,
+        "visible": 1
+      },
+      "folder": {
+        "layers": 1,
+        "keyframes": 1,
+        "visible": 1
+      },
+      "motion_guide": {
+        "layers": 1,
+        "keyframes": 2,
+        "visible": 1
+      },
+      "audio": {
+        "layers": 1,
+        "keyframes": 1,
+        "visible": 1
+      },
+      "camera": {
+        "layers": 1,
+        "keyframes": 2,
+        "visible": 1
+      }
+    },
+    "masked_without_mask": [],
+    "probe_mismatches": [],
+    "probe_unknown": [],
+    "probe_outside": [],
+    "bad_format": [],
+    "bad_layers": [],
+    "duplicate_layers": [],
+    "duplicate_keyframes": [],
+    "keyframes_outside": [],
+    "timeline_outside": [],
+    "unlabelled": [],
+    "duplicate_label_text": {},
+    "no_keyframes": [],
+    "invisible_normal": [],
+    "fps": 30,
+    "width": 1080,
+    "height": 1920,
+    "caption_coverage": 1.0,
+    "fast_captions": [],
+    "no_layers": false,
+    "ship_ready": true
+  },
+  "sha256": "f9e7708a86e79030a4f06b7edd397c3e00ffd630582b7a788eda95e3bbeb5823"
+}
