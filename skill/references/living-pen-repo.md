@@ -4058,3 +4058,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1584/1584** (was 1571, 13 new; gate-plan 103->104, gate-report 124->125, gate-text 115->116, gate-check 103->104, gate-apply 121->122, gate-evaluate 103->104, errors_first 57->58, gate-coverage 123->124, gate-normalise 47->48, top_level_defs 1857->1874; film_check.py 81,900 lines, budget 82000, dead 0/dup 0), py_compile clean, demo exit 0 all three trees.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Layerforge one-drawing layered-rig gate (dev-10min run 128, 2026-12-11 ~07:55 +03)
+- **Slice:** pengx17/live2d-forge MIT per listing only, licence unverified, contract only (host outside, no code copied; claimed non-contract licence blocks): `layerforge_compile/at/png_bytes/svg_text/chapters_text/manifest_text` + `LAYERFORGE_GUARANTEES` (7) + `layerforge_plan/check/report/text/coverage` in film_check.py — one drawing split into declared layers (role/z/bbox/pivot/parent/confidence/occlusion+inpaint/bindings) plus rig parameters and poses compiled to the layer stack (required roles, parent cycles, pose transforms through the parent chain, exact union canvas coverage, eye symmetry); wired opt-in `layerforge`, demo section 169.
+- **Proof:** `film_layerforge_report.json` sha256 `013b0e32…` + demo `7fada95b…` + svg `8590646d…` + chapters `f75e1d47…` + manifest `9b33d492…` + sheet `db4bb160…` byte-identical build==skill==program; sheet visually checked. 13 audit/deadcode proofs regenerated.
+- **Tests:** check_v2 **1598/1598** (was 1584, 14 new; gate-plan 104->105, gate-report 125->126, gate-text 116->117, gate-check 104->105, gate-apply 122->123, gate-evaluate 104->105, errors_first 58->59, gate-coverage 124->125, gate-normalise 48->49, top_level_defs 1874->1891; film_check.py 82,869 lines, budget 83000, dead 0/dup 0), py_compile clean, demo exit 0 all three trees.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
