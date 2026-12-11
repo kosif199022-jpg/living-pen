@@ -1,0 +1,266 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "isostory_ready": true,
+    "complete": true,
+    "isostory_verified": true,
+    "facts": {
+      "actors": 4,
+      "steps": 4,
+      "reachable": 4,
+      "flows": 0,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "960097c73c53aeca74de016e0cd28f2f77a306ca4f5b042f807567d6b928e822"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "actors",
+        "steps",
+        "messages",
+        "diagram",
+        "access",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "actors",
+          "status": "covered",
+          "note": "projection, one actor per cell"
+        },
+        {
+          "stage": "steps",
+          "status": "covered",
+          "note": "tiling, message, narration, metric"
+        },
+        {
+          "stage": "messages",
+          "status": "covered",
+          "note": "travel position, probes"
+        },
+        {
+          "stage": "diagram",
+          "status": "covered",
+          "note": "reachability, sankey conservation"
+        },
+        {
+          "stage": "access",
+          "status": "covered",
+          "note": "layout fit, reduced motion"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "isostory: 0 error(s), 0 warning(s), isostory_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "isostory-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (Felix140/tritone, MIT per listing, isometric diagram-story contract; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "isostory-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the timeline",
+        "hint": "caption at least half the timeline",
+        "guarantee": "totals"
+      }
+    ],
+    "waived": [],
+    "isostory_ready": false,
+    "complete": true,
+    "isostory_verified": true,
+    "facts": {
+      "actors": 4,
+      "steps": 4,
+      "reachable": 4,
+      "flows": 0,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "81671ffabba19d699d47156494371fe158ffde52f614c8db7aad1417ceecb648"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "actors",
+        "steps",
+        "messages",
+        "diagram",
+        "access",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "actors",
+          "status": "covered",
+          "note": "projection, one actor per cell"
+        },
+        {
+          "stage": "steps",
+          "status": "covered",
+          "note": "tiling, message, narration, metric"
+        },
+        {
+          "stage": "messages",
+          "status": "covered",
+          "note": "travel position, probes"
+        },
+        {
+          "stage": "diagram",
+          "status": "covered",
+          "note": "reachability, sankey conservation"
+        },
+        {
+          "stage": "access",
+          "status": "covered",
+          "note": "layout fit, reduced motion"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "isostory-licence": 1,
+      "isostory-caption-coverage": 1
+    },
+    "text": "isostory: 2 error(s), 0 warning(s), isostory_ready=False — BLOCKED\n[isostory-licence] licence 'MIT' is not contract-only (Felix140/tritone, MIT per listing, isometric diagram-story contract; house pattern contract-only, host outside, no code or text copied)\n[isostory-caption-coverage] captions cover only 0% of the timeline"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "isostory-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled actor(s) ['jobs']",
+        "hint": "label every actor",
+        "guarantee": "actors"
+      }
+    ],
+    "waived": [],
+    "isostory_ready": true,
+    "complete": true,
+    "isostory_verified": true,
+    "facts": {
+      "actors": 4,
+      "steps": 4,
+      "reachable": 4,
+      "flows": 0,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "85aecfe2ed6ae6b80b10ea70a72cd622fd8d7b5aaf0a7426fd96110f96af64c0"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "actors",
+        "steps",
+        "messages",
+        "diagram",
+        "access",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "actors",
+          "status": "covered",
+          "note": "projection, one actor per cell"
+        },
+        {
+          "stage": "steps",
+          "status": "covered",
+          "note": "tiling, message, narration, metric"
+        },
+        {
+          "stage": "messages",
+          "status": "covered",
+          "note": "travel position, probes"
+        },
+        {
+          "stage": "diagram",
+          "status": "covered",
+          "note": "reachability, sankey conservation"
+        },
+        {
+          "stage": "access",
+          "status": "covered",
+          "note": "layout fit, reduced motion"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "isostory-unlabelled": 1
+    },
+    "text": "isostory: 0 error(s), 1 warning(s), isostory_ready=True — SHIPS\n[isostory-unlabelled] unlabelled actor(s) ['jobs']"
+  },
+  "at_7_5": {
+    "t_s": 7.5,
+    "step": "s3",
+    "from": "api",
+    "to": "jobs",
+    "message": "enqueue",
+    "narration": "the enqueue travels",
+    "progress": 0.5,
+    "pos": [
+      0.0,
+      1.5
+    ],
+    "view": "iso",
+    "sha256": "ed01a7dc859c4ae2cc07c20f03b1c10affa815b61b49aed455f43c1b821e31b4",
+    "title": "isostory-demo",
+    "summary": {
+      "actors": 4,
+      "steps": 4,
+      "reachable": 4,
+      "probes_passed": 3,
+      "ship_ready": true
+    }
+  }
+}

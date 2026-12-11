@@ -1,0 +1,12 @@
+# isostory isostory-demo 12.000s flowchart iso phone actors 4 steps 4 reachable 4 flows 0 floor 286/390 ship True captions 100% sha 960097c73c53aeca
+actor user User user grid 0.00,1.00 h 0.00 proj -0.866,0.500
+actor api API service grid 2.00,1.00 h 1.00 proj 0.866,0.500
+actor db Store store grid 4.00,1.00 h 0.00 proj 2.598,2.500
+actor jobs Queue queue grid 2.00,3.00 h 0.00 proj -0.866,2.500
+step s1 order 1 user->api 0.000-3.000 request animated
+step s2 order 2 api->db 3.000-6.000 query animated
+step s3 order 3 api->jobs 6.000-9.000 enqueue animated
+step s4 order 4 jobs->api 9.000-12.000 done animated
+probe s1@1.500 passed True
+probe s3@7.500 passed True
+probe s4@12.000 passed True

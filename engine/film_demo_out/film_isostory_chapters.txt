@@ -1,0 +1,17 @@
+# isostory isostory-demo 12.000s flowchart iso phone
+## kind user (1 actors)
+- user User grid 0.0,1.0 iso -0.87,0.50
+## kind service (1 actors)
+- api API grid 2.0,1.0 iso 0.87,0.50
+## kind store (1 actors)
+- db Store grid 4.0,1.0 iso 2.60,2.50
+## kind queue (1 actors)
+- jobs Queue grid 2.0,3.0 iso -0.87,2.50
+step 1 s1 user->api 0.0-3.0s request | the request travels
+step 2 s2 api->db 3.0-6.0s query | the query travels
+step 3 s3 api->jobs 6.0-9.0s enqueue | the enqueue travels
+step 4 s4 jobs->api 9.0-12.0s done | the done travels
+probe s1@1.500 step s1 passed True
+probe s3@7.500 step s3 passed True
+probe s4@12.000 step s4 passed True
+actors 4 steps 4 reachable 4 flows 0 coverage 100% captions 100%

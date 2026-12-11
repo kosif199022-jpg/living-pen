@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="420">
+<rect width="1100" height="420" fill="#181820"/>
+<line id="step-s1" x1="90" y1="70" x2="550" y2="70" stroke="#7882a0" stroke-width="2"/>
+<line id="step-s2" x1="550" y1="70" x2="1010" y2="330" stroke="#7882a0" stroke-width="2"/>
+<line id="step-s3" x1="550" y1="70" x2="90" y2="330" stroke="#7882a0" stroke-width="2"/>
+<line id="step-s4" x1="90" y1="330" x2="550" y2="70" stroke="#7882a0" stroke-width="2"/>
+<polygon id="actor-user" points="90,44 134,70 90,96 46,70" fill="#e9c46a"/>
+<text x="60" y="74" fill="#14141c" font-size="12">user user</text>
+<polygon id="actor-api" points="550,44 594,70 550,96 506,70" fill="#35a58c"/>
+<text x="520" y="74" fill="#14141c" font-size="12">api service</text>
+<polygon id="actor-db" points="1010,304 1054,330 1010,356 966,330" fill="#78aaf0"/>
+<text x="980" y="334" fill="#14141c" font-size="12">db store</text>
+<polygon id="actor-jobs" points="90,304 134,330 90,356 46,330" fill="#f0965a"/>
+<text x="60" y="334" fill="#14141c" font-size="12">jobs queue</text>
+<text x="30" y="392" fill="#b4f0c8" font-size="13">isostory isostory-demo: 4 actors, 4 steps, reachable 4, flows 0</text>
+</svg>

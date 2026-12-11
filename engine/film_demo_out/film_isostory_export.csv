@@ -1,0 +1,6 @@
+step,label,order,from,to,start_s,end_s,message,motion
+s1,request,1,user,api,0.0,3.0,request,animated
+s2,query,2,api,db,3.0,6.0,query,animated
+s3,enqueue,3,api,jobs,6.0,9.0,enqueue,animated
+s4,done,4,jobs,api,9.0,12.0,done,animated
+total,flowchart,4,4,4,0,0,1.0,3

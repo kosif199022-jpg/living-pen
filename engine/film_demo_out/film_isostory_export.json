@@ -1,0 +1,211 @@
+{
+  "title": "isostory-demo",
+  "duration_s": 12.0,
+  "diagram": "flowchart",
+  "view": "iso",
+  "layout": "phone",
+  "reduced_motion": false,
+  "actors": 4,
+  "kind_mix": {
+    "user": 1,
+    "service": 1,
+    "store": 1,
+    "queue": 1,
+    "external": 0
+  },
+  "steps": 4,
+  "messages": 4,
+  "narration": 4,
+  "reachable": 4,
+  "flows": 0,
+  "flow_total": 0,
+  "floor_w": 285.702,
+  "layout_w": 390,
+  "coverage": 1.0,
+  "probes": 3,
+  "probes_passed": 3,
+  "ship_ready": true,
+  "sha256": "960097c73c53aeca74de016e0cd28f2f77a306ca4f5b042f807567d6b928e822",
+  "by_motion": {
+    "animated": [
+      {
+        "id": "s1",
+        "label": "request",
+        "order": 1,
+        "start_s": 0.0,
+        "end_s": 3.0,
+        "from": "user",
+        "to": "api",
+        "message": "request",
+        "narration": "the request travels",
+        "metric": "12ms",
+        "metric_source": "demo trace",
+        "motion": "animated"
+      },
+      {
+        "id": "s2",
+        "label": "query",
+        "order": 2,
+        "start_s": 3.0,
+        "end_s": 6.0,
+        "from": "api",
+        "to": "db",
+        "message": "query",
+        "narration": "the query travels",
+        "metric": "12ms",
+        "metric_source": "demo trace",
+        "motion": "animated"
+      },
+      {
+        "id": "s3",
+        "label": "enqueue",
+        "order": 3,
+        "start_s": 6.0,
+        "end_s": 9.0,
+        "from": "api",
+        "to": "jobs",
+        "message": "enqueue",
+        "narration": "the enqueue travels",
+        "metric": "12ms",
+        "metric_source": "demo trace",
+        "motion": "animated"
+      },
+      {
+        "id": "s4",
+        "label": "done",
+        "order": 4,
+        "start_s": 9.0,
+        "end_s": 12.0,
+        "from": "jobs",
+        "to": "api",
+        "message": "done",
+        "narration": "the done travels",
+        "metric": "12ms",
+        "metric_source": "demo trace",
+        "motion": "animated"
+      }
+    ],
+    "static": []
+  },
+  "actor_rows": [
+    {
+      "id": "user",
+      "label": "User",
+      "kind": "user",
+      "gx": 0.0,
+      "gy": 1.0,
+      "height": 0.0,
+      "px": -0.866025,
+      "py": 0.5
+    },
+    {
+      "id": "api",
+      "label": "API",
+      "kind": "service",
+      "gx": 2.0,
+      "gy": 1.0,
+      "height": 1.0,
+      "px": 0.866025,
+      "py": 0.5
+    },
+    {
+      "id": "db",
+      "label": "Store",
+      "kind": "store",
+      "gx": 4.0,
+      "gy": 1.0,
+      "height": 0.0,
+      "px": 2.598076,
+      "py": 2.5
+    },
+    {
+      "id": "jobs",
+      "label": "Queue",
+      "kind": "queue",
+      "gx": 2.0,
+      "gy": 3.0,
+      "height": 0.0,
+      "px": -0.866025,
+      "py": 2.5
+    }
+  ],
+  "step_rows": [
+    {
+      "id": "s1",
+      "label": "request",
+      "order": 1,
+      "start_s": 0.0,
+      "end_s": 3.0,
+      "from": "user",
+      "to": "api",
+      "message": "request",
+      "narration": "the request travels",
+      "metric": "12ms",
+      "metric_source": "demo trace",
+      "motion": "animated"
+    },
+    {
+      "id": "s2",
+      "label": "query",
+      "order": 2,
+      "start_s": 3.0,
+      "end_s": 6.0,
+      "from": "api",
+      "to": "db",
+      "message": "query",
+      "narration": "the query travels",
+      "metric": "12ms",
+      "metric_source": "demo trace",
+      "motion": "animated"
+    },
+    {
+      "id": "s3",
+      "label": "enqueue",
+      "order": 3,
+      "start_s": 6.0,
+      "end_s": 9.0,
+      "from": "api",
+      "to": "jobs",
+      "message": "enqueue",
+      "narration": "the enqueue travels",
+      "metric": "12ms",
+      "metric_source": "demo trace",
+      "motion": "animated"
+    },
+    {
+      "id": "s4",
+      "label": "done",
+      "order": 4,
+      "start_s": 9.0,
+      "end_s": 12.0,
+      "from": "jobs",
+      "to": "api",
+      "message": "done",
+      "narration": "the done travels",
+      "metric": "12ms",
+      "metric_source": "demo trace",
+      "motion": "animated"
+    }
+  ],
+  "flow_rows": [],
+  "probe_rows": [
+    {
+      "t_s": 1.5,
+      "expect_step": "s1",
+      "passed": true,
+      "step": "s1"
+    },
+    {
+      "t_s": 7.5,
+      "expect_step": "s3",
+      "passed": true,
+      "step": "s3"
+    },
+    {
+      "t_s": 12.0,
+      "expect_step": "s4",
+      "passed": true,
+      "step": "s4"
+    }
+  ]
+}
