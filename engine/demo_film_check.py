@@ -1430,6 +1430,19 @@ from film_check import (
     boardclock_report,
     boardclock_text,
     BOARDCLOCK_GUARANTEES,
+    axisline_compile,
+    axisline_at,
+    axisline_png_bytes,
+    axisline_svg_text,
+    axisline_chapters_text,
+    axisline_manifest_text,
+    axisline_export_json_text,
+    axisline_export_csv_text,
+    axisline_plan,
+    axisline_check,
+    axisline_report,
+    axisline_text,
+    AXISLINE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -24695,6 +24708,141 @@ def _draw_boardclock_sheet(good):
 
 
 
+
+def _axisline_subjects_demo():
+    return [
+        {"id": "sub-a", "label": "subject A",
+         "x": 0, "y": 0},
+        {"id": "sub-b", "label": "subject B",
+         "x": 4, "y": 0},
+        {"id": "sub-c", "label": "subject C",
+         "x": 4, "y": 3}]
+
+
+def _axisline_axes_demo():
+    return [{"id": "ax-main", "label": "main axis",
+             "a": "sub-a", "b": "sub-b"}]
+
+
+def _axisline_screen_demo(flipped=False):
+    if flipped:
+        return [
+            {"subject": "sub-a", "screen_x": 0.5,
+             "facing": "left",
+             "eyeline_to": "sub-b"},
+            {"subject": "sub-b", "screen_x": -0.5,
+             "facing": "right",
+             "eyeline_to": "sub-a"}]
+    return [
+        {"subject": "sub-a", "screen_x": -0.5,
+         "facing": "right", "eyeline_to": "sub-b"},
+        {"subject": "sub-b", "screen_x": 0.5,
+         "facing": "left", "eyeline_to": "sub-a"}]
+
+
+def _axisline_shots_demo():
+    rows = [
+        ("s-wide", "wide two shot", "coverage",
+         (2, -6), 35, False),
+        ("s-close", "closer two shot", "coverage",
+         (0.5, -5), 40, False),
+        ("s-neutral", "neutral on axis", "neutral",
+         (6, 0), 35, False),
+        ("s-reverse", "reverse side", "coverage",
+         (2, 6), 35, True),
+        ("s-reset", "reset to first side", "reset",
+         (2, -6), 35, False),
+        ("s-final", "final two shot", "coverage",
+         (3, -5), 40, False)]
+    return [{"id": sid, "label": label,
+             "order": index + 1,
+             "start_s": index * 2,
+             "end_s": index * 2 + 2,
+             "axis": "ax-main", "kind": kind,
+             "camera": {"x": cam[0], "y": cam[1]},
+             "focal_mm": focal,
+             "screen": _axisline_screen_demo(flipped)}
+            for index, (sid, label, kind, cam,
+                        focal, flipped)
+            in enumerate(rows)]
+
+
+def _axisline_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "stay on one side of the line"},
+            {"start_s": 6, "end_s": 12,
+             "text": "neutral and reset re-establish"}]
+
+
+def _axisline_kwargs_demo(bundle):
+    return {"captions": bundle["captions"]}
+
+
+
+def _axisline_bundle(**over):
+    bundle = {"board": {"name": "axisline-demo"},
+              "licence": "contract-only",
+              "title": "axisline-demo",
+              "subjects": _axisline_subjects_demo(),
+              "axes": _axisline_axes_demo(),
+              "shots": _axisline_shots_demo(),
+              "duration_s": 12.0,
+              "captions": _axisline_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = axisline_compile(
+            bundle["title"], bundle["subjects"],
+            bundle["axes"], bundle["shots"],
+            bundle["duration_s"],
+            **_axisline_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_axisline():
+    return {"plan": axisline_plan(
+        _axisline_bundle())}
+
+
+def bad_axisline():
+    return {"plan": axisline_plan(
+        _axisline_bundle(licence="AGPL-3.0",
+                         captions=[]))}
+
+
+def warn_axisline():
+    shots = _axisline_shots_demo()
+    for row in shots:
+        row["label"] = ""
+    return {"plan": axisline_plan(
+        _axisline_bundle(shots=shots))}
+
+
+def _draw_axisline_sheet(good):
+    """Stage plan + guarantees."""
+    import io
+    bundle = _axisline_bundle()
+    strip = Image.open(io.BytesIO(
+        axisline_png_bytes(
+            "axisline-demo",
+            _axisline_subjects_demo(),
+            _axisline_axes_demo(),
+            _axisline_shots_demo(), 12.0,
+            **_axisline_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in AXISLINE_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -32048,7 +32196,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 154
+    assert _fc_src.count("return _gate_report(") == 155
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -32308,7 +32456,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 145
+    assert _gt_src.count("return _gate_text(") == 146
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -32596,7 +32744,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 133
+    assert _gp_src.count("return _gate_plan(") == 134
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -32998,7 +33146,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 133
+    assert _gc_src.count("return _gate_check(") == 134
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -33410,8 +33558,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 151
-    assert _ga_src.count("errors_first=True") == 87
+    assert _ga_src.count("return _gate_apply_accepted(") == 152
+    assert _ga_src.count("errors_first=True") == 88
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -33862,7 +34010,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 133
+    assert _ge_src.count("return _gate_evaluate(") == 134
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -34325,7 +34473,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 153
+    assert _gcov_src.count("return _gate_coverage(") == 154
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -34376,7 +34524,8 @@ def main():
                             "contmem_coverage",
                             "stepbill_coverage",
                             "revdeck_coverage",
-                            "boardclock_coverage")
+                            "boardclock_coverage",
+                            "axisline_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -34873,8 +35022,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 86
-    assert _gfn_src.count("return _gate_normalise(") == 77
+        "add = _gate_finding_adder_declared(findings)") == 87
+    assert _gfn_src.count("return _gate_normalise(") == 78
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -35856,7 +36005,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 151
+        "return _gate_apply_accepted(") == 152
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -39039,6 +39188,132 @@ def main():
         OUT_DIR, "film_boardclock_sheet.png")
     bc_sheet_img.save(bc_sheet_path)
     print("boardclock sheet:", bc_sheet_path)
+    # 198. Axisline 180-degree screen-direction
+    # gate (AI Movie Studio 2, AGPL-3.0 per
+    # comfyui-wiki listing 2026-09-07; copyleft,
+    # contract only, host outside, no code or
+    # text copied): stage blocking plus camera
+    # positions compiled into camera side per
+    # axis, unreset crossings, screen-order
+    # flips, eyeline facing and lens field of
+    # view. Crossings and flips block; focal
+    # jumps and near-axis cameras warn.
+    ax_good = good_axisline()
+    ax_bad = bad_axisline()
+    ax_warn = warn_axisline()
+    for label, bundle in (("good", ax_good),
+                          ("bad", ax_bad),
+                          ("warn", ax_warn)):
+        print("axisline", label,
+              axisline_text(
+                  bundle["plan"]).splitlines()[0])
+    assert axisline_check(ax_good["plan"])["ok"]
+    assert axisline_check(
+        ax_good["plan"])["warnings"] == 0
+    assert axisline_check(ax_bad["plan"])["errors"] == 2
+    assert axisline_check(ax_warn["plan"])["ok"]
+    ax_rendered = ax_good["plan"]["rendered"]
+    assert ax_rendered["stats"]["shots"] == 6
+    assert ax_rendered["stats"]["axes"] == 1
+    assert ax_rendered["stats"]["subjects"] == 3
+    assert ax_rendered["stats"]["crossing_count"] == 0
+    assert ax_rendered["stats"]["screen_flips"] == []
+    assert ax_rendered["stats"][
+        "eyeline_mismatch"] == []
+    assert ax_rendered["stats"]["out_of_frame"] == []
+    assert ax_rendered["stats"]["resets"] == ["s-reset"]
+    assert ax_rendered["stats"][
+        "neutral_shots"] == ["s-neutral"]
+    assert ax_rendered["stats"]["ship_ready"]
+    assert ax_rendered["stats"][
+        "caption_coverage"] == 1.0
+    ax_bundle = _axisline_bundle()
+    ax_at = axisline_at(
+        "axisline-demo", _axisline_subjects_demo(),
+        _axisline_axes_demo(), _axisline_shots_demo(),
+        12.0, "s-reverse",
+        **_axisline_kwargs_demo(ax_bundle))
+    assert ax_at["shot"]["side"] == 1
+    assert ax_at["shot"]["screen_order"] == "b-left"
+    ax_reports = {
+        "good": axisline_report(ax_good["plan"]),
+        "bad": axisline_report(ax_bad["plan"]),
+        "warn": axisline_report(ax_warn["plan"]),
+        "at_s_reverse": ax_at}
+    ax_report_path = os.path.join(
+        OUT_DIR, "film_axisline_report.json")
+    with open(ax_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(ax_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("axisline report:", ax_report_path)
+    ax_demo_path = os.path.join(
+        OUT_DIR, "film_axisline_demo.json")
+    with open(ax_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(ax_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("axisline demo:", ax_demo_path)
+    ax_svg_path = os.path.join(
+        OUT_DIR, "film_axisline_sheet.svg")
+    with open(ax_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(axisline_svg_text(
+            "axisline-demo",
+            _axisline_subjects_demo(),
+            _axisline_axes_demo(),
+            _axisline_shots_demo(), 12.0,
+            **_axisline_kwargs_demo(ax_bundle)))
+    print("axisline svg:", ax_svg_path)
+    ax_chapters_path = os.path.join(
+        OUT_DIR, "film_axisline_chapters.txt")
+    with open(ax_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(axisline_chapters_text(
+            "axisline-demo",
+            _axisline_subjects_demo(),
+            _axisline_axes_demo(),
+            _axisline_shots_demo(), 12.0,
+            **_axisline_kwargs_demo(ax_bundle)))
+    print("axisline chapters:", ax_chapters_path)
+    ax_manifest_path = os.path.join(
+        OUT_DIR, "film_axisline_manifest.txt")
+    with open(ax_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(axisline_manifest_text(
+            "axisline-demo",
+            _axisline_subjects_demo(),
+            _axisline_axes_demo(),
+            _axisline_shots_demo(), 12.0,
+            **_axisline_kwargs_demo(ax_bundle)))
+    print("axisline manifest:", ax_manifest_path)
+    ax_export_path = os.path.join(
+        OUT_DIR, "film_axisline_export.json")
+    with open(ax_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(axisline_export_json_text(
+            "axisline-demo",
+            _axisline_subjects_demo(),
+            _axisline_axes_demo(),
+            _axisline_shots_demo(), 12.0,
+            **_axisline_kwargs_demo(ax_bundle)))
+    print("axisline export:", ax_export_path)
+    ax_csv_path = os.path.join(
+        OUT_DIR, "film_axisline_export.csv")
+    with open(ax_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(axisline_export_csv_text(
+            "axisline-demo",
+            _axisline_subjects_demo(),
+            _axisline_axes_demo(),
+            _axisline_shots_demo(), 12.0,
+            **_axisline_kwargs_demo(ax_bundle)))
+    print("axisline export csv:", ax_csv_path)
+    ax_sheet_img = _draw_axisline_sheet(ax_good)
+    ax_sheet_path = os.path.join(
+        OUT_DIR, "film_axisline_sheet.png")
+    ax_sheet_img.save(ax_sheet_path)
+    print("axisline sheet:", ax_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
