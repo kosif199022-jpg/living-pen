@@ -1404,6 +1404,19 @@ from film_check import (
     stepbill_report,
     stepbill_text,
     STEPBILL_GUARANTEES,
+    revdeck_compile,
+    revdeck_at,
+    revdeck_png_bytes,
+    revdeck_svg_text,
+    revdeck_chapters_text,
+    revdeck_manifest_text,
+    revdeck_export_json_text,
+    revdeck_export_csv_text,
+    revdeck_plan,
+    revdeck_check,
+    revdeck_report,
+    revdeck_text,
+    REVDECK_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -24432,6 +24445,111 @@ def _draw_stepbill_sheet(good):
 
 
 
+def _revdeck_cards_demo():
+    rows = [
+        ("c-home", "home screenshot", "screenshot",
+         "media/home.png", "ana"),
+        ("c-cut", "cut video", "video",
+         "media/cut.mp4", "omar"),
+        ("c-grade", "grade before after",
+         "before_after", "media/grade.png", "ana"),
+        ("c-live", "live preview link", "live_link",
+         "https://example.invalid/preview", "omar"),
+        ("c-title", "title screenshot", "screenshot",
+         "media/title.png", "ana"),
+        ("c-end", "end card video", "video",
+         "media/end.mp4", "omar")]
+    return [{"id": cid, "label": label, "kind": kind,
+             "revision": "a1b2c3", "media_ref": media,
+             "assignee": assignee,
+             "project": "pen-film"}
+            for cid, label, kind, media, assignee
+            in rows]
+
+
+def _revdeck_decisions_demo():
+    return [{"card": row["id"], "verdict": "approve",
+             "revision": "a1b2c3", "note": "ship it",
+             "reviewer": "owner"}
+            for row in _revdeck_cards_demo()]
+
+
+def _revdeck_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "every approval names its revision"},
+            {"start_s": 6, "end_s": 12,
+             "text": "old approvals never carry over"}]
+
+
+def _revdeck_kwargs_demo(bundle):
+    return {"captions": bundle["captions"],
+            "current_revision":
+                bundle["current_revision"]}
+
+
+
+def _revdeck_bundle(**over):
+    bundle = {"deck": {"name": "revdeck-demo"},
+              "licence": "contract-only",
+              "title": "revdeck-demo",
+              "cards": _revdeck_cards_demo(),
+              "decisions": _revdeck_decisions_demo(),
+              "duration_s": 12.0,
+              "current_revision": "a1b2c3",
+              "captions": _revdeck_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = revdeck_compile(
+            bundle["title"], bundle["cards"],
+            bundle["decisions"], bundle["duration_s"],
+            **_revdeck_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_revdeck():
+    return {"plan": revdeck_plan(
+        _revdeck_bundle())}
+
+
+def bad_revdeck():
+    return {"plan": revdeck_plan(
+        _revdeck_bundle(licence="MIT",
+                        captions=[]))}
+
+
+def warn_revdeck():
+    cards = _revdeck_cards_demo()
+    for row in cards:
+        row["label"] = ""
+    return {"plan": revdeck_plan(
+        _revdeck_bundle(cards=cards))}
+
+
+def _draw_revdeck_sheet(good):
+    """Card columns + verdict lanes + guarantees."""
+    import io
+    bundle = _revdeck_bundle()
+    strip = Image.open(io.BytesIO(
+        revdeck_png_bytes(
+            "revdeck-demo",
+            _revdeck_cards_demo(),
+            _revdeck_decisions_demo(), 12.0,
+            **_revdeck_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in REVDECK_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -31786,7 +31904,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 152
+    assert _fc_src.count("return _gate_report(") == 153
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -32046,7 +32164,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 143
+    assert _gt_src.count("return _gate_text(") == 144
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -32334,7 +32452,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 131
+    assert _gp_src.count("return _gate_plan(") == 132
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -32736,7 +32854,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 131
+    assert _gc_src.count("return _gate_check(") == 132
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -33148,8 +33266,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 149
-    assert _ga_src.count("errors_first=True") == 85
+    assert _ga_src.count("return _gate_apply_accepted(") == 150
+    assert _ga_src.count("errors_first=True") == 86
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -33600,7 +33718,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 131
+    assert _ge_src.count("return _gate_evaluate(") == 132
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -34063,7 +34181,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 151
+    assert _gcov_src.count("return _gate_coverage(") == 152
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -34112,7 +34230,8 @@ def main():
                             "scriptbreak_coverage",
                             "slatelog_coverage",
                             "contmem_coverage",
-                            "stepbill_coverage")
+                            "stepbill_coverage",
+                            "revdeck_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -34609,8 +34728,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 84
-    assert _gfn_src.count("return _gate_normalise(") == 75
+        "add = _gate_finding_adder_declared(findings)") == 85
+    assert _gfn_src.count("return _gate_normalise(") == 76
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -35592,7 +35711,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 149
+        "return _gate_apply_accepted(") == 150
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -38532,6 +38651,120 @@ def main():
         OUT_DIR, "film_stepbill_sheet.png")
     stb_sheet_img.save(stb_sheet_path)
     print("stepbill sheet:", stb_sheet_path)
+    # 196. Revdeck swipe-review revision-bound
+    # approval gate (OMrice8383/reviewdeck, MIT per
+    # listing, created 2026-11-30; house pattern
+    # keeps contract only, host outside, no code or
+    # text copied): review cards with immutable
+    # revisions, swipe verdicts approve, changes or
+    # later bound to the reviewed revision, stale
+    # approvals refused, disposable-media cleanup
+    # and a claimable export batch. Changes and
+    # undecided cards block; later only warns.
+    rd_good = good_revdeck()
+    rd_bad = bad_revdeck()
+    rd_warn = warn_revdeck()
+    for label, bundle in (("good", rd_good),
+                          ("bad", rd_bad),
+                          ("warn", rd_warn)):
+        print("revdeck", label,
+              revdeck_text(
+                  bundle["plan"]).splitlines()[0])
+    assert revdeck_check(rd_good["plan"])["ok"]
+    assert revdeck_check(
+        rd_good["plan"])["warnings"] == 0
+    assert revdeck_check(rd_bad["plan"])["errors"] == 2
+    assert revdeck_check(rd_warn["plan"])["ok"]
+    rd_rendered = rd_good["plan"]["rendered"]
+    assert rd_rendered["stats"]["cards"] == 6
+    assert rd_rendered["stats"]["decisions"] == 6
+    assert len(rd_rendered["stats"]["approved"]) == 6
+    assert rd_rendered["stats"]["export_ready"] == 6
+    assert rd_rendered["stats"]["cleanup_count"] == 6
+    assert rd_rendered["stats"]["ship_ready"]
+    assert rd_rendered["stats"][
+        "caption_coverage"] == 1.0
+    rd_bundle = _revdeck_bundle()
+    rd_at = revdeck_at(
+        "revdeck-demo", _revdeck_cards_demo(),
+        _revdeck_decisions_demo(), 12.0, "c-cut",
+        **_revdeck_kwargs_demo(rd_bundle))
+    assert rd_at["card"]["verdict"] == "approve"
+    assert rd_at["card"]["bound"]
+    rd_reports = {
+        "good": revdeck_report(rd_good["plan"]),
+        "bad": revdeck_report(rd_bad["plan"]),
+        "warn": revdeck_report(rd_warn["plan"]),
+        "at_c_cut": rd_at}
+    rd_report_path = os.path.join(
+        OUT_DIR, "film_revdeck_report.json")
+    with open(rd_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(rd_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("revdeck report:", rd_report_path)
+    rd_demo_path = os.path.join(
+        OUT_DIR, "film_revdeck_demo.json")
+    with open(rd_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(rd_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("revdeck demo:", rd_demo_path)
+    rd_svg_path = os.path.join(
+        OUT_DIR, "film_revdeck_sheet.svg")
+    with open(rd_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(revdeck_svg_text(
+            "revdeck-demo",
+            _revdeck_cards_demo(),
+            _revdeck_decisions_demo(), 12.0,
+            **_revdeck_kwargs_demo(rd_bundle)))
+    print("revdeck svg:", rd_svg_path)
+    rd_chapters_path = os.path.join(
+        OUT_DIR, "film_revdeck_chapters.txt")
+    with open(rd_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(revdeck_chapters_text(
+            "revdeck-demo",
+            _revdeck_cards_demo(),
+            _revdeck_decisions_demo(), 12.0,
+            **_revdeck_kwargs_demo(rd_bundle)))
+    print("revdeck chapters:", rd_chapters_path)
+    rd_manifest_path = os.path.join(
+        OUT_DIR, "film_revdeck_manifest.txt")
+    with open(rd_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(revdeck_manifest_text(
+            "revdeck-demo",
+            _revdeck_cards_demo(),
+            _revdeck_decisions_demo(), 12.0,
+            **_revdeck_kwargs_demo(rd_bundle)))
+    print("revdeck manifest:", rd_manifest_path)
+    rd_export_path = os.path.join(
+        OUT_DIR, "film_revdeck_export.json")
+    with open(rd_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(revdeck_export_json_text(
+            "revdeck-demo",
+            _revdeck_cards_demo(),
+            _revdeck_decisions_demo(), 12.0,
+            **_revdeck_kwargs_demo(rd_bundle)))
+    print("revdeck export:", rd_export_path)
+    rd_csv_path = os.path.join(
+        OUT_DIR, "film_revdeck_export.csv")
+    with open(rd_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(revdeck_export_csv_text(
+            "revdeck-demo",
+            _revdeck_cards_demo(),
+            _revdeck_decisions_demo(), 12.0,
+            **_revdeck_kwargs_demo(rd_bundle)))
+    print("revdeck export csv:", rd_csv_path)
+    rd_sheet_img = _draw_revdeck_sheet(rd_good)
+    rd_sheet_path = os.path.join(
+        OUT_DIR, "film_revdeck_sheet.png")
+    rd_sheet_img.save(rd_sheet_path)
+    print("revdeck sheet:", rd_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -38912,7 +39145,11 @@ def main():
                  stb_report_path, stb_demo_path,
                  stb_svg_path, stb_chapters_path,
                  stb_manifest_path, stb_ledger_path,
-                 stb_csv_path, stb_sheet_path):
+                 stb_csv_path, stb_sheet_path,
+                 rd_report_path, rd_demo_path,
+                 rd_svg_path, rd_chapters_path,
+                 rd_manifest_path, rd_export_path,
+                 rd_csv_path, rd_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
