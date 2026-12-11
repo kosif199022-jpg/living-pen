@@ -1534,6 +1534,19 @@ from film_check import (
     rigbridge_report,
     rigbridge_text,
     RIGBRIDGE_GUARANTEES,
+    toontime_compile,
+    toontime_at,
+    toontime_png_bytes,
+    toontime_svg_text,
+    toontime_chapters_text,
+    toontime_manifest_text,
+    toontime_export_json_text,
+    toontime_export_csv_text,
+    toontime_plan,
+    toontime_check,
+    toontime_report,
+    toontime_text,
+    TOONTIME_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -25924,6 +25937,129 @@ def _draw_rigbridge_sheet(good):
     return img
 
 
+def _toontime_actions_demo():
+    return [
+        {"id": "hop", "label": "Ball hop", "actor": "ball",
+         "start_frame": 0, "end_frame": 48,
+         "phases": {"anticipation": 8, "action": 24,
+                    "overshoot": 6, "settle": 10},
+         "exposure": "twos", "easing": "ease_out",
+         "from_xy": (100, 800), "to_xy": (500, 800),
+         "arc": 180, "squash": 0.35, "smear": True},
+        {"id": "slide", "label": "Crate slide",
+         "actor": "crate", "start_frame": 48,
+         "end_frame": 120,
+         "phases": {"anticipation": 12, "action": 48,
+                    "overshoot": 4, "settle": 8},
+         "exposure": "threes", "easing": "ease_in_out",
+         "from_xy": (200, 900), "to_xy": (800, 900),
+         "arc": 0, "squash": 0.15},
+        {"id": "flutter", "label": "Flag flutter",
+         "actor": "flag", "start_frame": 120,
+         "end_frame": 192,
+         "phases": {"anticipation": 10, "action": 40,
+                    "overshoot": 10, "settle": 12},
+         "exposure": "ones", "easing": "ease_in_out",
+         "from_xy": (300, 400), "to_xy": (700, 420),
+         "arc": 60, "squash": 0.1, "moving_hold": True},
+        {"id": "drop", "label": "Ball drop", "actor": "ball",
+         "start_frame": 192, "end_frame": 288,
+         "phases": {"anticipation": 16, "action": 48,
+                    "overshoot": 16, "settle": 16},
+         "exposure": "twos", "easing": "ease_in",
+         "from_xy": (500, 300), "to_xy": (500, 820),
+         "arc": 0, "squash": 0.4, "smear": True}]
+
+
+def _toontime_probes_demo():
+    return [{"action": "hop", "frame": 4,
+             "expect_phase": "anticipation"},
+            {"action": "hop", "frame": 20,
+             "expect_phase": "action",
+             "expect_x": 368.0, "expect_y": 624.9},
+            {"action": "slide", "frame": 84,
+             "expect_phase": "action",
+             "expect_x": 506.3, "expect_y": 900.0},
+            {"action": "drop", "frame": 280,
+             "expect_phase": "settle"}]
+
+
+def _toontime_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "the harbour wakes at dawn"},
+            {"start_s": 6, "end_s": 12,
+             "text": "every line tells a story"}]
+
+
+def _toontime_kwargs_demo(bundle):
+    return {"probes": bundle["probes"],
+            "captions": bundle["captions"],
+            "fps": bundle["fps"],
+            "width": bundle["width"],
+            "height": bundle["height"],
+            "hold_min": bundle["hold_min"]}
+
+
+
+def _toontime_bundle(**over):
+    bundle = {"board": {"name": "toontime-demo"},
+              "licence": "contract-only",
+              "title": "toontime-demo",
+              "actions": _toontime_actions_demo(),
+              "duration_s": 12.0,
+              "probes": _toontime_probes_demo(),
+              "captions": _toontime_captions_demo(),
+              "fps": 24, "width": 1080,
+              "height": 1920, "hold_min": 4,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = toontime_compile(
+            bundle["title"], bundle["actions"],
+            bundle["duration_s"],
+            **_toontime_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_toontime():
+    return {"plan": toontime_plan(_toontime_bundle())}
+
+
+def bad_toontime():
+    return {"plan": toontime_plan(
+        _toontime_bundle(licence="MIT", captions=[]))}
+
+
+def warn_toontime():
+    actions = _toontime_actions_demo()
+    actions[-1]["label"] = ""
+    return {"plan": toontime_plan(
+        _toontime_bundle(actions=actions))}
+
+
+def _draw_toontime_sheet(good):
+    """Toontime sheet + guarantees."""
+    import io
+    bundle = _toontime_bundle()
+    strip = Image.open(io.BytesIO(
+        toontime_png_bytes(
+            "toontime-demo", _toontime_actions_demo(),
+            12.0, **_toontime_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in TOONTIME_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -33278,7 +33414,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 162
+    assert _fc_src.count("return _gate_report(") == 163
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -33538,7 +33674,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 153
+    assert _gt_src.count("return _gate_text(") == 154
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -33826,7 +33962,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 141
+    assert _gp_src.count("return _gate_plan(") == 142
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -34228,7 +34364,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 141
+    assert _gc_src.count("return _gate_check(") == 142
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -34640,8 +34776,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 159
-    assert _ga_src.count("errors_first=True") ==95
+    assert _ga_src.count("return _gate_apply_accepted(") == 160
+    assert _ga_src.count("errors_first=True") ==96
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -35092,7 +35228,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 141
+    assert _ge_src.count("return _gate_evaluate(") == 142
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -35555,7 +35691,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 161
+    assert _gcov_src.count("return _gate_coverage(") == 162
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -35614,7 +35750,8 @@ def main():
                             "flabridge_coverage",
                             "codeframe_coverage",
                             "frameeval_coverage",
-                            "rigbridge_coverage")
+                            "rigbridge_coverage",
+                            "toontime_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -36111,8 +36248,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 94
-    assert _gfn_src.count("return _gate_normalise(") ==85
+        "add = _gate_finding_adder_declared(findings)") == 95
+    assert _gfn_src.count("return _gate_normalise(") ==86
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -37094,7 +37231,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 159
+        "return _gate_apply_accepted(") == 160
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -41299,6 +41436,123 @@ def main():
         OUT_DIR, "film_rigbridge_sheet.png")
     rb_sheet_img.save(rb_sheet_path)
     print("rigbridge sheet:", rb_sheet_path)
+    # 206. Toontime cartoon timing model
+    # contract gate (denerFernandes/animeStudio,
+    # MIT verified, 14 stars; deterministic
+    # cartoon engine, STUDIED 263 queued slice
+    # cartoon timing model; house pattern
+    # contract only, host outside, no code or
+    # text copied): per-action timing charts
+    # with anticipation/action/overshoot/settle
+    # phases, exposure on ones/twos/threes with
+    # held frames, computed easing spacing
+    # positions on arcs, velocity-tied squash,
+    # same-actor overlap checks, probes
+    # verified against the computed model.
+    tt_good = good_toontime()
+    tt_bad = bad_toontime()
+    tt_warn = warn_toontime()
+    for label, bundle in (("good", tt_good),
+                          ("bad", tt_bad),
+                          ("warn", tt_warn)):
+        print("toontime", label,
+              toontime_text(
+                  bundle["plan"]).splitlines()[0])
+    assert toontime_check(tt_good["plan"])["ok"]
+    assert toontime_check(
+        tt_good["plan"])["warnings"] == 0
+    assert toontime_check(tt_bad["plan"])["errors"] == 2
+    assert toontime_check(tt_warn["plan"])["ok"]
+    assert toontime_check(
+        tt_warn["plan"])["warnings"] == 1
+    tt_rendered = tt_good["plan"]["rendered"]
+    assert tt_rendered["stats"]["actions"] == 4
+    assert tt_rendered["stats"]["actors"] == 3
+    assert tt_rendered["stats"]["drawings"] == 168
+    assert tt_rendered["stats"]["held_frames"] == 120
+    assert tt_rendered["stats"]["total_frames"] == 288
+    assert tt_rendered["stats"]["probes_passed"] == 4
+    assert tt_rendered["stats"]["ship_ready"]
+    assert tt_rendered["stats"][
+        "caption_coverage"] == 1.0
+    tt_bundle = _toontime_bundle()
+    tt_at = toontime_at(
+        "toontime-demo", _toontime_actions_demo(),
+        12.0, 20, **_toontime_kwargs_demo(tt_bundle))
+    tt_hop = [row for row in tt_at["active"]
+              if row["action"] == "hop"][0]
+    assert tt_hop["phase"] == "action"
+    assert abs(tt_hop["x"] - 368.0) < 0.1
+    assert abs(tt_hop["y"] - 624.9) < 0.1
+    assert tt_hop["held_frame"] == 20
+    tt_again = toontime_at(
+        "toontime-demo", _toontime_actions_demo(),
+        12.0, 20, **_toontime_kwargs_demo(tt_bundle))
+    assert tt_again["sha256"] == tt_at["sha256"]
+    tt_reports = {
+        "good": toontime_report(tt_good["plan"]),
+        "bad": toontime_report(tt_bad["plan"]),
+        "warn": toontime_report(tt_warn["plan"]),
+        "at_20": tt_at}
+    tt_report_path = os.path.join(
+        OUT_DIR, "film_toontime_report.json")
+    with open(tt_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(tt_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("toontime report:", tt_report_path)
+    tt_demo_path = os.path.join(
+        OUT_DIR, "film_toontime_demo.json")
+    with open(tt_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(tt_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("toontime demo:", tt_demo_path)
+    tt_svg_path = os.path.join(
+        OUT_DIR, "film_toontime_sheet.svg")
+    with open(tt_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(toontime_svg_text(
+            "toontime-demo", _toontime_actions_demo(),
+            12.0, **_toontime_kwargs_demo(tt_bundle)))
+    print("toontime svg:", tt_svg_path)
+    tt_chapters_path = os.path.join(
+        OUT_DIR, "film_toontime_chapters.txt")
+    with open(tt_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(toontime_chapters_text(
+            "toontime-demo", _toontime_actions_demo(),
+            12.0, **_toontime_kwargs_demo(tt_bundle)))
+    print("toontime chapters:", tt_chapters_path)
+    tt_manifest_path = os.path.join(
+        OUT_DIR, "film_toontime_manifest.txt")
+    with open(tt_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(toontime_manifest_text(
+            "toontime-demo", _toontime_actions_demo(),
+            12.0, **_toontime_kwargs_demo(tt_bundle)))
+    print("toontime manifest:", tt_manifest_path)
+    tt_export_path = os.path.join(
+        OUT_DIR, "film_toontime_export.json")
+    with open(tt_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(toontime_export_json_text(
+            "toontime-demo", _toontime_actions_demo(),
+            12.0, **_toontime_kwargs_demo(tt_bundle)))
+    print("toontime export:", tt_export_path)
+    tt_csv_path = os.path.join(
+        OUT_DIR, "film_toontime_export.csv")
+    with open(tt_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(toontime_export_csv_text(
+            "toontime-demo", _toontime_actions_demo(),
+            12.0, **_toontime_kwargs_demo(tt_bundle)))
+    print("toontime export csv:", tt_csv_path)
+    tt_sheet_img = _draw_toontime_sheet(tt_good)
+    tt_sheet_path = os.path.join(
+        OUT_DIR, "film_toontime_sheet.png")
+    tt_sheet_img.save(tt_sheet_path)
+    print("toontime sheet:", tt_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -41715,7 +41969,11 @@ def main():
                  rb_report_path, rb_demo_path,
                  rb_svg_path, rb_chapters_path,
                  rb_manifest_path, rb_export_path,
-                 rb_csv_path, rb_sheet_path):
+                 rb_csv_path, rb_sheet_path,
+                 tt_report_path, tt_demo_path,
+                 tt_svg_path, tt_chapters_path,
+                 tt_manifest_path, tt_export_path,
+                 tt_csv_path, tt_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
