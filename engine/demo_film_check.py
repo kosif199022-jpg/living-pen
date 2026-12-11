@@ -1132,6 +1132,17 @@ from film_check import (
     pincel_report,
     pincel_text,
     PINCEL_GUARANTEES,
+    storycanvas_compile,
+    storycanvas_at,
+    storycanvas_png_bytes,
+    storycanvas_svg_text,
+    storycanvas_chapters_text,
+    storycanvas_manifest_text,
+    storycanvas_plan,
+    storycanvas_check,
+    storycanvas_report,
+    storycanvas_text,
+    STORYCANVAS_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -21318,6 +21329,119 @@ def _draw_pincel_sheet(good):
 
 
 
+def _storycanvas_nodes_demo():
+    return [
+        {"id": "start", "label": "begin",
+         "kind": "start", "x": 20, "y": 300,
+         "width": 140, "height": 90, "duration_s": 0},
+        {"id": "opening", "label": "opening shot",
+         "kind": "shot", "x": 220, "y": 290,
+         "width": 220, "height": 140, "duration_s": 2},
+        {"id": "choice", "label": "choose path",
+         "kind": "decision", "x": 500, "y": 300,
+         "width": 180, "height": 120, "duration_s": 1},
+        {"id": "left", "label": "left path",
+         "kind": "shot", "x": 740, "y": 140,
+         "width": 220, "height": 140, "duration_s": 2},
+        {"id": "right", "label": "right path",
+         "kind": "shot", "x": 740, "y": 460,
+         "width": 220, "height": 140, "duration_s": 2},
+        {"id": "finale", "label": "finale",
+         "kind": "end", "x": 1020, "y": 300,
+         "width": 140, "height": 90, "duration_s": 0}]
+
+
+def _storycanvas_edges_demo():
+    return [
+        {"id": "e1", "from": "start", "to": "opening",
+         "kind": "flow", "label": "open"},
+        {"id": "e2", "from": "opening", "to": "choice",
+         "kind": "flow", "label": "decide"},
+        {"id": "e3", "from": "choice", "to": "left",
+         "kind": "branch", "label": "go left"},
+        {"id": "e4", "from": "choice", "to": "right",
+         "kind": "branch", "label": "go right"},
+        {"id": "e5", "from": "left", "to": "finale",
+         "kind": "merge", "label": "join left"},
+        {"id": "e6", "from": "right", "to": "finale",
+         "kind": "merge", "label": "join right"}]
+
+
+def _storycanvas_captions_demo():
+    return [{"start_s": 0, "end_s": 3.5,
+             "text": "opening choice paths"},
+            {"start_s": 3.5, "end_s": 7,
+             "text": "left right finale"}]
+
+
+def _storycanvas_kwargs_demo(bundle):
+    return {"captions": bundle["captions"],
+            "canvas": bundle["canvas"]}
+
+
+def _storycanvas_bundle(**over):
+    bundle = {"board": {"name": "board-demo"},
+              "licence": "contract-only",
+              "title": "board-demo",
+              "nodes": _storycanvas_nodes_demo(),
+              "edges": _storycanvas_edges_demo(),
+              "duration_s": 7.0,
+              "captions": _storycanvas_captions_demo(),
+              "canvas": {"width": 1200, "height": 700},
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = storycanvas_compile(
+            bundle["title"], bundle["nodes"],
+            bundle["edges"], bundle["duration_s"],
+            **_storycanvas_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_storycanvas():
+    return {"plan": storycanvas_plan(
+        _storycanvas_bundle())}
+
+
+def bad_storycanvas():
+    return {"plan": storycanvas_plan(
+        _storycanvas_bundle(licence="MIT",
+                            captions=[]))}
+
+
+def warn_storycanvas():
+    nodes = _storycanvas_nodes_demo()
+    for node in nodes:
+        node["label"] = ""
+    return {"plan": storycanvas_plan(
+        _storycanvas_bundle(nodes=nodes))}
+
+
+def _draw_storycanvas_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _storycanvas_bundle()
+    strip = Image.open(io.BytesIO(
+        storycanvas_png_bytes(
+            "board-demo", _storycanvas_nodes_demo(),
+            _storycanvas_edges_demo(), 7.0,
+            **_storycanvas_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in STORYCANVAS_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -28671,7 +28795,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 130
+    assert _fc_src.count("return _gate_report(") == 131
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -28931,7 +29055,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 121
+    assert _gt_src.count("return _gate_text(") == 122
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -29219,7 +29343,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 109
+    assert _gp_src.count("return _gate_plan(") == 110
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -29621,7 +29745,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 109
+    assert _gc_src.count("return _gate_check(") == 110
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -30033,8 +30157,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 127
-    assert _ga_src.count("errors_first=True") == 63
+    assert _ga_src.count("return _gate_apply_accepted(") == 128
+    assert _ga_src.count("errors_first=True") == 64
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -30485,7 +30609,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 109
+    assert _ge_src.count("return _gate_evaluate(") == 110
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -30948,7 +31072,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 129
+    assert _gcov_src.count("return _gate_coverage(") == 130
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -30975,7 +31099,8 @@ def main():
                           "pixvec_coverage",
                           "cinedeck_coverage",
                           "gridforge_coverage",
-                          "pincel_coverage")
+                          "pincel_coverage",
+                          "storycanvas_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -31472,8 +31597,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 62
-    assert _gfn_src.count("return _gate_normalise(") == 53
+        "add = _gate_finding_adder_declared(findings)") == 63
+    assert _gfn_src.count("return _gate_normalise(") == 54
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -32455,7 +32580,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 127
+        "return _gate_apply_accepted(") == 128
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -33021,6 +33146,97 @@ def main():
         OUT_DIR, "film_pincel_sheet.png")
     pc_sheet_img.save(pc_sheet_path)
     print("pincel sheet:", pc_sheet_path)
+    # 174. Storycanvas storyboard node-canvas gate
+    # (ganbo-gab/open-storyboard-canvas licence
+    # unverified, contract only): declared canvas
+    # nodes + typed edges compiled into a validated
+    # node graph with timeline tiling.
+    sc_good = good_storycanvas()
+    sc_bad = bad_storycanvas()
+    sc_warn = warn_storycanvas()
+    for label, bundle in (("good", sc_good),
+                          ("bad", sc_bad),
+                          ("warn", sc_warn)):
+        print("storycanvas", label,
+              storycanvas_text(
+                  bundle["plan"]).splitlines()[0])
+    assert storycanvas_check(sc_good["plan"])["ok"]
+    assert storycanvas_check(
+        sc_good["plan"])["warnings"] == 0
+    assert storycanvas_check(sc_bad["plan"])["errors"] == 2
+    assert storycanvas_check(sc_warn["plan"])["ok"]
+    sc_rendered = sc_good["plan"]["rendered"]
+    assert sc_rendered["stats"]["nodes"] == 6
+    assert sc_rendered["stats"]["edges"] == 6
+    assert sc_rendered["stats"]["order"] == [
+        "start", "opening", "choice", "left",
+        "right", "finale"]
+    assert sc_rendered["stats"]["longest_path_s"] == 5.0
+    assert sc_rendered["stats"]["timeline_s"] == 7.0
+    assert sc_rendered["stats"][
+        "caption_coverage"] == 1.0
+    assert sc_rendered["stats"]["overlap_count"] == 0
+    assert sc_rendered["stats"]["crossings"] == 0
+    sc_bundle = _storycanvas_bundle()
+    sc_at = storycanvas_at(
+        "board-demo", _storycanvas_nodes_demo(),
+        _storycanvas_edges_demo(), 7.0, 2.5,
+        **_storycanvas_kwargs_demo(sc_bundle))
+    assert sc_at["node"] == "choice"
+    assert sc_at["kind"] == "decision"
+    assert sc_at["step"] == 2
+    assert sc_at["progress"] == 0.5
+    sc_reports = {
+        "good": storycanvas_report(sc_good["plan"]),
+        "bad": storycanvas_report(sc_bad["plan"]),
+        "warn": storycanvas_report(sc_warn["plan"]),
+        "at_2_5s": sc_at}
+    sc_report_path = os.path.join(
+        OUT_DIR, "film_storycanvas_report.json")
+    with open(sc_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(sc_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("storycanvas report:", sc_report_path)
+    sc_demo_path = os.path.join(
+        OUT_DIR, "film_storycanvas_demo.json")
+    with open(sc_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(sc_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("storycanvas demo:", sc_demo_path)
+    sc_svg_path = os.path.join(
+        OUT_DIR, "film_storycanvas_graph.svg")
+    with open(sc_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(storycanvas_svg_text(
+            "board-demo", _storycanvas_nodes_demo(),
+            _storycanvas_edges_demo(), 7.0,
+            **_storycanvas_kwargs_demo(sc_bundle)))
+    print("storycanvas svg:", sc_svg_path)
+    sc_chapters_path = os.path.join(
+        OUT_DIR, "film_storycanvas_chapters.txt")
+    with open(sc_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(storycanvas_chapters_text(
+            "board-demo", _storycanvas_nodes_demo(),
+            _storycanvas_edges_demo(), 7.0,
+            **_storycanvas_kwargs_demo(sc_bundle)))
+    print("storycanvas chapters:", sc_chapters_path)
+    sc_manifest_path = os.path.join(
+        OUT_DIR, "film_storycanvas_manifest.txt")
+    with open(sc_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(storycanvas_manifest_text(
+            "board-demo", _storycanvas_nodes_demo(),
+            _storycanvas_edges_demo(), 7.0,
+            **_storycanvas_kwargs_demo(sc_bundle)))
+    print("storycanvas manifest:", sc_manifest_path)
+    sc_sheet_img = _draw_storycanvas_sheet(sc_good)
+    sc_sheet_path = os.path.join(
+        OUT_DIR, "film_storycanvas_sheet.png")
+    sc_sheet_img.save(sc_sheet_path)
+    print("storycanvas sheet:", sc_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -33324,7 +33540,10 @@ def main():
                  gf_manifest_path, gf_sheet_path,
                  pc_report_path, pc_demo_path,
                  pc_svg_path, pc_chapters_path,
-                 pc_manifest_path, pc_sheet_path):
+                 pc_manifest_path, pc_sheet_path,
+                 sc_report_path, sc_demo_path,
+                 sc_svg_path, sc_chapters_path,
+                 sc_manifest_path, sc_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
