@@ -1,0 +1,35 @@
+# keeplist keeplist-demo 2.000s 12fps confirmed True loop True marks 6 frames 24 lost 4 repaired 3 probes 3/3 ship True captions 100% sha 67f65ba3d8f6f3e7
+mark brow_mark face Brow mark
+mark cheek_mole face Cheek mole
+mark braid_tip body Braid tip
+mark boot_stripe body Boot stripe
+mark satchel_clasp prop Satchel clasp
+mark coat_red colour Coat red
+frame f0 Frame 0 t 0.000s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f1 Frame 1 t 0.083s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f2 Frame 2 t 0.167s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f3 Frame 3 t 0.250s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f4 Frame 4 t 0.333s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f5 Frame 5 t 0.417s present 5 lost cheek_mole foot 100.0 repaired f4 untouched 0.97
+frame f6 Frame 6 t 0.500s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f7 Frame 7 t 0.583s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f8 Frame 8 t 0.667s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f9 Frame 9 t 0.750s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f10 Frame 10 t 0.833s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f11 Frame 11 t 0.917s present 4 lost boot_stripe,satchel_clasp foot 100.0 repaired f10 untouched 0.96
+frame f12 Frame 12 t 1.000s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f13 Frame 13 t 1.083s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f14 Frame 14 t 1.167s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f15 Frame 15 t 1.250s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f16 Frame 16 t 1.333s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f17 Frame 17 t 1.417s present 5 lost braid_tip foot 100.0 repaired f16 untouched 0.98
+frame f18 Frame 18 t 1.500s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f19 Frame 19 t 1.583s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f20 Frame 20 t 1.667s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f21 Frame 21 t 1.750s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f22 Frame 22 t 1.833s present 6 lost none foot 100.0 repaired none untouched 1.00
+frame f23 Frame 23 t 1.917s present 6 lost none foot 100.0 repaired none untouched 1.00
+probe brow_mark@0.000 passed True
+probe cheek_mole@0.417 passed True
+probe boot_stripe@0.917 passed True
+unrepaired none slide none seam ok

@@ -1,0 +1,15 @@
+# keeplist keeplist-demo 2.000s 12fps
+## kind face (2 marks)
+- brow_mark Brow mark lost in none
+- cheek_mole Cheek mole lost in f5
+## kind body (2 marks)
+- braid_tip Braid tip lost in f17
+- boot_stripe Boot stripe lost in f11
+## kind prop (1 marks)
+- satchel_clasp Satchel clasp lost in f11
+## kind colour (1 marks)
+- coat_red Coat red lost in none
+probe brow_mark@0.000 present True passed True
+probe cheek_mole@0.417 present False passed True
+probe boot_stripe@0.917 present False passed True
+frames 24 marks 6 lost 4/144 (2.8%) repaired 3 probes 3/3 captions 100%

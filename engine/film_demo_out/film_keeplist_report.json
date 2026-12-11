@@ -1,0 +1,274 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "keeplist_ready": true,
+    "complete": true,
+    "keeplist_verified": true,
+    "facts": {
+      "marks": 6,
+      "frames": 24,
+      "lost_cells": 4,
+      "loss_share": 0.027778,
+      "repaired_frames": 3,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "67f65ba3d8f6f3e724a6ef06166c00c8feaa03e4a0c014cde3270edd2856fee9"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "marks",
+        "frames",
+        "losses",
+        "repair",
+        "loop",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "marks",
+          "status": "covered",
+          "note": "confirmed keep-list, face first"
+        },
+        {
+          "stage": "frames",
+          "status": "covered",
+          "note": "id, label, t_s, present, foot"
+        },
+        {
+          "stage": "losses",
+          "status": "covered",
+          "note": "computed losses, foot slide"
+        },
+        {
+          "stage": "repair",
+          "status": "covered",
+          "note": "nearest keeper, untouched proof"
+        },
+        {
+          "stage": "loop",
+          "status": "covered",
+          "note": "seam closes, probes verified"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "keeplist: 0 error(s), 0 warning(s), keeplist_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "keeplist-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (therwn/limberpix, MIT per README footer/listings, sprite-sheet keep-list contract; house pattern contract-only, host outside, no code or skill text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "keeplist-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the timeline",
+        "hint": "caption at least half the timeline",
+        "guarantee": "exports"
+      }
+    ],
+    "waived": [],
+    "keeplist_ready": false,
+    "complete": true,
+    "keeplist_verified": true,
+    "facts": {
+      "marks": 6,
+      "frames": 24,
+      "lost_cells": 4,
+      "loss_share": 0.027778,
+      "repaired_frames": 3,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "634c99efb36ae741070f6fab733a839745ec0c3a900d68fbfe3423de4b305ee1"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "marks",
+        "frames",
+        "losses",
+        "repair",
+        "loop",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "marks",
+          "status": "covered",
+          "note": "confirmed keep-list, face first"
+        },
+        {
+          "stage": "frames",
+          "status": "covered",
+          "note": "id, label, t_s, present, foot"
+        },
+        {
+          "stage": "losses",
+          "status": "covered",
+          "note": "computed losses, foot slide"
+        },
+        {
+          "stage": "repair",
+          "status": "covered",
+          "note": "nearest keeper, untouched proof"
+        },
+        {
+          "stage": "loop",
+          "status": "covered",
+          "note": "seam closes, probes verified"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "keeplist-licence": 1,
+      "keeplist-caption-coverage": 1
+    },
+    "text": "keeplist: 2 error(s), 0 warning(s), keeplist_ready=False — BLOCKED\n[keeplist-licence] licence 'MIT' is not contract-only (therwn/limberpix, MIT per README footer/listings, sprite-sheet keep-list contract; house pattern contract-only, host outside, no code or skill text copied)\n[keeplist-caption-coverage] captions cover only 0% of the timeline"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "keeplist-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled frame(s) ['f23']",
+        "hint": "label every frame",
+        "guarantee": "frames"
+      }
+    ],
+    "waived": [],
+    "keeplist_ready": true,
+    "complete": true,
+    "keeplist_verified": true,
+    "facts": {
+      "marks": 6,
+      "frames": 24,
+      "lost_cells": 4,
+      "loss_share": 0.027778,
+      "repaired_frames": 3,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "e601a32f6b3ebc57d5d7c26217490769a8bad2f2f211dac9946d65fe83df2a67"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "marks",
+        "frames",
+        "losses",
+        "repair",
+        "loop",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "marks",
+          "status": "covered",
+          "note": "confirmed keep-list, face first"
+        },
+        {
+          "stage": "frames",
+          "status": "covered",
+          "note": "id, label, t_s, present, foot"
+        },
+        {
+          "stage": "losses",
+          "status": "covered",
+          "note": "computed losses, foot slide"
+        },
+        {
+          "stage": "repair",
+          "status": "covered",
+          "note": "nearest keeper, untouched proof"
+        },
+        {
+          "stage": "loop",
+          "status": "covered",
+          "note": "seam closes, probes verified"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "keeplist-unlabelled": 1
+    },
+    "text": "keeplist: 0 error(s), 1 warning(s), keeplist_ready=True — SHIPS\n[keeplist-unlabelled] unlabelled frame(s) ['f23']"
+  },
+  "at_0": {
+    "t_s": 0.42,
+    "frame": "f5",
+    "present": [
+      "brow_mark",
+      "braid_tip",
+      "boot_stripe",
+      "satchel_clasp",
+      "coat_red"
+    ],
+    "lost": [
+      "cheek_mole"
+    ],
+    "foot_x": 100.0,
+    "foot_y": 200.0,
+    "repaired_from": "f4",
+    "sha256": "8f63354737286047d50463d3cfb2115ec087cd8f49a2fb115ae06c3fdb658c47",
+    "title": "keeplist-demo",
+    "summary": {
+      "marks": 6,
+      "frames": 24,
+      "lost_cells": 4,
+      "loss_share": 0.027778,
+      "repaired_frames": 3,
+      "probes_passed": 3,
+      "ship_ready": true
+    }
+  }
+}

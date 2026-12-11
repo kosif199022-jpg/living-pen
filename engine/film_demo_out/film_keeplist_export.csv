@@ -1,0 +1,26 @@
+frame,label,t_s,present,lost,foot_x,repaired_from,untouched_share
+f0,Frame 0,0.0,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f1,Frame 1,0.083333,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f2,Frame 2,0.166667,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f3,Frame 3,0.25,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f4,Frame 4,0.333333,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f5,Frame 5,0.416667,brow_mark|braid_tip|boot_stripe|satchel_clasp|coat_red,cheek_mole,100.0,f4,0.97
+f6,Frame 6,0.5,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f7,Frame 7,0.583333,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f8,Frame 8,0.666667,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f9,Frame 9,0.75,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f10,Frame 10,0.833333,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f11,Frame 11,0.916667,brow_mark|cheek_mole|braid_tip|coat_red,boot_stripe|satchel_clasp,100.0,f10,0.96
+f12,Frame 12,1.0,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f13,Frame 13,1.083333,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f14,Frame 14,1.166667,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f15,Frame 15,1.25,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f16,Frame 16,1.333333,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f17,Frame 17,1.416667,brow_mark|cheek_mole|boot_stripe|satchel_clasp|coat_red,braid_tip,100.0,f16,0.98
+f18,Frame 18,1.5,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f19,Frame 19,1.583333,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f20,Frame 20,1.666667,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f21,Frame 21,1.75,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f22,Frame 22,1.833333,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+f23,Frame 23,1.916667,brow_mark|cheek_mole|braid_tip|boot_stripe|satchel_clasp|coat_red,,100.0,,1.0
+total,12,24,6,4,0.027778,3,3
