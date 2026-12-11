@@ -1573,6 +1573,19 @@ from film_check import (
     liveface_report,
     liveface_text,
     LIVEFACE_GUARANTEES,
+    keeplist_compile,
+    keeplist_at,
+    keeplist_png_bytes,
+    keeplist_svg_text,
+    keeplist_chapters_text,
+    keeplist_manifest_text,
+    keeplist_export_json_text,
+    keeplist_export_csv_text,
+    keeplist_plan,
+    keeplist_check,
+    keeplist_report,
+    keeplist_text,
+    KEEPLIST_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -26284,6 +26297,137 @@ def _draw_liveface_sheet(good):
 
 
 
+
+def _keeplist_marks_demo():
+    return [
+        {"id": "brow_mark", "label": "Brow mark",
+         "kind": "face"},
+        {"id": "cheek_mole", "label": "Cheek mole",
+         "kind": "face"},
+        {"id": "braid_tip", "label": "Braid tip",
+         "kind": "body"},
+        {"id": "boot_stripe", "label": "Boot stripe",
+         "kind": "body"},
+        {"id": "satchel_clasp", "label": "Satchel clasp",
+         "kind": "prop"},
+        {"id": "coat_red", "label": "Coat red",
+         "kind": "colour"}]
+
+
+def _keeplist_frames_demo():
+    ids = [m["id"] for m in _keeplist_marks_demo()]
+    frames = []
+    for i in range(24):
+        present = list(ids)
+        repaired, untouched = "", 1.0
+        if i == 5:
+            present.remove("cheek_mole")
+            repaired, untouched = "f4", 0.97
+        if i == 11:
+            present.remove("boot_stripe")
+            present.remove("satchel_clasp")
+            repaired, untouched = "f10", 0.96
+        if i == 17:
+            present.remove("braid_tip")
+            repaired, untouched = "f16", 0.98
+        frames.append({
+            "id": "f%d" % i, "label": "Frame %d" % i,
+            "t_s": round(i / 12.0, 6), "present": present,
+            "foot_x": 100, "foot_y": 200, "ground_y": 200,
+            "repaired_from": repaired,
+            "untouched_share": untouched})
+    return frames
+
+
+def _keeplist_probes_demo():
+    return [{"t_s": 0.0, "expect_mark": "brow_mark",
+             "expect_present": True},
+            {"t_s": round(5 / 12.0, 6),
+             "expect_mark": "cheek_mole",
+             "expect_present": False},
+            {"t_s": round(11 / 12.0, 6),
+             "expect_mark": "boot_stripe",
+             "expect_present": False}]
+
+
+def _keeplist_captions_demo():
+    return [{"start_s": 0, "end_s": 1,
+             "text": "every mark stays put"},
+            {"start_s": 1, "end_s": 2,
+             "text": "nothing lost between frames"}]
+
+
+def _keeplist_kwargs_demo(bundle):
+    return {"probes": bundle["probes"],
+            "captions": bundle["captions"],
+            "fps": bundle["fps"],
+            "confirmed": bundle["confirmed"],
+            "loop": bundle["loop"],
+            "max_foot_slide_px":
+                bundle["max_foot_slide_px"],
+            "min_untouched": bundle["min_untouched"]}
+
+
+def _keeplist_bundle(**over):
+    bundle = {"board": {"name": "keeplist-demo"},
+              "licence": "contract-only",
+              "title": "keeplist-demo",
+              "marks": _keeplist_marks_demo(),
+              "frames": _keeplist_frames_demo(),
+              "duration_s": 2.0,
+              "probes": _keeplist_probes_demo(),
+              "captions": _keeplist_captions_demo(),
+              "fps": 12, "confirmed": True, "loop": True,
+              "max_foot_slide_px": 2.0,
+              "min_untouched": 0.85,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = keeplist_compile(
+            bundle["title"], bundle["marks"],
+            bundle["frames"], bundle["duration_s"],
+            **_keeplist_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_keeplist():
+    return {"plan": keeplist_plan(_keeplist_bundle())}
+
+
+def bad_keeplist():
+    return {"plan": keeplist_plan(
+        _keeplist_bundle(licence="MIT", captions=[]))}
+
+
+def warn_keeplist():
+    frames = _keeplist_frames_demo()
+    frames[-1]["label"] = ""
+    return {"plan": keeplist_plan(
+        _keeplist_bundle(frames=frames))}
+
+
+def _draw_keeplist_sheet(good):
+    """Keeplist sheet + guarantees."""
+    import io
+    bundle = _keeplist_bundle()
+    strip = Image.open(io.BytesIO(
+        keeplist_png_bytes(
+            "keeplist-demo", _keeplist_marks_demo(),
+            _keeplist_frames_demo(), 2.0,
+            **_keeplist_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in KEEPLIST_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -33637,7 +33781,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 165
+    assert _fc_src.count("return _gate_report(") == 166
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -33897,7 +34041,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 156
+    assert _gt_src.count("return _gate_text(") == 157
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -34185,7 +34329,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 144
+    assert _gp_src.count("return _gate_plan(") == 145
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -34587,7 +34731,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 144
+    assert _gc_src.count("return _gate_check(") == 145
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -34999,8 +35143,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 162
-    assert _ga_src.count("errors_first=True") == 98
+    assert _ga_src.count("return _gate_apply_accepted(") == 163
+    assert _ga_src.count("errors_first=True") == 99
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -35451,7 +35595,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 144
+    assert _ge_src.count("return _gate_evaluate(") == 145
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -35914,7 +36058,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 164
+    assert _gcov_src.count("return _gate_coverage(") == 165
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -35976,7 +36120,8 @@ def main():
                             "rigbridge_coverage",
                             "toontime_coverage",
                             "scrubqa_coverage",
-                            "liveface_coverage")
+                            "liveface_coverage",
+                            "keeplist_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -36473,8 +36618,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 97
-    assert _gfn_src.count("return _gate_normalise(") == 88
+        "add = _gate_finding_adder_declared(findings)") == 98
+    assert _gfn_src.count("return _gate_normalise(") == 89
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -37456,7 +37601,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 162
+        "return _gate_apply_accepted(") == 163
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -42007,6 +42152,126 @@ def main():
         OUT_DIR, "film_liveface_sheet.png")
     lf_sheet_img.save(lf_sheet_path)
     print("liveface sheet:", lf_sheet_path)
+    # 209. Keeplist sprite-sheet keep-list contract
+    # gate (therwn/limberpix, MIT per README
+    # footer/listings; agent skills fixing what an
+    # image model's sprite sheet loses between frames:
+    # confirmed keep-list with face marks first, frames
+    # dropping a kept mark or sliding feet named,
+    # redraw from the nearest frame that kept it;
+    # house pattern contract only, host outside, no
+    # code, skill text or art copied): computed
+    # per-frame losses, nearest-keeper repair with
+    # untouched-pixel proof, foot-slide and loop-seam
+    # checks.
+    kp_good = good_keeplist()
+    kp_bad = bad_keeplist()
+    kp_warn = warn_keeplist()
+    for label, bundle in (("good", kp_good),
+                          ("bad", kp_bad),
+                          ("warn", kp_warn)):
+        print("keeplist", label,
+              keeplist_text(
+                  bundle["plan"]).splitlines()[0])
+    assert keeplist_check(kp_good["plan"])["ok"]
+    assert keeplist_check(
+        kp_good["plan"])["warnings"] == 0
+    assert keeplist_check(kp_bad["plan"])["errors"] == 2
+    assert keeplist_check(kp_warn["plan"])["ok"]
+    assert keeplist_check(
+        kp_warn["plan"])["warnings"] == 1
+    kp_rendered = kp_good["plan"]["rendered"]
+    assert kp_rendered["stats"]["marks"] == 6
+    assert kp_rendered["stats"]["frames"] == 24
+    assert kp_rendered["stats"]["lost_cells"] == 4
+    assert kp_rendered["stats"]["loss_share"] == 0.027778
+    assert kp_rendered["stats"]["repaired_frames"] == 3
+    assert kp_rendered["stats"]["probes_passed"] == 3
+    assert kp_rendered["stats"]["ship_ready"]
+    assert kp_rendered["stats"][
+        "caption_coverage"] == 1.0
+    kp_bundle = _keeplist_bundle()
+    kp_at = keeplist_at(
+        "keeplist-demo", _keeplist_marks_demo(),
+        _keeplist_frames_demo(), 2.0, 0.42,
+        **_keeplist_kwargs_demo(kp_bundle))
+    assert kp_at["frame"] == "f5"
+    assert kp_at["lost"] == ["cheek_mole"]
+    assert kp_at["repaired_from"] == "f4"
+    kp_again = keeplist_at(
+        "keeplist-demo", _keeplist_marks_demo(),
+        _keeplist_frames_demo(), 2.0, 0.42,
+        **_keeplist_kwargs_demo(kp_bundle))
+    assert kp_again["sha256"] == kp_at["sha256"]
+    kp_reports = {
+        "good": keeplist_report(kp_good["plan"]),
+        "bad": keeplist_report(kp_bad["plan"]),
+        "warn": keeplist_report(kp_warn["plan"]),
+        "at_0": kp_at}
+    kp_report_path = os.path.join(
+        OUT_DIR, "film_keeplist_report.json")
+    with open(kp_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(kp_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("keeplist report:", kp_report_path)
+    kp_demo_path = os.path.join(
+        OUT_DIR, "film_keeplist_demo.json")
+    with open(kp_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(kp_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("keeplist demo:", kp_demo_path)
+    kp_svg_path = os.path.join(
+        OUT_DIR, "film_keeplist_sheet.svg")
+    with open(kp_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(keeplist_svg_text(
+            "keeplist-demo", _keeplist_marks_demo(),
+            _keeplist_frames_demo(), 2.0,
+            **_keeplist_kwargs_demo(kp_bundle)))
+    print("keeplist svg:", kp_svg_path)
+    kp_chapters_path = os.path.join(
+        OUT_DIR, "film_keeplist_chapters.txt")
+    with open(kp_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(keeplist_chapters_text(
+            "keeplist-demo", _keeplist_marks_demo(),
+            _keeplist_frames_demo(), 2.0,
+            **_keeplist_kwargs_demo(kp_bundle)))
+    print("keeplist chapters:", kp_chapters_path)
+    kp_manifest_path = os.path.join(
+        OUT_DIR, "film_keeplist_manifest.txt")
+    with open(kp_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(keeplist_manifest_text(
+            "keeplist-demo", _keeplist_marks_demo(),
+            _keeplist_frames_demo(), 2.0,
+            **_keeplist_kwargs_demo(kp_bundle)))
+    print("keeplist manifest:", kp_manifest_path)
+    kp_export_path = os.path.join(
+        OUT_DIR, "film_keeplist_export.json")
+    with open(kp_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(keeplist_export_json_text(
+            "keeplist-demo", _keeplist_marks_demo(),
+            _keeplist_frames_demo(), 2.0,
+            **_keeplist_kwargs_demo(kp_bundle)))
+    print("keeplist export:", kp_export_path)
+    kp_csv_path = os.path.join(
+        OUT_DIR, "film_keeplist_export.csv")
+    with open(kp_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(keeplist_export_csv_text(
+            "keeplist-demo", _keeplist_marks_demo(),
+            _keeplist_frames_demo(), 2.0,
+            **_keeplist_kwargs_demo(kp_bundle)))
+    print("keeplist export csv:", kp_csv_path)
+    kp_sheet_img = _draw_keeplist_sheet(kp_good)
+    kp_sheet_path = os.path.join(
+        OUT_DIR, "film_keeplist_sheet.png")
+    kp_sheet_img.save(kp_sheet_path)
+    print("keeplist sheet:", kp_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -42435,7 +42700,11 @@ def main():
                  lf_report_path, lf_demo_path,
                  lf_svg_path, lf_chapters_path,
                  lf_manifest_path, lf_export_path,
-                 lf_csv_path, lf_sheet_path):
+                 lf_csv_path, lf_sheet_path,
+                 kp_report_path, kp_demo_path,
+                 kp_svg_path, kp_chapters_path,
+                 kp_manifest_path, kp_export_path,
+                 kp_csv_path, kp_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
