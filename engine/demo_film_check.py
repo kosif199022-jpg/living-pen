@@ -1165,6 +1165,17 @@ from film_check import (
     onianvil_report,
     onianvil_text,
     ONIANVIL_GUARANTEES,
+    lensblock_compile,
+    lensblock_at,
+    lensblock_png_bytes,
+    lensblock_svg_text,
+    lensblock_chapters_text,
+    lensblock_manifest_text,
+    lensblock_plan,
+    lensblock_check,
+    lensblock_report,
+    lensblock_text,
+    LENSBLOCK_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -21695,6 +21706,138 @@ def _draw_onianvil_sheet(good):
     return img
 
 
+def _lensblock_objects_demo():
+    return [
+        {"id": "hero", "label": "hero actor",
+         "kind": "actor", "position": [0, 1, 0],
+         "size": 1.8},
+        {"id": "partner", "label": "partner actor",
+         "kind": "actor", "position": [2, 1, 0],
+         "size": 1.8},
+        {"id": "lantern", "label": "lantern prop",
+         "kind": "prop", "position": [1, 0.5, 1],
+         "size": 0.8}]
+
+
+def _lensblock_cameras_demo():
+    return [
+        {"id": "camA", "label": "wide camera",
+         "keys": [
+             {"t": 0, "position": [-6, 2, 8],
+              "look_at": [0, 1, 0], "fov": 50},
+             {"t": 3, "position": [-4, 2, 7],
+              "look_at": [0, 1, 0], "fov": 46}]},
+        {"id": "camB", "label": "close camera",
+         "keys": [
+             {"t": 3, "position": [6, 2, 8],
+              "look_at": [2, 1, 0], "fov": 44},
+             {"t": 6, "position": [5, 1.8, 7],
+              "look_at": [1.5, 0.8, 0.5], "fov": 42}]}]
+
+
+def _lensblock_nodes_demo():
+    return [
+        {"id": "start", "label": "start node",
+         "kind": "start", "duration_s": 0},
+        {"id": "shot1", "label": "hero wide",
+         "kind": "shot", "duration_s": 2,
+         "camera": "camA", "subject": "hero"},
+        {"id": "move1", "label": "push in",
+         "kind": "camera-move", "duration_s": 1,
+         "camera": "camA"},
+        {"id": "shot2", "label": "partner close",
+         "kind": "shot", "duration_s": 2,
+         "camera": "camB", "subject": "partner"},
+        {"id": "cut1", "label": "hard cut",
+         "kind": "cut", "duration_s": 0},
+        {"id": "shot3", "label": "lantern insert",
+         "kind": "shot", "duration_s": 1,
+         "camera": "camB", "subject": "lantern"},
+        {"id": "end", "label": "end node",
+         "kind": "end", "duration_s": 0}]
+
+
+def _lensblock_edges_demo():
+    return [{"from": a, "to": b} for a, b in (
+        ("start", "shot1"), ("shot1", "move1"),
+        ("move1", "shot2"), ("shot2", "cut1"),
+        ("cut1", "shot3"), ("shot3", "end"))]
+
+
+def _lensblock_captions_demo():
+    return [{"start_s": 0, "end_s": 3,
+             "text": "hero waits by lantern"},
+            {"start_s": 3, "end_s": 6,
+             "text": "partner answers softly now"}]
+
+
+def _lensblock_kwargs_demo(bundle):
+    return {"captions": bundle["captions"]}
+
+
+def _lensblock_bundle(**over):
+    bundle = {"board": {"name": "lens-demo"},
+              "licence": "contract-only",
+              "title": "lens-demo",
+              "objects": _lensblock_objects_demo(),
+              "cameras": _lensblock_cameras_demo(),
+              "nodes": _lensblock_nodes_demo(),
+              "edges": _lensblock_edges_demo(),
+              "duration_s": 6.0,
+              "captions": _lensblock_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = lensblock_compile(
+            bundle["title"], bundle["objects"],
+            bundle["cameras"], bundle["nodes"],
+            bundle["edges"], bundle["duration_s"],
+            **_lensblock_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_lensblock():
+    return {"plan": lensblock_plan(_lensblock_bundle())}
+
+
+def bad_lensblock():
+    return {"plan": lensblock_plan(
+        _lensblock_bundle(licence="MIT", captions=[]))}
+
+
+def warn_lensblock():
+    objects = _lensblock_objects_demo()
+    for obj in objects:
+        obj["label"] = ""
+    return {"plan": lensblock_plan(
+        _lensblock_bundle(objects=objects))}
+
+
+def _draw_lensblock_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _lensblock_bundle()
+    strip = Image.open(io.BytesIO(
+        lensblock_png_bytes(
+            "lens-demo", _lensblock_objects_demo(),
+            _lensblock_cameras_demo(),
+            _lensblock_nodes_demo(),
+            _lensblock_edges_demo(), 6.0,
+            **_lensblock_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in LENSBLOCK_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -29049,7 +29192,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 133
+    assert _fc_src.count("return _gate_report(") == 134
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -29309,7 +29452,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 124
+    assert _gt_src.count("return _gate_text(") == 125
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -29597,7 +29740,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 112
+    assert _gp_src.count("return _gate_plan(") == 113
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -29999,7 +30142,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 112
+    assert _gc_src.count("return _gate_check(") == 113
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -30411,8 +30554,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 130
-    assert _ga_src.count("errors_first=True") == 66
+    assert _ga_src.count("return _gate_apply_accepted(") == 131
+    assert _ga_src.count("errors_first=True") == 67
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -30863,7 +31006,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 112
+    assert _ge_src.count("return _gate_evaluate(") == 113
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -31326,7 +31469,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 132
+    assert _gcov_src.count("return _gate_coverage(") == 133
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -31356,7 +31499,8 @@ def main():
                           "pincel_coverage",
                           "storycanvas_coverage",
                           "spookygroup_coverage",
-                          "onianvil_coverage")
+                          "onianvil_coverage",
+                          "lensblock_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -31853,8 +31997,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 65
-    assert _gfn_src.count("return _gate_normalise(") == 56
+        "add = _gate_finding_adder_declared(findings)") == 66
+    assert _gfn_src.count("return _gate_normalise(") == 57
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -32836,7 +32980,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 130
+        "return _gate_apply_accepted(") == 131
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -33671,6 +33815,108 @@ def main():
         OUT_DIR, "film_onianvil_sheet.png")
     oa_sheet_img.save(oa_sheet_path)
     print("onianvil sheet:", oa_sheet_path)
+    # 177. Lensblock previs graph-editing gate
+    # (LensBlock MIT per comparison listing only,
+    # licence unverified, contract only): declared
+    # previs scene compiled into graph order, camera
+    # interpolation and frustum/occlusion framing.
+    lb_good = good_lensblock()
+    lb_bad = bad_lensblock()
+    lb_warn = warn_lensblock()
+    for label, bundle in (("good", lb_good),
+                          ("bad", lb_bad),
+                          ("warn", lb_warn)):
+        print("lensblock", label,
+              lensblock_text(
+                  bundle["plan"]).splitlines()[0])
+    assert lensblock_check(lb_good["plan"])["ok"]
+    assert lensblock_check(
+        lb_good["plan"])["warnings"] == 0
+    assert lensblock_check(lb_bad["plan"])["errors"] == 2
+    assert lensblock_check(lb_warn["plan"])["ok"]
+    lb_rendered = lb_good["plan"]["rendered"]
+    assert lb_rendered["stats"]["objects"] == 3
+    assert lb_rendered["stats"]["cameras"] == 2
+    assert lb_rendered["stats"]["nodes"] == 7
+    assert lb_rendered["stats"]["shots"] == 3
+    assert lb_rendered["stats"]["framed_shots"] == 3
+    assert lb_rendered["stats"]["out_of_frame"] == []
+    assert lb_rendered["stats"]["occluded_shots"] == []
+    assert lb_rendered["stats"]["cycle"] == []
+    assert lb_rendered["stats"][
+        "caption_coverage"] == 1.0
+    assert lb_rendered["order"] == [
+        "start", "shot1", "move1", "shot2", "cut1",
+        "shot3", "end"]
+    lb_bundle = _lensblock_bundle()
+    lb_at = lensblock_at(
+        "lens-demo", _lensblock_objects_demo(),
+        _lensblock_cameras_demo(), _lensblock_nodes_demo(),
+        _lensblock_edges_demo(), 6.0, 1.0,
+        **_lensblock_kwargs_demo(lb_bundle))
+    assert lb_at["node"] == "shot1"
+    assert lb_at["camera"] == "camA"
+    assert lb_at["subject"] == "hero"
+    assert lb_at["camera_state"]["position"] == [
+        -5.333333, 2.0, 7.666667]
+    assert lb_at["progress"] == 0.5
+    lb_reports = {
+        "good": lensblock_report(lb_good["plan"]),
+        "bad": lensblock_report(lb_bad["plan"]),
+        "warn": lensblock_report(lb_warn["plan"]),
+        "at_1s": lb_at}
+    lb_report_path = os.path.join(
+        OUT_DIR, "film_lensblock_report.json")
+    with open(lb_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(lb_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("lensblock report:", lb_report_path)
+    lb_demo_path = os.path.join(
+        OUT_DIR, "film_lensblock_demo.json")
+    with open(lb_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(lb_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("lensblock demo:", lb_demo_path)
+    lb_svg_path = os.path.join(
+        OUT_DIR, "film_lensblock_stage.svg")
+    with open(lb_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(lensblock_svg_text(
+            "lens-demo", _lensblock_objects_demo(),
+            _lensblock_cameras_demo(),
+            _lensblock_nodes_demo(),
+            _lensblock_edges_demo(), 6.0,
+            **_lensblock_kwargs_demo(lb_bundle)))
+    print("lensblock svg:", lb_svg_path)
+    lb_chapters_path = os.path.join(
+        OUT_DIR, "film_lensblock_chapters.txt")
+    with open(lb_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(lensblock_chapters_text(
+            "lens-demo", _lensblock_objects_demo(),
+            _lensblock_cameras_demo(),
+            _lensblock_nodes_demo(),
+            _lensblock_edges_demo(), 6.0,
+            **_lensblock_kwargs_demo(lb_bundle)))
+    print("lensblock chapters:", lb_chapters_path)
+    lb_manifest_path = os.path.join(
+        OUT_DIR, "film_lensblock_manifest.txt")
+    with open(lb_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(lensblock_manifest_text(
+            "lens-demo", _lensblock_objects_demo(),
+            _lensblock_cameras_demo(),
+            _lensblock_nodes_demo(),
+            _lensblock_edges_demo(), 6.0,
+            **_lensblock_kwargs_demo(lb_bundle)))
+    print("lensblock manifest:", lb_manifest_path)
+    lb_sheet_img = _draw_lensblock_sheet(lb_good)
+    lb_sheet_path = os.path.join(
+        OUT_DIR, "film_lensblock_sheet.png")
+    lb_sheet_img.save(lb_sheet_path)
+    print("lensblock sheet:", lb_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -33983,7 +34229,10 @@ def main():
                  sg_manifest_path, sg_sheet_path,
                  oa_report_path, oa_demo_path,
                  oa_svg_path, oa_chapters_path,
-                 oa_manifest_path, oa_sheet_path):
+                 oa_manifest_path, oa_sheet_path,
+                 lb_report_path, lb_demo_path,
+                 lb_svg_path, lb_chapters_path,
+                 lb_manifest_path, lb_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

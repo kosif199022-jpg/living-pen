@@ -1973,6 +1973,17 @@ __all__ = [
     "onianvil_report",
     "onianvil_text",
     "onianvil_coverage",
+    "lensblock_compile",
+    "lensblock_at",
+    "lensblock_png_bytes",
+    "lensblock_svg_text",
+    "lensblock_chapters_text",
+    "lensblock_manifest_text",
+    "lensblock_plan",
+    "lensblock_check",
+    "lensblock_report",
+    "lensblock_text",
+    "lensblock_coverage",
     "A11YTARGET_GUARANTEES",
     "CLICKBLOCK_GUARANTEES",
     "FOCUSZONE_GUARANTEES",
@@ -85375,6 +85386,1160 @@ def onianvil_coverage():
          ('rendered', 'covered',
           'sheet, SVG, chapters, manifest')])
 
+
+LENSBLOCK_GUARANTEES = (
+    ("declared", "board named and licence contract-only "
+     "(LensBlock MIT per comparison listing only, "
+     "licence unverified; host stays outside, no code "
+     "copied)"),
+    ("scene", "every object/actor/prop has one id, a "
+     "label, a known kind, a 3d position and a "
+     "positive size"),
+    ("cameras", "every camera has keyframed position, "
+     "look_at and fov inside the piece; interpolation "
+     "between keys is exact and linear"),
+    ("graph", "typed shot/camera-move/cut nodes and "
+     "edges form a valid graph: known endpoints, no "
+     "self-loops, no cycles, nothing unreachable"),
+    ("framing", "each shot's subject stays inside the "
+     "camera frustum (angle vs fov/2) at start/mid/end, "
+     "unoccluded, at a measured distance"),
+    ("captioned", "caption coverage and reading "
+     "speed are measured; captions under half block"),
+    ("rendered", "top-down sheet, SVG, chapters and "
+     "manifest compiled deterministically and "
+     "hashed; tampered blocks"),
+)
+LENSBLOCK_STATUSES = ("completed", "failed")
+LENSBLOCK_MAX_ITEMS = 65536
+LENSBLOCK_OBJECT_KINDS = ("actor", "prop", "set")
+LENSBLOCK_NODE_KINDS = ("start", "shot", "camera-move",
+                        "cut", "transition", "end")
+LENSBLOCK_FOV_RANGE = (10.0, 170.0)
+LENSBLOCK_TIGHT = 0.8
+LENSBLOCK_SMALL_DEG = 2.0
+
+
+def _lensblock_num(value, what):
+    out = _gate_num_strict(value)
+    if out is None or out != out or out in (
+            float("inf"), float("-inf")):
+        raise ValueError("%s must be a finite number" % what)
+    return out
+
+
+def lensblock_compile(title, objects, cameras, nodes,
+                      edges, duration_s, captions=None):
+    """Compile a previs graph-editing contract.
+
+    Searched first: film_pipeline.storyboard_canvas_plan
+    validates provenance links only, previs_capture_plan
+    plans capture views, storycanvas_compile times a
+    2d node canvas, film_camera checks previs bundles;
+    nothing compiled a declared previs scene -- objects
+    with position/size, cameras keyframed in position/
+    look_at/fov, and a typed shot/camera-move/cut graph
+    -- into a per-shot timeline with interpolated camera
+    states and frustum/occlusion framing checks. This
+    gate does that deterministically. Structural
+    problems raise; contract violations are measured
+    in stats."""
+    import math as _math
+    title = str(title or "").strip()
+    if not title:
+        raise ValueError("lensblock title required")
+    duration = _lensblock_num(duration_s, "duration_s")
+    if duration <= 0:
+        raise ValueError("duration_s out of range")
+    for name, value in (("objects", objects),
+                        ("cameras", cameras),
+                        ("nodes", nodes),
+                        ("edges", edges),
+                        ("captions", captions)):
+        if value is not None and (
+                not isinstance(value, (list, tuple))
+                or len(value) > LENSBLOCK_MAX_ITEMS):
+            raise ValueError("%s must be a list" % name)
+
+    def _vec(value, what):
+        if isinstance(value, dict):
+            raw = (value.get("x"), value.get("y"),
+                   value.get("z"))
+        elif isinstance(value, (list, tuple)) \
+                and len(value) == 3:
+            raw = tuple(value)
+        else:
+            raise ValueError("%s must be a 3-vector" % what)
+        return [round(_lensblock_num(v, what), 6)
+                for v in raw]
+
+    def _sub(a, b):
+        return [a[i] - b[i] for i in range(3)]
+
+    def _norm(a):
+        return _math.sqrt(sum(v * v for v in a))
+
+    def _angle_deg(a, b):
+        na, nb = _norm(a), _norm(b)
+        if na == 0 or nb == 0:
+            return 180.0
+        cos = sum(a[i] * b[i] for i in range(3)) / (na * nb)
+        return _math.degrees(_math.acos(
+            max(-1.0, min(1.0, cos))))
+
+    object_rows = []
+    for index, item in enumerate(objects or []):
+        if not isinstance(item, dict):
+            raise ValueError("object must be a dict")
+        oid = str(item.get("id") or "").strip()
+        if not oid:
+            raise ValueError("object needs id")
+        size = item.get("size", item.get("radius"))
+        if isinstance(size, (list, tuple)):
+            dims = [_lensblock_num(v, "object size")
+                    for v in size]
+            radius = max(dims) / 2.0 if dims else 0.0
+        elif size is None:
+            radius = 0.5
+        else:
+            radius = _lensblock_num(size, "object size")
+        object_rows.append({
+            "index": index, "id": oid,
+            "label": str(item.get("label") or "").strip(),
+            "kind": str(item.get("kind")
+                        or "prop").strip().lower(),
+            "position": _vec(item.get("position"),
+                             "object position"),
+            "radius": round(radius, 6)})
+    objects_by_id = {}
+    for row in object_rows:
+        objects_by_id.setdefault(row["id"], row)
+
+    camera_rows = []
+    bad_cameras = []
+    for index, item in enumerate(cameras or []):
+        if not isinstance(item, dict):
+            raise ValueError("camera must be a dict")
+        cid = str(item.get("id") or "").strip()
+        if not cid:
+            raise ValueError("camera needs id")
+        keys = []
+        for entry in item.get("keys") or []:
+            if not isinstance(entry, dict):
+                raise ValueError("camera key must be a dict")
+            keys.append({
+                "t": round(_lensblock_num(
+                    entry.get("t", entry.get("time_s")),
+                    "camera key t"), 6),
+                "position": _vec(entry.get("position"),
+                                 "camera position"),
+                "look_at": _vec(entry.get("look_at"),
+                                "camera look_at"),
+                "fov": round(_lensblock_num(
+                    entry.get("fov", 50.0),
+                    "camera fov"), 6)})
+        keys.sort(key=lambda k: k["t"])
+        times = [k["t"] for k in keys]
+        bad = (not keys
+               or len(set(times)) != len(times)
+               or any(t < 0 or t > duration for t in times)
+               or any(not LENSBLOCK_FOV_RANGE[0]
+                      <= k["fov"]
+                      <= LENSBLOCK_FOV_RANGE[1]
+                      for k in keys)
+               or any(_norm(_sub(k["look_at"],
+                                 k["position"])) == 0
+                      for k in keys))
+        if bad:
+            bad_cameras.append(cid)
+        camera_rows.append({
+            "index": index, "id": cid,
+            "label": str(item.get("label") or "").strip(),
+            "keys": keys})
+    cameras_by_id = {}
+    for row in camera_rows:
+        cameras_by_id.setdefault(row["id"], row)
+
+    def _camera_state(camera, t):
+        keys = camera["keys"]
+        if not keys:
+            return None
+        if t <= keys[0]["t"]:
+            key = keys[0]
+            return {"position": list(key["position"]),
+                    "look_at": list(key["look_at"]),
+                    "fov": key["fov"]}
+        if t >= keys[-1]["t"]:
+            key = keys[-1]
+            return {"position": list(key["position"]),
+                    "look_at": list(key["look_at"]),
+                    "fov": key["fov"]}
+        for left, right in zip(keys, keys[1:]):
+            if left["t"] <= t <= right["t"]:
+                span = right["t"] - left["t"]
+                frac = (t - left["t"]) / span if span else 0.0
+                return {
+                    "position": [
+                        round(left["position"][i]
+                              + frac * (right["position"][i]
+                                        - left["position"][i]),
+                              6) for i in range(3)],
+                    "look_at": [
+                        round(left["look_at"][i]
+                              + frac * (right["look_at"][i]
+                                        - left["look_at"][i]),
+                              6) for i in range(3)],
+                    "fov": round(left["fov"] + frac
+                                 * (right["fov"]
+                                    - left["fov"]), 6)}
+        return None
+
+    node_rows = []
+    for index, item in enumerate(nodes or []):
+        if not isinstance(item, dict):
+            raise ValueError("node must be a dict")
+        nid = str(item.get("id") or "").strip()
+        if not nid:
+            raise ValueError("node needs id")
+        dur = item.get("duration_s", item.get("hold_s"))
+        if dur is None:
+            dur = 0.0
+        node_rows.append({
+            "index": index, "id": nid,
+            "label": str(item.get("label") or "").strip(),
+            "kind": str(item.get("kind")
+                        or "shot").strip().lower(),
+            "duration_s": round(_lensblock_num(
+                dur, "node duration_s"), 6),
+            "camera": str(item.get("camera")
+                          or "").strip(),
+            "subject": str(item.get("subject")
+                           or "").strip()})
+    nodes_by_id = {}
+    for row in node_rows:
+        nodes_by_id.setdefault(row["id"], row)
+
+    edge_rows = []
+    unknown_endpoints = []
+    self_loops = []
+    for index, item in enumerate(edges or []):
+        if isinstance(item, dict):
+            src = str(item.get("from")
+                      or item.get("source") or "").strip()
+            dst = str(item.get("to")
+                      or item.get("target") or "").strip()
+            label = str(item.get("label") or "").strip()
+        elif isinstance(item, (list, tuple)) \
+                and len(item) == 2:
+            src = str(item[0] or "").strip()
+            dst = str(item[1] or "").strip()
+            label = ""
+        else:
+            raise ValueError("edge must be a dict or pair")
+        edge_rows.append({"index": index, "from": src,
+                          "to": dst, "label": label})
+        if src not in nodes_by_id or dst not in nodes_by_id:
+            unknown_endpoints.append("%s>%s" % (src, dst))
+        if src == dst and src:
+            self_loops.append(src)
+
+    adjacency = {row["id"]: [] for row in node_rows}
+    indegree = {row["id"]: 0 for row in node_rows}
+    for edge in edge_rows:
+        if edge["from"] in adjacency \
+                and edge["to"] in nodes_by_id \
+                and edge["from"] != edge["to"]:
+            adjacency[edge["from"]].append(edge["to"])
+            indegree[edge["to"]] += 1
+    order = []
+    ready = [row["id"] for row in node_rows
+             if indegree[row["id"]] == 0]
+    seen_ready = set(ready)
+    indeg = dict(indegree)
+    while ready:
+        nid = ready.pop(0)
+        order.append(nid)
+        for dst in adjacency[nid]:
+            indeg[dst] -= 1
+            if indeg[dst] == 0 and dst not in seen_ready:
+                seen_ready.add(dst)
+                ready.append(dst)
+    cycle = [row["id"] for row in node_rows
+             if row["id"] not in set(order)]
+    starts = [row["id"] for row in node_rows
+              if row["kind"] == "start"] or [
+                  row["id"] for row in node_rows
+                  if indegree[row["id"]] == 0]
+    reachable = set()
+    stack = list(starts)
+    while stack:
+        nid = stack.pop()
+        if nid in reachable or nid not in adjacency:
+            continue
+        reachable.add(nid)
+        stack.extend(adjacency[nid])
+    unreachable = [row["id"] for row in node_rows
+                   if row["id"] not in reachable]
+    dead_ends = [row["id"] for row in node_rows
+                 if row["kind"] != "end"
+                 and not adjacency[row["id"]]
+                 and len(node_rows) > 1]
+    orphans = [row["id"] for row in node_rows
+               if indegree[row["id"]] == 0
+               and not adjacency[row["id"]]
+               and len(node_rows) > 1]
+
+    def _dups(rows):
+        seen = {}
+        for row in rows:
+            seen[row["id"]] = seen.get(row["id"], 0) + 1
+        return sorted(k for k, v in seen.items() if v > 1)
+
+    unknown_refs = []
+    for row in node_rows:
+        if row["camera"] and row["camera"] \
+                not in cameras_by_id:
+            unknown_refs.append(
+                "%s:camera:%s" % (row["id"], row["camera"]))
+        if row["subject"] and row["subject"] \
+                not in objects_by_id:
+            unknown_refs.append(
+                "%s:subject:%s" % (row["id"], row["subject"]))
+        if row["kind"] == "shot" and (
+                not row["camera"] or not row["subject"]):
+            unknown_refs.append(
+                "%s:shot-needs-camera+subject" % row["id"])
+
+    timeline = []
+    cursor = 0.0
+    invalid_durations = []
+    for nid in order:
+        row = nodes_by_id[nid]
+        if row["duration_s"] < 0 or (
+                row["kind"] in ("shot", "camera-move",
+                                "transition")
+                and row["duration_s"] <= 0):
+            invalid_durations.append(nid)
+        entry = {"node": nid, "kind": row["kind"],
+                 "label": row["label"],
+                 "camera": row["camera"],
+                 "subject": row["subject"],
+                 "start_s": round(cursor, 6),
+                 "end_s": round(cursor
+                                + row["duration_s"], 6),
+                 "duration_s": row["duration_s"]}
+        timeline.append(entry)
+        cursor += row["duration_s"]
+
+    framing = []
+    out_of_frame = []
+    occluded_shots = []
+    tight_framing = []
+    small_subjects = []
+    used_cameras = set()
+    used_objects = set()
+    for entry in timeline:
+        if entry["camera"]:
+            used_cameras.add(entry["camera"])
+        if entry["subject"]:
+            used_objects.add(entry["subject"])
+        if entry["kind"] != "shot":
+            continue
+        camera = cameras_by_id.get(entry["camera"])
+        subject = objects_by_id.get(entry["subject"])
+        if camera is None or subject is None:
+            continue
+        samples = []
+        for frac in (0.0, 0.5, 1.0):
+            t = entry["start_s"] + frac * entry["duration_s"]
+            state = _camera_state(camera, t)
+            if state is None:
+                continue
+            view = _sub(state["look_at"], state["position"])
+            to_subject = _sub(subject["position"],
+                              state["position"])
+            distance = _norm(to_subject)
+            angle = _angle_deg(view, to_subject)
+            angular = 2.0 * _math.degrees(_math.atan2(
+                max(subject["radius"], 0.0),
+                max(distance, 1e-9)))
+            occluders = []
+            seg = to_subject
+            seg_len2 = sum(v * v for v in seg) or 1e-9
+            for other in object_rows:
+                if other["id"] == subject["id"] \
+                        or other["radius"] <= 0:
+                    continue
+                rel = _sub(other["position"],
+                           state["position"])
+                proj = sum(rel[i] * seg[i]
+                           for i in range(3)) / seg_len2
+                if not 0.05 < proj < 0.95:
+                    continue
+                closest = [state["position"][i]
+                           + proj * seg[i] for i in range(3)]
+                if _norm(_sub(other["position"],
+                              closest)) < other["radius"]:
+                    occluders.append(other["id"])
+            samples.append({
+                "t": round(t, 6),
+                "camera_position": state["position"],
+                "look_at": state["look_at"],
+                "fov": state["fov"],
+                "distance": round(distance, 6),
+                "angle_deg": round(angle, 6),
+                "half_fov_deg": round(state["fov"] / 2.0, 6),
+                "in_frustum": angle <= state["fov"] / 2.0,
+                "subject_angular_deg": round(angular, 6),
+                "occluded_by": sorted(set(occluders))})
+        row = {"node": entry["node"],
+               "camera": entry["camera"],
+               "subject": entry["subject"],
+               "samples": samples,
+               "in_frustum": bool(samples) and all(
+                   s["in_frustum"] for s in samples),
+               "occluded": any(s["occluded_by"]
+                               for s in samples),
+               "max_angle_deg": round(max(
+                   (s["angle_deg"] for s in samples),
+                   default=0.0), 6),
+               "min_distance": round(min(
+                   (s["distance"] for s in samples),
+                   default=0.0), 6)}
+        framing.append(row)
+        if not row["in_frustum"]:
+            out_of_frame.append(entry["node"])
+        if row["occluded"]:
+            occluded_shots.append(entry["node"])
+        if any(s["in_frustum"] and s["angle_deg"]
+               > LENSBLOCK_TIGHT * s["half_fov_deg"]
+               for s in samples):
+            tight_framing.append(entry["node"])
+        if any(s["subject_angular_deg"]
+               < LENSBLOCK_SMALL_DEG for s in samples):
+            small_subjects.append(entry["node"])
+
+    caption_rows, cspans, fast_captions = [], [], []
+    for item in captions or []:
+        if not isinstance(item, dict):
+            raise ValueError("caption must be a dict")
+        start = _lensblock_num(item.get("start_s"),
+                               "caption start_s")
+        end = _lensblock_num(item.get("end_s"),
+                             "caption end_s")
+        if end <= start or start < 0:
+            raise ValueError("caption needs 0 <= start < end")
+        text = str(item.get("text") or "").strip()
+        wps = len(text.split()) / (end - start)
+        caption_rows.append({
+            "start_s": round(start, 6),
+            "end_s": round(end, 6), "text": text,
+            "words_per_s": round(wps, 6)})
+        cspans.append((max(0.0, start), min(duration, end)))
+        if wps > 4.0:
+            fast_captions.append(text[:24])
+    covered, cur = 0.0, None
+    for start, end in sorted(cspans):
+        if end <= start:
+            continue
+        if cur is None or start > cur[1]:
+            if cur is not None:
+                covered += cur[1] - cur[0]
+            cur = [start, end]
+        else:
+            cur[1] = max(cur[1], end)
+    if cur is not None:
+        covered += cur[1] - cur[0]
+
+    labels = {}
+    for row in object_rows + camera_rows + node_rows:
+        if row["label"]:
+            labels.setdefault(
+                row["label"].lower(), []).append(row["id"])
+    out = {
+        "title": title,
+        "duration_s": round(duration, 6),
+        "objects": object_rows, "cameras": camera_rows,
+        "nodes": node_rows, "edges": edge_rows,
+        "order": order, "timeline": timeline,
+        "framing": framing, "captions": caption_rows,
+        "stats": {
+            "objects": len(object_rows),
+            "cameras": len(camera_rows),
+            "nodes": len(node_rows),
+            "edges": len(edge_rows),
+            "shots": sum(1 for r in node_rows
+                         if r["kind"] == "shot"),
+            "camera_moves": sum(
+                1 for r in node_rows
+                if r["kind"] == "camera-move"),
+            "cuts": sum(1 for r in node_rows
+                        if r["kind"] == "cut"),
+            "order": list(order),
+            "cycle": cycle,
+            "unreachable": unreachable,
+            "dead_ends": dead_ends,
+            "orphans": orphans,
+            "unknown_endpoints": sorted(
+                set(unknown_endpoints)),
+            "self_loops": sorted(set(self_loops)),
+            "unknown_refs": sorted(set(unknown_refs)),
+            "unknown_object_kinds": [
+                r["id"] for r in object_rows
+                if r["kind"] not in LENSBLOCK_OBJECT_KINDS],
+            "unknown_node_kinds": [
+                r["id"] for r in node_rows
+                if r["kind"] not in LENSBLOCK_NODE_KINDS],
+            "bad_sizes": [r["id"] for r in object_rows
+                          if r["radius"] <= 0],
+            "bad_cameras": sorted(set(bad_cameras)),
+            "duplicate_objects": _dups(object_rows),
+            "duplicate_cameras": _dups(camera_rows),
+            "duplicate_nodes": _dups(node_rows),
+            "invalid_durations": invalid_durations,
+            "timeline_s": round(cursor, 6),
+            "timeline_coverage": round(
+                min(cursor, duration) / duration, 6),
+            "timeline_outside": cursor > duration + 1e-9,
+            "framed_shots": sum(1 for r in framing
+                                if r["in_frustum"]),
+            "out_of_frame": out_of_frame,
+            "occluded_shots": occluded_shots,
+            "tight_framing": tight_framing,
+            "small_subjects": small_subjects,
+            "unused_cameras": [r["id"] for r in camera_rows
+                               if r["id"]
+                               not in used_cameras],
+            "unused_objects": [r["id"] for r in object_rows
+                               if r["id"]
+                               not in used_objects],
+            "unlabelled": [r["id"] for r in
+                           object_rows + camera_rows
+                           + node_rows if not r["label"]],
+            "duplicate_labels": {
+                k: v for k, v in sorted(labels.items())
+                if len(v) > 1},
+            "caption_coverage": round(
+                covered / duration, 6),
+            "fast_captions": fast_captions,
+            "no_objects": not object_rows,
+            "no_cameras": not camera_rows,
+            "no_nodes": not node_rows,
+            "no_edges": not edge_rows}}
+    import hashlib as _hashlib
+    import json as _json
+    out["sha256"] = _hashlib.sha256(_json.dumps(
+        out, sort_keys=True,
+        separators=(",", ":")).encode()).hexdigest()
+    return out
+
+
+def lensblock_at(title, objects, cameras, nodes, edges,
+                 duration_s, time_s, **kwargs):
+    """Active node + interpolated camera + framing at
+    one time; out-of-range refused."""
+    req = lensblock_compile(title, objects, cameras,
+                            nodes, edges, duration_s,
+                            **kwargs)
+    t = _lensblock_num(time_s, "time")
+    if t < 0 or t > req["duration_s"]:
+        raise ValueError("time %ss outside 0..%ss"
+                         % (t, req["duration_s"]))
+    active = None
+    for entry in req["timeline"]:
+        if entry["start_s"] <= t < entry["end_s"] or (
+                t == req["duration_s"]
+                and entry["end_s"] == req["duration_s"]
+                and entry["start_s"] < t):
+            active = entry
+    if active is None:
+        return {"t": round(t, 6), "node": None,
+                "kind": None, "camera": None,
+                "subject": None, "camera_state": None,
+                "progress": 0.0}
+    state = None
+    for camera in req["cameras"]:
+        if camera["id"] == active["camera"] \
+                and camera["keys"]:
+            keys = camera["keys"]
+            if t <= keys[0]["t"]:
+                key = keys[0]
+                state = {"position": list(key["position"]),
+                         "look_at": list(key["look_at"]),
+                         "fov": key["fov"]}
+            elif t >= keys[-1]["t"]:
+                key = keys[-1]
+                state = {"position": list(key["position"]),
+                         "look_at": list(key["look_at"]),
+                         "fov": key["fov"]}
+            else:
+                for left, right in zip(keys, keys[1:]):
+                    if left["t"] <= t <= right["t"]:
+                        span = right["t"] - left["t"]
+                        frac = ((t - left["t"]) / span
+                                if span else 0.0)
+                        state = {
+                            "position": [
+                                round(left["position"][i]
+                                      + frac
+                                      * (right["position"][i]
+                                         - left["position"][i]),
+                                      6) for i in range(3)],
+                            "look_at": [
+                                round(left["look_at"][i]
+                                      + frac
+                                      * (right["look_at"][i]
+                                         - left["look_at"][i]),
+                                      6) for i in range(3)],
+                            "fov": round(
+                                left["fov"] + frac
+                                * (right["fov"]
+                                   - left["fov"]), 6)}
+    span = active["end_s"] - active["start_s"]
+    return {"t": round(t, 6), "node": active["node"],
+            "kind": active["kind"],
+            "camera": active["camera"] or None,
+            "subject": active["subject"] or None,
+            "camera_state": state,
+            "progress": round(
+                (t - active["start_s"]) / span, 6)
+            if span else 0.0}
+
+
+def lensblock_chapters_text(title, objects, cameras,
+                            nodes, edges, duration_s,
+                            **kwargs):
+    """One chapter line per timeline node + framing."""
+    req = lensblock_compile(title, objects, cameras,
+                            nodes, edges, duration_s,
+                            **kwargs)
+    framed = {r["node"]: r for r in req["framing"]}
+    rows = []
+    for entry in req["timeline"]:
+        row = framed.get(entry["node"])
+        rows.append(
+            "node %s %s %.3f..%.3fs camera %s subject %s "
+            "framed %s max-angle %.1f min-dist %.2f %s"
+            % (entry["node"], entry["kind"],
+               entry["start_s"], entry["end_s"],
+               entry["camera"] or "none",
+               entry["subject"] or "none",
+               row["in_frustum"] if row else "-",
+               row["max_angle_deg"] if row else 0.0,
+               row["min_distance"] if row else 0.0,
+               entry["label"]))
+    rows.append("order %s" % ">".join(req["order"]))
+    return "\n".join(rows) + "\n"
+
+
+def lensblock_manifest_text(title, objects, cameras,
+                            nodes, edges, duration_s,
+                            **kwargs):
+    """Previs manifest with graph/framing accounting."""
+    req = lensblock_compile(title, objects, cameras,
+                            nodes, edges, duration_s,
+                            **kwargs)
+    st = req["stats"]
+    rows = ["# lensblock %s %.3fs %d objects %d cameras "
+            "%d nodes %d edges %d shots framed %d "
+            "timeline %.3fs captions %.0f%% sha %s"
+            % (req["title"], req["duration_s"],
+               st["objects"], st["cameras"], st["nodes"],
+               st["edges"], st["shots"],
+               st["framed_shots"], st["timeline_s"],
+               100 * st["caption_coverage"],
+               req["sha256"][:16])]
+    for row in req["objects"]:
+        rows.append(
+            "object %s %s pos %s radius %.2f %s"
+            % (row["id"], row["kind"], row["position"],
+               row["radius"], row["label"]))
+    for row in req["cameras"]:
+        rows.append(
+            "camera %s keys %d %s %s"
+            % (row["id"], len(row["keys"]),
+               [(k["t"], k["fov"]) for k in row["keys"]],
+               row["label"]))
+    for entry in req["timeline"]:
+        rows.append(
+            "node %s %s %.3f..%.3fs camera %s subject %s"
+            % (entry["node"], entry["kind"],
+               entry["start_s"], entry["end_s"],
+               entry["camera"] or "none",
+               entry["subject"] or "none"))
+    rows.append(
+        "cycle %s unreachable %s out-of-frame %s "
+        "occluded %s"
+        % (st["cycle"] or "none",
+           st["unreachable"] or "none",
+           st["out_of_frame"] or "none",
+           st["occluded_shots"] or "none"))
+    return "\n".join(rows) + "\n"
+
+
+def lensblock_png_bytes(title, objects, cameras, nodes,
+                        edges, duration_s, **kwargs):
+    """Top-down previs sheet: objects, cameras, shots."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = lensblock_compile(title, objects, cameras,
+                            nodes, edges, duration_s,
+                            **kwargs)
+    st = req["stats"]
+    img = Image.new("RGB", (1100, 640), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    draw.text((30, 20),
+              "lensblock %s: %d objects %d cameras %d "
+              "nodes %d shots framed %d"
+              % (req["title"], st["objects"],
+                 st["cameras"], st["nodes"], st["shots"],
+                 st["framed_shots"]),
+              fill=(240, 240, 245))
+    palette = [(176, 48, 64), (62, 155, 79),
+               (242, 194, 48), (150, 110, 200),
+               (135, 206, 235), (244, 234, 216),
+               (240, 140, 60), (120, 220, 180)]
+    points = [r["position"] for r in req["objects"]]
+    for cam in req["cameras"]:
+        points += [k["position"] for k in cam["keys"]]
+        points += [k["look_at"] for k in cam["keys"]]
+    xs = [p[0] for p in points] or [0.0]
+    zs = [p[2] for p in points] or [0.0]
+    span_x = max(max(xs) - min(xs), 1.0)
+    span_z = max(max(zs) - min(zs), 1.0)
+    scale = min(560.0 / span_x, 300.0 / span_z)
+
+    def _px(pos):
+        return (80 + (pos[0] - min(xs)) * scale,
+                100 + (pos[2] - min(zs)) * scale)
+
+    draw.rectangle([40, 60, 700, 450],
+                   outline=(200, 200, 215), width=2)
+    for i, cam in enumerate(req["cameras"][:8]):
+        colour = palette[i % len(palette)]
+        path = [_px(k["position"]) for k in cam["keys"]]
+        if len(path) > 1:
+            draw.line(path, fill=colour, width=2)
+        for key in cam["keys"]:
+            cx, cy = _px(key["position"])
+            lx, ly = _px(key["look_at"])
+            draw.line([cx, cy, lx, ly], fill=colour,
+                      width=1)
+            draw.ellipse([cx - 5, cy - 5, cx + 5, cy + 5],
+                         fill=colour)
+        if path:
+            draw.text((path[0][0] + 8, path[0][1] - 6),
+                      cam["id"][:12], fill=colour)
+    for i, row in enumerate(req["objects"][:24]):
+        cx, cy = _px(row["position"])
+        r = min(max(row["radius"] * scale, 6), 26)
+        draw.ellipse([cx - r, cy - r, cx + r, cy + r],
+                     fill=palette[i % len(palette)])
+        draw.text((cx + r + 3, cy - 6), row["id"][:12],
+                  fill=(230, 230, 238))
+    y = 64
+    for entry in req["timeline"][:14]:
+        draw.text((730, y),
+                  "%s %s %.1f..%.1fs"
+                  % (entry["node"], entry["kind"],
+                     entry["start_s"], entry["end_s"]),
+                  fill=(230, 230, 238))
+        y += 22
+    total = max(req["duration_s"], st["timeline_s"],
+                0.001)
+    draw.rectangle([30, 470, 1070, 520],
+                   fill=(40, 40, 52))
+    for i, entry in enumerate(req["timeline"]):
+        tx0 = 30 + 1040 * entry["start_s"] / total
+        tx1 = 30 + 1040 * entry["end_s"] / total
+        if tx1 - tx0 < 2:
+            continue
+        draw.rectangle(
+            [tx0, 474, max(tx1 - 2, tx0 + 2), 516],
+            fill=palette[i % len(palette)])
+        if tx1 - tx0 > 52:
+            draw.text((tx0 + 4, 488),
+                      entry["node"][:12],
+                      fill=(20, 20, 28))
+    notes = [
+        "order %s" % ">".join(req["order"])[:74],
+        "cycle %s unreachable %s out-of-frame %s "
+        "occluded %s captions %.0f%%"
+        % (st["cycle"] or "none",
+           st["unreachable"] or "none",
+           st["out_of_frame"] or "none",
+           st["occluded_shots"] or "none",
+           100 * st["caption_coverage"]),
+        "lensblock sha %s" % req["sha256"][:16]]
+    y = 540
+    for note in notes:
+        draw.text((30, y), note[:78],
+                  fill=(180, 240, 200))
+        y += 24
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def lensblock_svg_text(title, objects, cameras, nodes,
+                       edges, duration_s, **kwargs):
+    """Top-down objects/cameras + timeline as SVG."""
+    req = lensblock_compile(title, objects, cameras,
+                            nodes, edges, duration_s,
+                            **kwargs)
+    st = req["stats"]
+    palette = ["#b03040", "#3e9b4f", "#f2c230",
+               "#966ec8", "#87ceeb", "#f4ead8",
+               "#f08c3c", "#78dcb4"]
+    points = [r["position"] for r in req["objects"]]
+    for cam in req["cameras"]:
+        points += [k["position"] for k in cam["keys"]]
+        points += [k["look_at"] for k in cam["keys"]]
+    xs = [p[0] for p in points] or [0.0]
+    zs = [p[2] for p in points] or [0.0]
+    span_x = max(max(xs) - min(xs), 1.0)
+    span_z = max(max(zs) - min(zs), 1.0)
+    scale = min(560.0 / span_x, 300.0 / span_z)
+
+    def _px(pos):
+        return (80 + (pos[0] - min(xs)) * scale,
+                80 + (pos[2] - min(zs)) * scale)
+
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'width="1100" height="520">',
+           '<rect width="1100" height="520" '
+           'fill="#181820"/>',
+           '<rect id="stage" x="40" y="40" width="660" '
+           'height="390" fill="none" stroke="#c8c8d7"/>']
+    for i, cam in enumerate(req["cameras"][:8]):
+        colour = palette[i % len(palette)]
+        for key in cam["keys"]:
+            cx, cy = _px(key["position"])
+            lx, ly = _px(key["look_at"])
+            out.append(
+                '<line id="view-%s" x1="%.1f" y1="%.1f" '
+                'x2="%.1f" y2="%.1f" stroke="%s"/>'
+                % (cam["id"], cx, cy, lx, ly, colour))
+            out.append(
+                '<circle id="camera-%s" cx="%.1f" '
+                'cy="%.1f" r="6" fill="%s"/>'
+                % (cam["id"], cx, cy, colour))
+    for i, row in enumerate(req["objects"][:24]):
+        cx, cy = _px(row["position"])
+        r = min(max(row["radius"] * scale, 6), 26)
+        out.append(
+            '<circle id="object-%s" cx="%.1f" cy="%.1f" '
+            'r="%.1f" fill="%s"/>'
+            % (row["id"], cx, cy, r,
+               palette[i % len(palette)]))
+        out.append(
+            '<text x="%.1f" y="%.1f" fill="#e6e6ee" '
+            'font-size="11">%s</text>'
+            % (cx + r + 3, cy + 4, row["id"]))
+    y = 60
+    for entry in req["timeline"][:14]:
+        out.append(
+            '<text x="730" y="%d" fill="#e6e6ee" '
+            'font-size="11">%s %s %.1f..%.1fs</text>'
+            % (y, entry["node"], entry["kind"],
+               entry["start_s"], entry["end_s"]))
+        y += 20
+    out.append(
+        '<text x="30" y="490" fill="#b4f0c8" '
+        'font-size="13">lensblock %s: %d objects, %d '
+        'cameras, %d nodes, %d shots framed</text>'
+        % (req["title"], st["objects"], st["cameras"],
+           st["nodes"], st["framed_shots"]))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def _lensblock_kwargs(d):
+    return {"captions": d.get("captions")}
+
+
+def _lensblock_raw_findings(d):
+    findings = []
+    add = _gate_finding_adder_declared(findings)
+    board = d.get("board") if isinstance(d, dict) else None
+    if not isinstance(board, dict) \
+            or not str(board.get("name") or "").strip():
+        add("lensblock-board-undeclared", "error",
+            "board name not declared", "declare board {name}")
+    licence = str(d.get("licence") or "").strip().lower()
+    if licence != "contract-only":
+        add("lensblock-licence", "error",
+            "licence %r is not contract-only "
+            "(LensBlock MIT per comparison listing only, "
+            "licence unverified; host outside, no code "
+            "copied)" % (d.get("licence"),),
+            "declare contract-only; no code copied")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = lensblock_compile(
+            d.get("title"), d.get("objects"),
+            d.get("cameras"), d.get("nodes"),
+            d.get("edges"), d.get("duration_s"),
+            **_lensblock_kwargs(d))
+    except (ValueError, TypeError) as exc:
+        add("lensblock-invalid-input", "error", str(exc),
+            "declare a previs scene the compiler can hold",
+            "scene")
+        proof = None
+    if proof is not None:
+        st = proof["stats"]
+        facts = {"objects": st["objects"],
+                 "cameras": st["cameras"],
+                 "nodes": st["nodes"],
+                 "shots": st["shots"],
+                 "framed_shots": st["framed_shots"],
+                 "sha256": proof["sha256"]}
+        if st["no_objects"] or st["no_cameras"] \
+                or st["no_nodes"]:
+            add("lensblock-empty-scene", "error",
+                "objects %d cameras %d nodes %d declared"
+                % (st["objects"], st["cameras"],
+                   st["nodes"]),
+                "declare objects, cameras and nodes",
+                "scene")
+        if st["duplicate_objects"] \
+                or st["duplicate_cameras"] \
+                or st["duplicate_nodes"]:
+            add("lensblock-duplicate-id", "error",
+                "duplicate object(s) %s camera(s) %s "
+                "node(s) %s"
+                % (st["duplicate_objects"],
+                   st["duplicate_cameras"],
+                   st["duplicate_nodes"]),
+                "one id per object, camera and node",
+                "scene")
+        if st["unknown_object_kinds"] \
+                or st["unknown_node_kinds"] \
+                or st["bad_sizes"]:
+            add("lensblock-bad-scene-item", "error",
+                "unknown object kind %s node kind %s "
+                "bad size %s"
+                % (st["unknown_object_kinds"],
+                   st["unknown_node_kinds"],
+                   st["bad_sizes"]),
+                "use known kinds and positive sizes",
+                "scene")
+        if st["bad_cameras"]:
+            add("lensblock-bad-camera", "error",
+                "camera(s) with missing/duplicate/outside "
+                "keys, bad fov or look_at==position: %s"
+                % (st["bad_cameras"],),
+                "keyframe cameras inside the piece",
+                "cameras")
+        if st["unknown_endpoints"] or st["self_loops"]:
+            add("lensblock-bad-edge", "error",
+                "unknown endpoint(s) %s self-loop(s) %s"
+                % (st["unknown_endpoints"],
+                   st["self_loops"]),
+                "wire edges between declared nodes",
+                "graph")
+        if st["cycle"]:
+            add("lensblock-cycle", "error",
+                "graph cycle through node(s) %s"
+                % (st["cycle"],),
+                "break the cycle; previs plays forward",
+                "graph")
+        if st["unreachable"]:
+            add("lensblock-unreachable", "error",
+                "node(s) unreachable from start: %s"
+                % (st["unreachable"],),
+                "connect every node into the graph",
+                "graph")
+        if st["unknown_refs"]:
+            add("lensblock-unknown-ref", "error",
+                "shot camera/subject reference(s): %s"
+                % (st["unknown_refs"],),
+                "point shots at declared cameras/objects",
+                "graph")
+        if st["invalid_durations"]:
+            add("lensblock-invalid-duration", "error",
+                "node(s) with bad duration: %s"
+                % (st["invalid_durations"],),
+                "shots/moves need positive duration",
+                "graph")
+        if st["out_of_frame"]:
+            add("lensblock-out-of-frame", "error",
+                "subject outside the frustum in shot(s) %s"
+                % (st["out_of_frame"],),
+                "aim or widen the camera", "framing")
+        if st["occluded_shots"]:
+            add("lensblock-occluded", "error",
+                "subject occluded in shot(s) %s"
+                % (st["occluded_shots"],),
+                "move the occluder or the camera",
+                "framing")
+        if st["timeline_outside"]:
+            add("lensblock-timeline-outside", "error",
+                "nodes run to %.3fs, outside the %.3fs "
+                "piece" % (st["timeline_s"],
+                           proof["duration_s"]),
+                "keep nodes inside the duration", "graph")
+        if st["caption_coverage"] < 0.5:
+            add("lensblock-caption-coverage", "error",
+                "captions cover only %.0f%% of the "
+                "timeline"
+                % (100 * st["caption_coverage"]),
+                "caption at least half the timeline",
+                "captioned")
+        if st["unlabelled"]:
+            add("lensblock-unlabelled", "warning",
+                "unlabelled id(s) %s" % (st["unlabelled"],),
+                "label every object, camera and node",
+                "scene")
+        if st["dead_ends"]:
+            add("lensblock-dead-end", "warning",
+                "node(s) with no outgoing edge: %s"
+                % (st["dead_ends"],),
+                "end the graph with an end node", "graph")
+        if st["orphans"]:
+            add("lensblock-orphan", "warning",
+                "isolated node(s) %s" % (st["orphans"],),
+                "connect or drop isolated nodes", "graph")
+        if st["unused_cameras"] or st["unused_objects"]:
+            add("lensblock-unused", "warning",
+                "unused camera(s) %s object(s) %s"
+                % (st["unused_cameras"],
+                   st["unused_objects"]),
+                "use or drop declared scene items",
+                "scene")
+        if st["tight_framing"]:
+            add("lensblock-tight-framing", "warning",
+                "subject near the frustum edge in %s"
+                % (st["tight_framing"],),
+                "give the subject headroom", "framing")
+        if st["small_subjects"]:
+            add("lensblock-small-subject", "warning",
+                "subject under 2 degrees in %s"
+                % (st["small_subjects"],),
+                "move closer or zoom in", "framing")
+        if st["duplicate_labels"]:
+            add("lensblock-duplicate-label", "warning",
+                "label(s) shared: %s"
+                % (st["duplicate_labels"],),
+                "one label per scene item", "scene")
+        if st["nodes"] and not st["timeline_outside"] \
+                and st["timeline_coverage"] < 0.99:
+            add("lensblock-timeline-gap", "warning",
+                "nodes cover only %.0f%% of the piece"
+                % (100 * st["timeline_coverage"]),
+                "fill the duration or accept stillness",
+                "graph")
+        if st["fast_captions"]:
+            add("lensblock-fast-caption", "warning",
+                "caption(s) over 4 words/s: %s"
+                % (st["fast_captions"],),
+                "slow captions to reading speed",
+                "captioned")
+        if complete:
+            if rendered != proof:
+                add("lensblock-rendered-mismatch",
+                    "error",
+                    "rendered lensblock compile "
+                    "differs from lensblock_compile "
+                    "output",
+                    "ship lensblock_compile(...) "
+                    "verbatim", "rendered")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in LENSBLOCK_STATUSES:
+        add("lensblock-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed", "declared")
+    elif status == "failed":
+        add("lensblock-output-failed", "error",
+            "lensblock marked failed",
+            "recompile the previs; do not ship",
+            "declared")
+    return findings, complete, verified, facts
+
+
+def _lensblock_apply_accepted(raw, accepted):
+    return _gate_apply_accepted(
+        'lensblock', raw, accepted, errors_first=True)
+
+
+def _lensblock_evaluate(d):
+    return _gate_evaluate(_lensblock_raw_findings,
+                          _lensblock_apply_accepted, d)
+
+
+def _lensblock_normalise(d):
+    return _gate_normalise(
+        d, 'lensblock',
+        ('board', 'licence', 'title', 'objects',
+         'cameras', 'nodes', 'edges', 'duration_s'),
+        _lensblock_kwargs)
+
+
+def lensblock_plan(d):
+    """Plan the lensblock gate. ``d`` is {"board":
+    {"name"}, "licence": "contract-only", "title",
+    "objects", "cameras", "nodes", "edges",
+    "duration_s", "captions", "rendered":
+    <lensblock_compile output>, "status",
+    "accepted": [...]}. Ready needs zero errors AND
+    completeness AND verification."""
+    return _gate_plan("lensblock",
+                      _lensblock_normalise,
+                      _lensblock_evaluate, d)
+
+
+def lensblock_check(plan):
+    """Validate a :func:`lensblock_plan` dict;
+    findings are re-derived, never trusted."""
+    return _gate_check("lensblock", "a",
+                       _lensblock_evaluate,
+                       lensblock_coverage, plan)
+
+
+def lensblock_report(plan):
+    """Gate result + per-code counts for one previs."""
+    return _gate_report(lensblock_check,
+                        lensblock_text, plan)
+
+
+def lensblock_text(plan):
+    """One-line summary + one line per finding."""
+    return _gate_text("lensblock",
+                      lensblock_check, plan)
+
+
+def lensblock_coverage():
+    """The seven lensblock guarantees, all enforced,
+    plus honest pipeline coverage: the Pen compiles
+    the declared previs scene itself (graph order,
+    camera interpolation, frustum/occlusion framing,
+    caption coverage); the previs host (LensBlock MIT
+    per comparison listing only, licence unverified,
+    contract only), 3d viewport, rendering and host
+    file write stay outside."""
+    return _gate_coverage(
+        LENSBLOCK_GUARANTEES,
+        [('declared', 'covered',
+          'board, contract-only licence'),
+         ('scene', 'covered',
+          'objects, kinds, positions, sizes'),
+         ('cameras', 'covered',
+          'keyframed position/look_at/fov'),
+         ('graph', 'covered',
+          'typed nodes, cycle, reachability'),
+         ('framing', 'covered',
+          'frustum angle, distance, occlusion'),
+         ('captioned', 'covered',
+          'coverage, reading speed'),
+         ('rendered', 'covered',
+          'sheet, SVG, chapters, manifest')])
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -85500,7 +86665,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      pincel=None,
                      storycanvas=None,
                      spookygroup=None,
-                     onianvil=None):
+                     onianvil=None,
+                     lensblock=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -88055,6 +89221,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if lensblock is not None:
+        bundle = lensblock
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "lensblock must be a dict with a plan")
+        for finding in lensblock_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "lensblock", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -88186,7 +89365,8 @@ def check_report(board, layers=(), shot_tests=None,
                  pincel=None,
                  storycanvas=None,
                  spookygroup=None,
-                 onianvil=None) -> dict:
+                 onianvil=None,
+                 lensblock=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -88349,7 +89529,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 pincel=pincel,
                                 storycanvas=storycanvas,
                                 spookygroup=spookygroup,
-                                onianvil=onianvil)
+                                onianvil=onianvil,
+                                lensblock=lensblock)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
