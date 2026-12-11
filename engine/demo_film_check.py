@@ -1073,6 +1073,18 @@ from film_check import (
     framecap_text,
     framecap_coverage,
     FRAMECAP_GUARANTEES,
+    layerforge_compile,
+    layerforge_at,
+    layerforge_png_bytes,
+    layerforge_svg_text,
+    layerforge_chapters_text,
+    layerforge_manifest_text,
+    layerforge_plan,
+    layerforge_check,
+    layerforge_report,
+    layerforge_text,
+    layerforge_coverage,
+    LAYERFORGE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -20680,6 +20692,159 @@ def _draw_framecap_sheet(good):
     return img
 
 
+def _layerforge_layers_demo():
+    return [
+        {"id": "hair-back", "label": "back hair",
+         "role": "hair_back", "z": 0,
+         "bbox": [200, 80, 600, 700],
+         "pivot": [500, 150], "parent": None,
+         "confidence": 0.95, "occluded": True,
+         "inpaint": True,
+         "bindings": {"angle_x": [-30, 0, -2]}},
+        {"id": "body", "label": "body", "role": "body",
+         "z": 1, "bbox": [300, 650, 400, 350],
+         "pivot": [500, 700], "parent": None,
+         "confidence": 0.97,
+         "bindings": {"breath": [0, -6, 0]}},
+        {"id": "face", "label": "face", "role": "face",
+         "z": 2, "bbox": [300, 150, 400, 450],
+         "pivot": [500, 600], "parent": "body",
+         "confidence": 0.98,
+         "bindings": {"angle_x": [40, 0, 3],
+                      "angle_y": [0, 25, 0]}},
+        {"id": "eye-left", "label": "left eye",
+         "role": "eye_left", "z": 5,
+         "bbox": [360, 320, 80, 40],
+         "pivot": [400, 340], "parent": "face",
+         "confidence": 0.96,
+         "bindings": {"eye_open": [0, 4, 0],
+                      "gaze_x": [12, 0, 0]}},
+        {"id": "eye-right", "label": "right eye",
+         "role": "eye_right", "z": 6,
+         "bbox": [560, 320, 80, 40],
+         "pivot": [600, 340], "parent": "face",
+         "confidence": 0.96,
+         "bindings": {"eye_open": [0, 4, 0],
+                      "gaze_x": [12, 0, 0]}},
+        {"id": "mouth", "label": "mouth", "role": "mouth",
+         "z": 7, "bbox": [450, 480, 100, 40],
+         "pivot": [500, 500], "parent": "face",
+         "confidence": 0.94,
+         "bindings": {"mouth_open": [0, 10, 0]}},
+        {"id": "hair-front", "label": "front hair",
+         "role": "hair_front", "z": 8,
+         "bbox": [280, 90, 440, 220],
+         "pivot": [500, 140], "parent": "face",
+         "confidence": 0.93,
+         "bindings": {"hair_sway": [20, 0, 2],
+                      "angle_x": [45, 0, 3]}}]
+
+
+def _layerforge_parameters_demo():
+    return [
+        {"id": "angle_x", "label": "head angle x",
+         "min": -30, "max": 30, "default": 0},
+        {"id": "angle_y", "label": "head angle y",
+         "min": -20, "max": 20, "default": 0},
+        {"id": "eye_open", "label": "eye open",
+         "min": 0, "max": 1, "default": 1},
+        {"id": "mouth_open", "label": "mouth open",
+         "min": 0, "max": 1, "default": 0},
+        {"id": "hair_sway", "label": "hair sway",
+         "min": -1, "max": 1, "default": 0},
+        {"id": "breath", "label": "breath",
+         "min": 0, "max": 1, "default": 0},
+        {"id": "gaze_x", "label": "gaze x",
+         "min": -1, "max": 1, "default": 0}]
+
+
+def _layerforge_poses_demo():
+    return [
+        {"id": "neutral", "label": "neutral", "at_s": 0,
+         "values": {}},
+        {"id": "speak", "label": "speaking turn",
+         "at_s": 4,
+         "values": {"mouth_open": 1, "angle_x": 30,
+                    "hair_sway": 1}},
+        {"id": "rest", "label": "rest", "at_s": 8,
+         "values": {}}]
+
+
+def _layerforge_captions_demo():
+    return [{"start_s": 0, "end_s": 4,
+             "text": "one drawing learns to speak"},
+            {"start_s": 4, "end_s": 8,
+             "text": "layers move with every word"}]
+
+
+def _layerforge_kwargs_demo(bundle):
+    return {"captions": bundle["captions"],
+            "parameters": bundle["parameters"],
+            "poses": bundle["poses"]}
+
+
+def _layerforge_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "layers": _layerforge_layers_demo(),
+              "canvas": {"width": 1000, "height": 1000},
+              "duration_s": 8.0,
+              "captions": _layerforge_captions_demo(),
+              "parameters": _layerforge_parameters_demo(),
+              "poses": _layerforge_poses_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = layerforge_compile(
+            bundle["title"], bundle["layers"],
+            bundle["canvas"], bundle["duration_s"],
+            **_layerforge_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_layerforge():
+    return {"plan": layerforge_plan(_layerforge_bundle())}
+
+
+def bad_layerforge():
+    layers = _layerforge_layers_demo()
+    layers[1] = dict(layers[1], bbox=[900, 650, 400, 350],
+                     pivot=[1100, 700])
+    return {"plan": layerforge_plan(
+        _layerforge_bundle(licence="MIT", layers=layers))}
+
+
+def warn_layerforge():
+    layers = _layerforge_layers_demo()
+    for item in layers:
+        item["label"] = ""
+    return {"plan": layerforge_plan(
+        _layerforge_bundle(layers=layers))}
+
+
+def _draw_layerforge_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _layerforge_bundle()
+    strip = Image.open(io.BytesIO(layerforge_png_bytes(
+        "dawn-demo", _layerforge_layers_demo(),
+        {"width": 1000, "height": 1000}, 8.0,
+        **_layerforge_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in LAYERFORGE_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -28034,7 +28199,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 125
+    assert _fc_src.count("return _gate_report(") == 126
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -28294,7 +28459,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 116
+    assert _gt_src.count("return _gate_text(") == 117
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -28582,7 +28747,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 104
+    assert _gp_src.count("return _gate_plan(") == 105
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -28984,7 +29149,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 104
+    assert _gc_src.count("return _gate_check(") == 105
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -29396,8 +29561,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 122
-    assert _ga_src.count("errors_first=True") == 58
+    assert _ga_src.count("return _gate_apply_accepted(") == 123
+    assert _ga_src.count("errors_first=True") == 59
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -29848,7 +30013,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 104
+    assert _ge_src.count("return _gate_evaluate(") == 105
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -30311,7 +30476,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 124
+    assert _gcov_src.count("return _gate_coverage(") == 125
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -30333,7 +30498,8 @@ def main():
                           "voiceprof_coverage",
                           "wordsync_coverage",
                           "vecavatar_coverage",
-                          "framecap_coverage")
+                          "framecap_coverage",
+                          "layerforge_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -30830,8 +30996,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 57
-    assert _gfn_src.count("return _gate_normalise(") == 48
+        "add = _gate_finding_adder_declared(findings)") == 58
+    assert _gfn_src.count("return _gate_normalise(") == 49
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -31813,7 +31979,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 122
+        "return _gate_apply_accepted(") == 123
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -31945,6 +32111,98 @@ def main():
         OUT_DIR, "film_framecap_sheet.png")
     fcap_sheet_img.save(fcap_sheet_path)
     print("framecap sheet:", fcap_sheet_path)
+    # 169. Layerforge one-drawing layered-rig gate
+    # (pengx17/live2d-forge MIT per listing only,
+    # unverified, contract only): one drawing split
+    # into declared layers with roles, pivots,
+    # parents and parameter bindings; poses evaluated
+    # through the parent chain.
+    lf_good = good_layerforge()
+    lf_bad = bad_layerforge()
+    lf_warn = warn_layerforge()
+    for label, bundle in (("good", lf_good),
+                          ("bad", lf_bad),
+                          ("warn", lf_warn)):
+        print("layerforge", label,
+              layerforge_text(
+                  bundle["plan"]).splitlines()[0])
+    assert layerforge_check(lf_good["plan"])["ok"]
+    assert layerforge_check(
+        lf_good["plan"])["warnings"] == 0
+    assert layerforge_check(lf_bad["plan"])["errors"] == 2
+    assert layerforge_check(lf_warn["plan"])["ok"]
+    lf_rendered = lf_good["plan"]["rendered"]
+    assert lf_rendered["stats"]["layers"] == 7
+    assert lf_rendered["stats"]["parameters"] == 7
+    assert lf_rendered["stats"]["poses"] == 3
+    assert lf_rendered["stats"][
+        "canvas_coverage"] == 0.508
+    assert lf_rendered["stats"][
+        "symmetry_error_px"] == 0.0
+    assert lf_rendered["stats"][
+        "caption_coverage"] == 1.0
+    lf_bundle = _layerforge_bundle()
+    lf_at = layerforge_at(
+        "dawn-demo", _layerforge_layers_demo(),
+        {"width": 1000, "height": 1000}, 8.0, 2.0,
+        **_layerforge_kwargs_demo(lf_bundle))
+    assert lf_at["blend"] == "neutral->speak"
+    assert lf_at["values"]["mouth_open"] == 0.5
+    lf_mouth = [t for t in lf_at["transforms"]
+                if t["id"] == "mouth"][0]
+    assert lf_mouth["dx"] == 10.0
+    assert lf_mouth["dy"] == 5.0
+    lf_reports = {
+        "good": layerforge_report(lf_good["plan"]),
+        "bad": layerforge_report(lf_bad["plan"]),
+        "warn": layerforge_report(lf_warn["plan"]),
+        "at_2_0s": lf_at}
+    lf_report_path = os.path.join(
+        OUT_DIR, "film_layerforge_report.json")
+    with open(lf_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(lf_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("layerforge report:", lf_report_path)
+    lf_demo_path = os.path.join(
+        OUT_DIR, "film_layerforge_demo.json")
+    with open(lf_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(lf_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("layerforge demo:", lf_demo_path)
+    lf_svg_path = os.path.join(
+        OUT_DIR, "film_layerforge_dawn.svg")
+    with open(lf_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(layerforge_svg_text(
+            "dawn-demo", _layerforge_layers_demo(),
+            {"width": 1000, "height": 1000}, 8.0,
+            **_layerforge_kwargs_demo(lf_bundle)))
+    print("layerforge svg:", lf_svg_path)
+    lf_chapters_path = os.path.join(
+        OUT_DIR, "film_layerforge_chapters.txt")
+    with open(lf_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(layerforge_chapters_text(
+            "dawn-demo", _layerforge_layers_demo(),
+            {"width": 1000, "height": 1000}, 8.0,
+            **_layerforge_kwargs_demo(lf_bundle)))
+    print("layerforge chapters:", lf_chapters_path)
+    lf_manifest_path = os.path.join(
+        OUT_DIR, "film_layerforge_manifest.txt")
+    with open(lf_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(layerforge_manifest_text(
+            "dawn-demo", _layerforge_layers_demo(),
+            {"width": 1000, "height": 1000}, 8.0,
+            **_layerforge_kwargs_demo(lf_bundle)))
+    print("layerforge manifest:", lf_manifest_path)
+    lf_sheet_img = _draw_layerforge_sheet(lf_good)
+    lf_sheet_path = os.path.join(
+        OUT_DIR, "film_layerforge_sheet.png")
+    lf_sheet_img.save(lf_sheet_path)
+    print("layerforge sheet:", lf_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -32233,7 +32491,10 @@ def main():
                  gl_audit_path,
                  fcap_report_path, fcap_demo_path,
                  fcap_svg_path, fcap_chapters_path,
-                 fcap_manifest_path, fcap_sheet_path):
+                 fcap_manifest_path, fcap_sheet_path,
+                 lf_report_path, lf_demo_path,
+                 lf_svg_path, lf_chapters_path,
+                 lf_manifest_path, lf_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
