@@ -1482,6 +1482,19 @@ from film_check import (
     beatweave_report,
     beatweave_text,
     BEATWEAVE_GUARANTEES,
+    flabridge_compile,
+    flabridge_at,
+    flabridge_png_bytes,
+    flabridge_svg_text,
+    flabridge_chapters_text,
+    flabridge_manifest_text,
+    flabridge_export_json_text,
+    flabridge_export_csv_text,
+    flabridge_plan,
+    flabridge_check,
+    flabridge_report,
+    flabridge_text,
+    FLABRIDGE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -25270,6 +25283,137 @@ def _draw_beatweave_sheet(good):
 
 
 
+def _flabridge_items_demo():
+    rows = [
+        ("i1", "harbour outlines", "vector", "both",
+         "supported", "high", 40, 288,
+         "paths kept as vectors"),
+        ("i2", "painted backdrop", "bitmap", "import",
+         "supported", "medium", 12, 24,
+         "bitmaps embedded"),
+        ("i3", "dawn sky wash", "gradient_fill",
+         "both", "approximated", "medium", 8, 96,
+         "gradient stops flattened to four"),
+        ("i4", "lantern rim", "gradient_stroke",
+         "export", "supported", "low", 6, 48,
+         "stroke gradient kept"),
+        ("i5", "gull symbol", "symbol", "both",
+         "supported", "high", 15, 180,
+         "symbol instances kept", "i1"),
+        ("i6", "boat drift", "motion_tween", "both",
+         "supported", "high", 20, 240,
+         "tween keys kept"),
+        ("i7", "coat flutter", "shape_tween",
+         "export", "approximated", "low", 5, 60,
+         "shape hints approximated"),
+        ("i8", "braid bones", "bone", "import",
+         "supported", "medium", 9, 108,
+         "bone chain kept"),
+        ("i9", "wide camera", "camera", "both",
+         "supported", "medium", 2, 288,
+         "camera moves kept"),
+        ("i10", "bell sound", "sound", "export",
+         "supported", "low", 3, 36,
+         "sound clips kept")]
+    out = []
+    for row in rows:
+        entry = {"id": row[0], "label": row[1],
+                 "kind": row[2], "direction": row[3],
+                 "status": row[4],
+                 "severity": row[5],
+                 "count": row[6], "frames": row[7],
+                 "note": row[8]}
+        if len(row) > 9:
+            entry["ref"] = row[9]
+        out.append(entry)
+    return out
+
+
+def _flabridge_round_trip_demo():
+    return [{"id": row["id"],
+             "status": row["status"]}
+            for row in _flabridge_items_demo()
+            if row["direction"] in ("export", "both")]
+
+
+def _flabridge_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "the harbour wakes at dawn"},
+            {"start_s": 6, "end_s": 12,
+             "text": "every line tells a story"}]
+
+
+def _flabridge_kwargs_demo(bundle):
+    return {"format": bundle["format"],
+            "native_format": bundle["native_format"],
+            "round_trip": bundle["round_trip"],
+            "captions": bundle["captions"]}
+
+
+
+def _flabridge_bundle(**over):
+    bundle = {"board": {"name": "flabridge-demo"},
+              "licence": "contract-only",
+              "title": "flabridge-demo",
+              "items": _flabridge_items_demo(),
+              "duration_s": 12.0,
+              "format": "fla",
+              "native_format": ".ltoon",
+              "round_trip":
+                  _flabridge_round_trip_demo(),
+              "captions": _flabridge_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = flabridge_compile(
+            bundle["title"], bundle["items"],
+            bundle["duration_s"],
+            **_flabridge_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_flabridge():
+    return {"plan": flabridge_plan(
+        _flabridge_bundle())}
+
+
+def bad_flabridge():
+    return {"plan": flabridge_plan(
+        _flabridge_bundle(licence="MIT",
+                          captions=[]))}
+
+
+def warn_flabridge():
+    items = _flabridge_items_demo()
+    items[-1]["label"] = ""
+    return {"plan": flabridge_plan(
+        _flabridge_bundle(items=items))}
+
+
+def _draw_flabridge_sheet(good):
+    """Bridge sheet + guarantees."""
+    import io
+    bundle = _flabridge_bundle()
+    strip = Image.open(io.BytesIO(
+        flabridge_png_bytes(
+            "flabridge-demo",
+            _flabridge_items_demo(), 12.0,
+            **_flabridge_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in FLABRIDGE_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -32623,7 +32767,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 158
+    assert _fc_src.count("return _gate_report(") == 159
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -32883,7 +33027,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 149
+    assert _gt_src.count("return _gate_text(") == 150
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -33171,7 +33315,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 137
+    assert _gp_src.count("return _gate_plan(") == 138
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -33573,7 +33717,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 137
+    assert _gc_src.count("return _gate_check(") == 138
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -33985,8 +34129,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 155
-    assert _ga_src.count("errors_first=True") == 91
+    assert _ga_src.count("return _gate_apply_accepted(") == 156
+    assert _ga_src.count("errors_first=True") ==92
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -34437,7 +34581,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 137
+    assert _ge_src.count("return _gate_evaluate(") == 138
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -34900,7 +35044,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 157
+    assert _gcov_src.count("return _gate_coverage(") == 158
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -34955,7 +35099,8 @@ def main():
                             "axisline_coverage",
                             "boardtable_coverage",
                             "assetgrid_coverage",
-                            "beatweave_coverage")
+                            "beatweave_coverage",
+                            "flabridge_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -35452,8 +35597,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 90
-    assert _gfn_src.count("return _gate_normalise(") == 81
+        "add = _gate_finding_adder_declared(findings)") == 91
+    assert _gfn_src.count("return _gate_normalise(") ==82
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -36435,7 +36580,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 155
+        "return _gate_apply_accepted(") == 156
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -40119,6 +40264,126 @@ def main():
         OUT_DIR, "film_beatweave_sheet.png")
     bwv_sheet_img.save(bwv_sheet_path)
     print("beatweave sheet:", bwv_sheet_path)
+    # 202. Flabridge FLA/XFL interchange
+    # compatibility-report gate
+    # (alvillafm/LibreToon, MIT per GitHub
+    # listing, 27 stars, Rust 2D animation app
+    # v1.0.2; house pattern contract only, host
+    # outside, no code or text copied): declared
+    # items supported/approximated/omitted by
+    # kind and direction, count-weighted
+    # coverage, ActionScript refused, round trip
+    # must not degrade silently. Omitted
+    # high-severity items and unnamed
+    # high-severity approximations block;
+    # omitted low/medium items warn.
+    flb_good = good_flabridge()
+    flb_bad = bad_flabridge()
+    flb_warn = warn_flabridge()
+    for label, bundle in (("good", flb_good),
+                          ("bad", flb_bad),
+                          ("warn", flb_warn)):
+        print("flabridge", label,
+              flabridge_text(
+                  bundle["plan"]).splitlines()[0])
+    assert flabridge_check(flb_good["plan"])["ok"]
+    assert flabridge_check(
+        flb_good["plan"])["warnings"] == 0
+    assert flabridge_check(flb_bad["plan"])["errors"] == 2
+    assert flabridge_check(flb_warn["plan"])["ok"]
+    assert flabridge_check(
+        flb_warn["plan"])["warnings"] == 1
+    flb_rendered = flb_good["plan"]["rendered"]
+    assert flb_rendered["stats"]["items"] == 10
+    assert flb_rendered["stats"]["total_count"] == 120
+    assert flb_rendered["stats"][
+        "supported_count"] == 107
+    assert flb_rendered["stats"][
+        "approximated_count"] == 13
+    assert flb_rendered["stats"]["omitted_count"] == 0
+    assert flb_rendered["stats"][
+        "actionscript_items"] == []
+    assert flb_rendered["stats"][
+        "round_trip_degraded"] == []
+    assert flb_rendered["stats"]["ship_ready"]
+    assert flb_rendered["stats"][
+        "caption_coverage"] == 1.0
+    flb_bundle = _flabridge_bundle()
+    flb_at = flabridge_at(
+        "flabridge-demo", _flabridge_items_demo(),
+        12.0, "i3",
+        **_flabridge_kwargs_demo(flb_bundle))
+    assert flb_at["item"]["status"] == "approximated"
+    assert flb_at["kind_rollup"]["count"] == 8
+    flb_reports = {
+        "good": flabridge_report(flb_good["plan"]),
+        "bad": flabridge_report(flb_bad["plan"]),
+        "warn": flabridge_report(flb_warn["plan"]),
+        "at_i3": flb_at}
+    flb_report_path = os.path.join(
+        OUT_DIR, "film_flabridge_report.json")
+    with open(flb_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(flb_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("flabridge report:", flb_report_path)
+    flb_demo_path = os.path.join(
+        OUT_DIR, "film_flabridge_demo.json")
+    with open(flb_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(flb_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("flabridge demo:", flb_demo_path)
+    flb_svg_path = os.path.join(
+        OUT_DIR, "film_flabridge_sheet.svg")
+    with open(flb_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(flabridge_svg_text(
+            "flabridge-demo",
+            _flabridge_items_demo(), 12.0,
+            **_flabridge_kwargs_demo(flb_bundle)))
+    print("flabridge svg:", flb_svg_path)
+    flb_chapters_path = os.path.join(
+        OUT_DIR, "film_flabridge_chapters.txt")
+    with open(flb_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(flabridge_chapters_text(
+            "flabridge-demo",
+            _flabridge_items_demo(), 12.0,
+            **_flabridge_kwargs_demo(flb_bundle)))
+    print("flabridge chapters:", flb_chapters_path)
+    flb_manifest_path = os.path.join(
+        OUT_DIR, "film_flabridge_manifest.txt")
+    with open(flb_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(flabridge_manifest_text(
+            "flabridge-demo",
+            _flabridge_items_demo(), 12.0,
+            **_flabridge_kwargs_demo(flb_bundle)))
+    print("flabridge manifest:", flb_manifest_path)
+    flb_export_path = os.path.join(
+        OUT_DIR, "film_flabridge_export.json")
+    with open(flb_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(flabridge_export_json_text(
+            "flabridge-demo",
+            _flabridge_items_demo(), 12.0,
+            **_flabridge_kwargs_demo(flb_bundle)))
+    print("flabridge export:", flb_export_path)
+    flb_csv_path = os.path.join(
+        OUT_DIR, "film_flabridge_export.csv")
+    with open(flb_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(flabridge_export_csv_text(
+            "flabridge-demo",
+            _flabridge_items_demo(), 12.0,
+            **_flabridge_kwargs_demo(flb_bundle)))
+    print("flabridge export csv:", flb_csv_path)
+    flb_sheet_img = _draw_flabridge_sheet(flb_good)
+    flb_sheet_path = os.path.join(
+        OUT_DIR, "film_flabridge_sheet.png")
+    flb_sheet_img.save(flb_sheet_path)
+    print("flabridge sheet:", flb_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -40519,7 +40784,11 @@ def main():
                  bwv_report_path, bwv_demo_path,
                  bwv_svg_path, bwv_chapters_path,
                  bwv_manifest_path, bwv_export_path,
-                 bwv_csv_path, bwv_sheet_path):
+                 bwv_csv_path, bwv_sheet_path,
+                 flb_report_path, flb_demo_path,
+                 flb_svg_path, flb_chapters_path,
+                 flb_manifest_path, flb_export_path,
+                 flb_csv_path, flb_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

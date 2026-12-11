@@ -2290,6 +2290,19 @@ __all__ = [
     "beatweave_report",
     "beatweave_text",
     "beatweave_coverage",
+    "flabridge_compile",
+    "flabridge_at",
+    "flabridge_png_bytes",
+    "flabridge_svg_text",
+    "flabridge_chapters_text",
+    "flabridge_manifest_text",
+    "flabridge_export_json_text",
+    "flabridge_export_csv_text",
+    "flabridge_plan",
+    "flabridge_check",
+    "flabridge_report",
+    "flabridge_text",
+    "flabridge_coverage",
     "A11YTARGET_GUARANTEES",
     "CLICKBLOCK_GUARANTEES",
     "FOCUSZONE_GUARANTEES",
@@ -112211,6 +112224,1100 @@ def beatweave_coverage():
 
 
 
+FLABRIDGE_GUARANTEES = (
+    ("declared", "board named and licence "
+     "contract-only (alvillafm/LibreToon, MIT "
+     "per GitHub listing, 27 stars, Rust 2D "
+     "animation app v1.0.2; house pattern "
+     "contract-only, host outside, no code or "
+     "text copied, and a claimed non-contract "
+     "licence blocks)"),
+    ("items", "every interchange item is "
+     "declared with id, label, kind, direction "
+     "import/export/both, status supported/"
+     "approximated/omitted, count and frames "
+     "affected, a note or evidence line and a "
+     "severity; duplicate ids and malformed "
+     "items block, unlabelled items warn"),
+    ("kinds", "item kinds are vector, bitmap, "
+     "gradient_fill, gradient_stroke, symbol, "
+     "motion_tween, shape_tween, bone, pin, "
+     "camera, light, effect, sound, "
+     "actionscript or other, against a declared "
+     "fla or xfl format and the native format; "
+     "unknown kinds, directions, statuses, "
+     "severities, formats and references block, "
+     "and any ActionScript present blocks "
+     "because it is unsupported"),
+    ("compatibility", "the compatibility "
+     "report names every omission and "
+     "approximation instead of hiding it: an "
+     "omitted high-severity item blocks, an "
+     "approximated item without a note blocks "
+     "when high severity and warns otherwise, "
+     "and omitted low or medium items warn"),
+    ("roundtrip", "a declared round trip "
+     "(export then re-import) must not degrade "
+     "silently: any item whose re-imported "
+     "status ranks below its declared status "
+     "blocks, unknown round-trip ids block, "
+     "and exported items missing from the "
+     "round trip warn as unverified"),
+    ("coverage", "coverage is weighted by "
+     "item count, not by row: supported, "
+     "approximated and omitted percentages and "
+     "frames affected are measured overall and "
+     "rolled up per kind and per direction, so "
+     "one heavy omission cannot hide behind "
+     "many light supported rows"),
+    ("exports", "timeline bounds and caption "
+     "coverage and reading speed are measured, "
+     "captions under half block; the "
+     "compatibility report grouped by kind, "
+     "sheet, SVG, manifest and export JSON/CSV "
+     "are compiled deterministically and "
+     "hashed"),
+)
+FLABRIDGE_STATUSES = ("completed", "failed")
+FLABRIDGE_MAX_ITEMS = 65536
+FLABRIDGE_FORMATS = ("fla", "xfl")
+FLABRIDGE_KINDS = ("vector", "bitmap",
+                   "gradient_fill",
+                   "gradient_stroke", "symbol",
+                   "motion_tween", "shape_tween",
+                   "bone", "pin", "camera",
+                   "light", "effect", "sound",
+                   "actionscript", "other")
+FLABRIDGE_DIRECTIONS = ("import", "export", "both")
+FLABRIDGE_ITEM_STATUSES = ("supported",
+                           "approximated", "omitted")
+FLABRIDGE_STATUS_RANK = {"omitted": 0,
+                         "approximated": 1,
+                         "supported": 2}
+FLABRIDGE_SEVERITIES = ("low", "medium", "high")
+FLABRIDGE_SEVERITY_ALIASES = {
+    "low": "low", "medium": "medium",
+    "med": "medium", "high": "high",
+    "critical": "high"}
+
+
+def _flabridge_num(value, what):
+    out = _gate_num_strict(value)
+    if out is None or out != out or out in (
+            float("inf"), float("-inf")):
+        raise ValueError("%s must be a finite number"
+                         % what)
+    return out
+
+
+def flabridge_compile(title, items, duration_s,
+                      format="fla",
+                      native_format=".ltoon",
+                      round_trip=None,
+                      captions=None):
+    """Compile a declared FLA/XFL bridge report.
+
+    Searched first: svg_export and texture_atlas
+    compile their own exports and assetgrid
+    tracks published outputs, but nothing held
+    a declared FLA/XFL interchange compatibility
+    report: which artwork and animation items
+    import or export supported, approximated or
+    omitted, weighted by count, with ActionScript
+    refused and a round trip that must not
+    degrade silently. Structural problems raise;
+    contract violations are measured. ActionScript
+    present, omitted high-severity items,
+    high-severity approximations without a note,
+    silent round-trip degradation, duplicates and
+    unknown references block; omitted low/medium
+    items, lower-severity approximations without
+    a note, unverified round-trip items and
+    unlabelled items warn."""
+    import hashlib as _hashlib
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError("flabridge title required")
+    duration = _flabridge_num(duration_s,
+                              "duration_s")
+    if duration <= 0:
+        raise ValueError("duration_s must be positive")
+    for name, value in (("items", items),
+                        ("round_trip", round_trip),
+                        ("captions", captions)):
+        if value is not None and (
+                not isinstance(value, (list, tuple))
+                or len(value) > FLABRIDGE_MAX_ITEMS):
+            raise ValueError("%s must be a list" % name)
+    fmt = str(format or "").strip().lower()
+    native = str(native_format or "").strip()
+    bad_format = [] if fmt in FLABRIDGE_FORMATS \
+        else [fmt or "?"]
+    if not native:
+        bad_format.append("native:?")
+
+    rows, bad_items = [], []
+    for item in items or []:
+        if not isinstance(item, dict):
+            raise ValueError("item must be a dict")
+        iid = str(item.get("id") or "").strip()
+        label = str(item.get("label")
+                    or item.get("title") or "").strip()
+        kind = str(item.get("kind") or "") \
+            .strip().lower().replace("-", "_") \
+            .replace(" ", "_")
+        direction = str(item.get("direction")
+                        or "").strip().lower()
+        status = str(item.get("status") or "") \
+            .strip().lower()
+        severity_raw = str(item.get("severity")
+                           or "").strip().lower()
+        severity = FLABRIDGE_SEVERITY_ALIASES.get(
+            severity_raw, severity_raw)
+        note = str(item.get("note")
+                   or item.get("evidence")
+                   or "").strip()
+        ref = str(item.get("ref")
+                  or item.get("parent")
+                  or item.get("symbol_ref")
+                  or "").strip()
+        count = _flabridge_num(
+            item.get("count", 1), "item count")
+        frames = _flabridge_num(
+            item.get("frames", 0), "item frames")
+        bad = bool(
+            not iid
+            or kind not in FLABRIDGE_KINDS
+            or direction not in FLABRIDGE_DIRECTIONS
+            or status not in FLABRIDGE_ITEM_STATUSES
+            or severity not in FLABRIDGE_SEVERITIES
+            or count < 1 or count != int(count)
+            or frames < 0 or frames != int(frames))
+        if bad:
+            bad_items.append(iid or "?")
+        rows.append({
+            "id": iid, "label": label, "kind": kind,
+            "direction": direction, "status": status,
+            "severity": severity, "note": note,
+            "ref": ref, "count": int(count),
+            "frames": int(frames)})
+    ids = {r["id"] for r in rows if r["id"]}
+    unknown_refs = sorted(
+        {r["ref"] for r in rows
+         if r["ref"] and r["ref"] not in ids})
+
+    rt_rows, rt_unknown, rt_bad = [], [], []
+    degraded = []
+    by_id = {}
+    for row in rows:
+        if row["id"] and row["id"] not in by_id:
+            by_id[row["id"]] = row
+    for item in round_trip or []:
+        if isinstance(item, dict):
+            rid = str(item.get("id") or "").strip()
+            rstatus = str(item.get("status")
+                          or item.get("reimport_status")
+                          or "").strip().lower()
+        else:
+            raise ValueError(
+                "round_trip entry must be a dict")
+        if rid not in by_id:
+            rt_unknown.append(rid or "?")
+        if rstatus not in FLABRIDGE_ITEM_STATUSES:
+            rt_bad.append(rid or "?")
+        source = by_id.get(rid)
+        is_degraded = bool(
+            source is not None
+            and rstatus in FLABRIDGE_STATUS_RANK
+            and source["status"]
+            in FLABRIDGE_STATUS_RANK
+            and FLABRIDGE_STATUS_RANK[rstatus]
+            < FLABRIDGE_STATUS_RANK[source["status"]])
+        if is_degraded:
+            degraded.append(rid)
+        rt_rows.append({"id": rid, "status": rstatus,
+                        "degraded": is_degraded})
+    rt_ids = {r["id"] for r in rt_rows}
+    rt_missing = []
+    if round_trip is not None:
+        rt_missing = [r["id"] for r in rows
+                      if r["direction"] in (
+                          "export", "both")
+                      and r["id"]
+                      and r["id"] not in rt_ids]
+
+    caption_rows, cspans, fast_captions = [], [], []
+    timeline_outside = []
+    for item in captions or []:
+        if not isinstance(item, dict):
+            raise ValueError("caption must be a dict")
+        start = _flabridge_num(item.get("start_s"),
+                               "caption start_s")
+        end = _flabridge_num(item.get("end_s"),
+                             "caption end_s")
+        if end <= start:
+            raise ValueError("caption needs start < end")
+        text = str(item.get("text") or "").strip()
+        if start < 0 or end > duration + 1e-9:
+            timeline_outside.append(text[:24] or "?")
+        wps = len(text.split()) / (end - start)
+        caption_rows.append({
+            "start_s": round(start, 6),
+            "end_s": round(end, 6), "text": text,
+            "words_per_s": round(wps, 6)})
+        cspans.append((start, end))
+        if wps > 4.0:
+            fast_captions.append(text[:24])
+
+    def _union(spans):
+        covered, cur = 0.0, None
+        for start, end in sorted(spans):
+            start = max(0.0, start)
+            end = min(duration, end)
+            if end <= start:
+                continue
+            if cur is None or start > cur[1]:
+                if cur is not None:
+                    covered += cur[1] - cur[0]
+                cur = [start, end]
+            else:
+                cur[1] = max(cur[1], end)
+        if cur is not None:
+            covered += cur[1] - cur[0]
+        return covered
+
+    def _dups(values):
+        seen = {}
+        for value in values:
+            if value:
+                seen[value] = seen.get(value, 0) + 1
+        return sorted(k for k, v in seen.items()
+                      if v > 1)
+
+    def _mix(rows_, key):
+        out = {}
+        for row in rows_:
+            if row[key]:
+                out[row[key]] = out.get(row[key], 0) + 1
+        return dict(sorted(out.items()))
+
+    def _rollup(rows_):
+        total = sum(r["count"] for r in rows_)
+        entry = {"items": len(rows_),
+                 "count": total,
+                 "frames": sum(r["frames"]
+                               for r in rows_)}
+        for status in FLABRIDGE_ITEM_STATUSES:
+            mine = [r for r in rows_
+                    if r["status"] == status]
+            entry[status] = len(mine)
+            entry[status + "_count"] = sum(
+                r["count"] for r in mine)
+            entry[status + "_frames"] = sum(
+                r["frames"] for r in mine)
+            entry[status + "_pct"] = round(
+                100.0 * entry[status + "_count"]
+                / total, 6) if total else 0.0
+        entry["omitted_high"] = [
+            r["id"] for r in rows_
+            if r["status"] == "omitted"
+            and r["severity"] == "high"]
+        entry["actionscript"] = [
+            r["id"] for r in rows_
+            if r["kind"] == "actionscript"]
+        return entry
+
+    kind_rollup = {}
+    for kind in FLABRIDGE_KINDS:
+        mine = [r for r in rows if r["kind"] == kind]
+        if mine:
+            kind_rollup[kind] = _rollup(mine)
+    direction_rollup = {}
+    for direction in FLABRIDGE_DIRECTIONS:
+        mine = [r for r in rows
+                if r["direction"] == direction]
+        if mine:
+            direction_rollup[direction] = \
+                _rollup(mine)
+    overall = _rollup(rows)
+    labels_by_text = {}
+    for row in rows:
+        if row["label"]:
+            labels_by_text.setdefault(
+                row["label"].lower(), []).append(
+                    row["id"])
+    actionscript = overall["actionscript"]
+    omitted_high = overall["omitted_high"]
+    omitted_rest = [r["id"] for r in rows
+                    if r["status"] == "omitted"
+                    and r["severity"] != "high"]
+    approx_no_note_high = [
+        r["id"] for r in rows
+        if r["status"] == "approximated"
+        and not r["note"]
+        and r["severity"] == "high"]
+    approx_no_note_rest = [
+        r["id"] for r in rows
+        if r["status"] == "approximated"
+        and not r["note"]
+        and r["severity"] != "high"]
+    omitted_no_note = [
+        r["id"] for r in rows
+        if r["status"] == "omitted" and not r["note"]]
+    out = {
+        "title": title,
+        "duration_s": round(duration, 6),
+        "format": fmt,
+        "native_format": native,
+        "items": rows,
+        "round_trip": rt_rows,
+        "captions": caption_rows,
+        "stats": {
+            "items": len(rows),
+            "total_count": overall["count"],
+            "total_frames": overall["frames"],
+            "kinds": len(kind_rollup),
+            "supported_items": overall["supported"],
+            "approximated_items":
+                overall["approximated"],
+            "omitted_items": overall["omitted"],
+            "supported_count":
+                overall["supported_count"],
+            "approximated_count":
+                overall["approximated_count"],
+            "omitted_count": overall["omitted_count"],
+            "supported_pct": overall["supported_pct"],
+            "approximated_pct":
+                overall["approximated_pct"],
+            "omitted_pct": overall["omitted_pct"],
+            "supported_frames":
+                overall["supported_frames"],
+            "approximated_frames":
+                overall["approximated_frames"],
+            "omitted_frames":
+                overall["omitted_frames"],
+            "status_mix": _mix(rows, "status"),
+            "kind_mix": _mix(rows, "kind"),
+            "direction_mix": _mix(rows, "direction"),
+            "severity_mix": _mix(rows, "severity"),
+            "kind_rollup": kind_rollup,
+            "direction_rollup": direction_rollup,
+            "actionscript_items": actionscript,
+            "omitted_high": omitted_high,
+            "omitted_rest": omitted_rest,
+            "approximated_no_note_high":
+                approx_no_note_high,
+            "approximated_no_note_rest":
+                approx_no_note_rest,
+            "omitted_no_note": omitted_no_note,
+            "round_trip_degraded": degraded,
+            "round_trip_missing": rt_missing,
+            "round_trip_unknown": sorted(
+                set(rt_unknown)),
+            "round_trip_bad": sorted(set(rt_bad)),
+            "bad_format": bad_format,
+            "unknown_refs": unknown_refs,
+            "bad_items": sorted(set(bad_items)),
+            "duplicate_items": _dups(
+                [r["id"] for r in rows]),
+            "timeline_outside": sorted(
+                set(timeline_outside)),
+            "unlabelled": [r["id"] for r in rows
+                           if not r["label"]],
+            "duplicate_label_text": {
+                k: v for k, v in sorted(
+                    labels_by_text.items())
+                if len(v) > 1},
+            "caption_coverage": round(
+                _union(cspans) / duration, 6),
+            "fast_captions": fast_captions,
+            "no_items": not rows,
+            "ship_ready": bool(
+                rows and not bad_format
+                and not bad_items
+                and not unknown_refs
+                and not actionscript
+                and not omitted_high
+                and not approx_no_note_high
+                and not degraded
+                and not rt_unknown and not rt_bad
+                and not timeline_outside
+                and not _dups(
+                    [r["id"] for r in rows]))}}
+    import json as _json
+    out["sha256"] = _hashlib.sha256(_json.dumps(
+        out, sort_keys=True,
+        separators=(",", ":")).encode()).hexdigest()
+    return out
+
+
+def flabridge_at(title, items, duration_s,
+                 item_id, **kwargs):
+    """Item (or kind, direction, or the bridge
+    summary) with its rows; unknown id refused."""
+    req = flabridge_compile(
+        title, items, duration_s, **kwargs)
+    wanted = str(item_id or "").strip()
+    if wanted.lower() == "summary":
+        st = req["stats"]
+        return {"summary": {
+            "format": req["format"],
+            "native_format": req["native_format"],
+            "items": st["items"],
+            "total_count": st["total_count"],
+            "supported_pct": st["supported_pct"],
+            "approximated_pct":
+                st["approximated_pct"],
+            "omitted_pct": st["omitted_pct"],
+            "actionscript_items":
+                st["actionscript_items"],
+            "round_trip_degraded":
+                st["round_trip_degraded"],
+            "ship_ready": st["ship_ready"]},
+            "item_count": st["items"],
+            "total_count": st["total_count"]}
+    for row in req["items"]:
+        if row["id"] == wanted:
+            return {"item": dict(row),
+                    "round_trip": [
+                        dict(r) for r
+                        in req["round_trip"]
+                        if r["id"] == wanted],
+                    "kind_rollup": req["stats"]
+                    ["kind_rollup"].get(
+                        row["kind"], {})}
+    if wanted.lower() in req["stats"]["kind_rollup"]:
+        kind = wanted.lower()
+        return {"kind": kind,
+                "items": [
+                    dict(r) for r in req["items"]
+                    if r["kind"] == kind],
+                "rollup": req["stats"]
+                ["kind_rollup"].get(kind, {})}
+    if wanted.lower() in req["stats"][
+            "direction_rollup"]:
+        direction = wanted.lower()
+        return {"direction": direction,
+                "items": [
+                    dict(r) for r in req["items"]
+                    if r["direction"] == direction],
+                "rollup": req["stats"]
+                ["direction_rollup"].get(
+                    direction, {})}
+    raise ValueError("unknown item %r" % (item_id,))
+
+
+def flabridge_export_json_text(
+        title, items, duration_s, **kwargs):
+    """Bridge report export as JSON text, items
+    grouped by kind plus every row."""
+    import json as _json
+    req = flabridge_compile(
+        title, items, duration_s, **kwargs)
+    st = req["stats"]
+    grouped = {}
+    for kind in st["kind_rollup"]:
+        grouped[kind] = [
+            dict(r) for r in req["items"]
+            if r["kind"] == kind]
+    payload = {"title": req["title"],
+               "duration_s": req["duration_s"],
+               "format": req["format"],
+               "native_format": req["native_format"],
+               "items": st["items"],
+               "total_count": st["total_count"],
+               "total_frames": st["total_frames"],
+               "supported_pct": st["supported_pct"],
+               "approximated_pct":
+                   st["approximated_pct"],
+               "omitted_pct": st["omitted_pct"],
+               "actionscript_items": len(
+                   st["actionscript_items"]),
+               "round_trip_degraded": len(
+                   st["round_trip_degraded"]),
+               "ship_ready": st["ship_ready"],
+               "sha256": req["sha256"],
+               "by_kind": grouped,
+               "item_rows": req["items"],
+               "round_trip_rows": req["round_trip"]}
+    return _json.dumps(payload, indent=2,
+                       ensure_ascii=False) + "\n"
+
+
+def flabridge_export_csv_text(
+        title, items, duration_s, **kwargs):
+    """One row per item as CSV, plus a totals
+    row."""
+    import csv as _csv
+    import io as _io
+    import json as _json
+    payload = _json.loads(flabridge_export_json_text(
+        title, items, duration_s, **kwargs))
+    buffer = _io.StringIO()
+    writer = _csv.writer(buffer, lineterminator="\n")
+    writer.writerow(["item", "label", "kind",
+                     "direction", "status",
+                     "severity", "count", "frames",
+                     "note"])
+    for row in payload["item_rows"]:
+        writer.writerow(
+            [row["id"], row["label"], row["kind"],
+             row["direction"], row["status"],
+             row["severity"], row["count"],
+             row["frames"], row["note"]])
+    writer.writerow(
+        ["total", payload["format"],
+         payload["native_format"], payload["items"],
+         payload["total_count"],
+         payload["total_frames"],
+         payload["supported_pct"],
+         payload["approximated_pct"],
+         payload["omitted_pct"]])
+    return buffer.getvalue()
+
+
+def flabridge_chapters_text(
+        title, items, duration_s, **kwargs):
+    """Compatibility report markdown grouped by
+    kind: one heading per kind, one line per
+    item naming its status and note."""
+    req = flabridge_compile(
+        title, items, duration_s, **kwargs)
+    st = req["stats"]
+    out_rows = ["# flabridge compatibility %s %s"
+                % (req["title"], req["format"])]
+    for kind in FLABRIDGE_KINDS:
+        if kind not in st["kind_rollup"]:
+            continue
+        roll = st["kind_rollup"][kind]
+        out_rows.append(
+            "## %s (%d items, count %d, "
+            "supported %.0f%%)"
+            % (kind, roll["items"], roll["count"],
+               roll["supported_pct"]))
+        mine = [r for r in req["items"]
+                if r["kind"] == kind]
+        for row in mine:
+            mark = "x" if row["status"] == \
+                "supported" else " "
+            out_rows.append(
+                "- [%s] %s %s %s %s %s count %d "
+                "frames %d note \"%s\""
+                % (mark, row["id"], row["label"],
+                   row["direction"], row["status"],
+                   row["severity"], row["count"],
+                   row["frames"], row["note"]))
+    out_rows.append(
+        "items %d count %d supported %.0f%% "
+        "approximated %.0f%% omitted %.0f%% "
+        "actionscript %d degraded %d captions %.0f%%"
+        % (st["items"], st["total_count"],
+           st["supported_pct"],
+           st["approximated_pct"], st["omitted_pct"],
+           len(st["actionscript_items"]),
+           len(st["round_trip_degraded"]),
+           100 * st["caption_coverage"]))
+    return "\n".join(out_rows) + "\n"
+
+
+def flabridge_manifest_text(
+        title, items, duration_s, **kwargs):
+    """Bridge manifest with every item, its
+    rollups, and every round-trip row."""
+    req = flabridge_compile(
+        title, items, duration_s, **kwargs)
+    st = req["stats"]
+    out_rows = ["# flabridge %s %.3fs %s native %s "
+                "%d items count %d supported %.0f%% "
+                "approximated %.0f%% omitted %.0f%% "
+                "ship %s captions %.0f%% sha %s"
+                % (req["title"], req["duration_s"],
+                   req["format"],
+                   req["native_format"],
+                   st["items"], st["total_count"],
+                   st["supported_pct"],
+                   st["approximated_pct"],
+                   st["omitted_pct"],
+                   st["ship_ready"],
+                   100 * st["caption_coverage"],
+                   req["sha256"][:16])]
+    for kind in sorted(st["kind_rollup"]):
+        roll = st["kind_rollup"][kind]
+        out_rows.append(
+            "kind %s items %d count %d frames %d "
+            "supported %.0f%% approximated %.0f%% "
+            "omitted %.0f%%"
+            % (kind, roll["items"], roll["count"],
+               roll["frames"], roll["supported_pct"],
+               roll["approximated_pct"],
+               roll["omitted_pct"]))
+    for direction in sorted(st["direction_rollup"]):
+        roll = st["direction_rollup"][direction]
+        out_rows.append(
+            "direction %s items %d count %d "
+            "supported %.0f%% approximated %.0f%% "
+            "omitted %.0f%%"
+            % (direction, roll["items"],
+               roll["count"], roll["supported_pct"],
+               roll["approximated_pct"],
+               roll["omitted_pct"]))
+    for row in req["items"]:
+        out_rows.append(
+            "item %s %s %s %s %s %s count %d "
+            "frames %d ref %s note \"%s\""
+            % (row["id"], row["label"], row["kind"],
+               row["direction"], row["status"],
+               row["severity"], row["count"],
+               row["frames"], row["ref"] or "-",
+               row["note"]))
+    for row in req["round_trip"]:
+        out_rows.append(
+            "round-trip %s reimport %s degraded %s"
+            % (row["id"], row["status"],
+               row["degraded"]))
+    out_rows.append(
+        "actionscript %s omitted-high %s "
+        "approx-no-note %s %s degraded %s "
+        "round-trip-missing %s"
+        % (st["actionscript_items"] or "none",
+           st["omitted_high"] or "none",
+           st["approximated_no_note_high"] or "none",
+           st["approximated_no_note_rest"] or "none",
+           st["round_trip_degraded"] or "none",
+           st["round_trip_missing"] or "none"))
+    return "\n".join(out_rows) + "\n"
+
+
+def flabridge_png_bytes(
+        title, items, duration_s, **kwargs):
+    """Bridge sheet: one block per kind coloured
+    by its worst status, item ticks under it
+    coloured by status."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = flabridge_compile(
+        title, items, duration_s, **kwargs)
+    st = req["stats"]
+    img = Image.new("RGB", (1100, 560), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    draw.text((30, 20),
+              "flabridge %s: %s native %s %d items "
+              "count %d ship %s"
+              % (req["title"], req["format"],
+                 req["native_format"], st["items"],
+                 st["total_count"], st["ship_ready"]),
+              fill=(240, 240, 245))
+    draw.text((30, 44),
+              "supported %.0f%% approximated %.0f%% "
+              "omitted %.0f%% (count-weighted)"
+              % (st["supported_pct"],
+                 st["approximated_pct"],
+                 st["omitted_pct"]),
+              fill=(200, 210, 230))
+    palette = {"supported": (53, 165, 140),
+               "approximated": (233, 196, 106),
+               "omitted": (220, 90, 90)}
+    kinds = [k for k in FLABRIDGE_KINDS
+             if k in st["kind_rollup"]][:10]
+    width = 104.0 if len(kinds) > 8 else 128.0
+    x = 30.0
+    for kind in kinds:
+        roll = st["kind_rollup"][kind]
+        if roll["omitted"] or roll["actionscript"]:
+            fill = (220, 90, 90)
+        elif roll["approximated"]:
+            fill = (233, 196, 106)
+        else:
+            fill = (53, 165, 140)
+        draw.rectangle([x, 90, x + width - 8, 250],
+                       fill=fill)
+        draw.text((x + 6, 104), kind[:15],
+                  fill=(24, 24, 32))
+        draw.text((x + 6, 128),
+                  "items %d" % roll["items"],
+                  fill=(24, 24, 32))
+        draw.text((x + 6, 152),
+                  "count %d" % roll["count"],
+                  fill=(24, 24, 32))
+        draw.text((x + 6, 176),
+                  "sup %.0f%%" % roll["supported_pct"],
+                  fill=(24, 24, 32))
+        draw.text((x + 6, 200),
+                  "frames %d" % roll["frames"],
+                  fill=(24, 24, 32))
+        ticks = [r for r in req["items"]
+                 if r["kind"] == kind]
+        for index, row in enumerate(ticks[:4]):
+            tx = x + 6 + index * 22
+            draw.rectangle(
+                [tx, 226, tx + 16, 240],
+                fill=palette.get(row["status"],
+                                 (24, 24, 32)))
+        x += width
+    y = 290
+    for row in req["items"][:8]:
+        draw.text((30, y),
+                  "%s %s %s %s %s count %d frames %d"
+                  % (row["id"][:12], row["label"][:24],
+                     row["kind"][:16],
+                     row["direction"], row["status"],
+                     row["count"], row["frames"]),
+                  fill=(220, 220, 232))
+        y += 22
+    notes = [
+        "actionscript %s omitted-high %s "
+        "degraded %s captions %.0f%%"
+        % (st["actionscript_items"] or "none",
+           st["omitted_high"] or "none",
+           st["round_trip_degraded"] or "none",
+           100 * st["caption_coverage"]),
+        "flabridge sha %s" % req["sha256"][:16]]
+    y = 516
+    for note in notes:
+        draw.text((30, y), note[:96],
+                  fill=(180, 240, 200))
+        y += 18
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def flabridge_svg_text(
+        title, items, duration_s, **kwargs):
+    """Item blocks coloured by status as SVG."""
+    req = flabridge_compile(
+        title, items, duration_s, **kwargs)
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'width="1100" height="320">',
+           '<rect width="1100" height="320" '
+           'fill="#181820"/>']
+    palette = {"supported": "#35a58c",
+               "approximated": "#e9c46a",
+               "omitted": "#dc5a5a"}
+    x = 50.0
+    for row in req["items"][:10]:
+        width = 104.0
+        fill = palette.get(row["status"], "#888888")
+        out.append(
+            '<rect id="item-%s" x="%.0f" y="80" '
+            'width="%.0f" height="140" fill="%s"/>'
+            % (row["id"], x, width - 12, fill))
+        out.append(
+            '<text x="%.0f" y="244" fill="#f0f0f5" '
+            'font-size="12">%s %s</text>'
+            % (x + 4, row["id"], row["kind"][:12]))
+        out.append(
+            '<text x="%.0f" y="262" fill="#a0a0af" '
+            'font-size="11">%s count %d</text>'
+            % (x + 4, row["status"], row["count"]))
+        x += width
+    out.append(
+        '<text x="30" y="292" fill="#b4f0c8" '
+        'font-size="13">flabridge %s: %s, %d items, '
+        'supported %.0f%%</text>'
+        % (req["title"], req["format"],
+           req["stats"]["items"],
+           req["stats"]["supported_pct"]))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def _flabridge_kwargs(d):
+    return {"format": d.get("format", "fla"),
+            "native_format": d.get(
+                "native_format", ".ltoon"),
+            "round_trip": d.get("round_trip"),
+            "captions": d.get("captions")}
+
+
+def _flabridge_raw_findings(d):
+    findings = []
+    add = _gate_finding_adder_declared(findings)
+    board = d.get("board") if isinstance(d, dict) \
+        else None
+    if not isinstance(board, dict) \
+            or not str(board.get("name") or "").strip():
+        add("flabridge-board-undeclared", "error",
+            "storyboard name not declared",
+            "declare board {name}")
+    licence = str(d.get("licence") or "") \
+        .strip().lower()
+    if licence != "contract-only":
+        add("flabridge-licence", "error",
+            "licence %r is not contract-only "
+            "(alvillafm/LibreToon, MIT per GitHub "
+            "listing, 27 stars, Rust 2D animation "
+            "app v1.0.2; house pattern "
+            "contract-only, host outside, no code "
+            "or text copied)"
+            % (d.get("licence"),),
+            "declare contract-only; no code copied")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = flabridge_compile(
+            d.get("title"), d.get("items"),
+            d.get("duration_s"),
+            **_flabridge_kwargs(d))
+    except (ValueError, TypeError) as exc:
+        add("flabridge-invalid-input", "error",
+            str(exc),
+            "declare items the compiler can hold",
+            "items")
+        proof = None
+    if proof is not None:
+        st = proof["stats"]
+        facts = {"items": st["items"],
+                 "total_count": st["total_count"],
+                 "supported_pct": st["supported_pct"],
+                 "approximated_pct":
+                     st["approximated_pct"],
+                 "omitted_pct": st["omitted_pct"],
+                 "ship_ready": st["ship_ready"],
+                 "sha256": proof["sha256"]}
+        if st["no_items"]:
+            add("flabridge-empty", "error",
+                "no interchange items declared",
+                "declare the compatibility items",
+                "items")
+        if st["bad_format"]:
+            add("flabridge-format", "error",
+                "declared format/native %s is not "
+                "fla or xfl with a native format"
+                % (st["bad_format"],),
+                "declare format fla or xfl and the "
+                "native format",
+                "kinds")
+        if st["duplicate_items"]:
+            add("flabridge-duplicate-id", "error",
+                "duplicate item %s"
+                % (st["duplicate_items"],),
+                "one id per interchange item",
+                "items")
+        if st["bad_items"]:
+            add("flabridge-bad-input", "error",
+                "bad item %s" % (st["bad_items"],),
+                "kinds, directions, statuses, "
+                "severities, counts and frames "
+                "inside their ranges",
+                "items")
+        if st["unknown_refs"] \
+                or st["round_trip_unknown"] \
+                or st["round_trip_bad"]:
+            add("flabridge-unknown-ref", "error",
+                "unknown reference/round-trip "
+                "%s %s %s"
+                % (st["unknown_refs"],
+                   st["round_trip_unknown"],
+                   st["round_trip_bad"]),
+                "reference declared items only",
+                "kinds")
+        if st["actionscript_items"]:
+            add("flabridge-actionscript", "error",
+                "ActionScript present and "
+                "unsupported: %s"
+                % (st["actionscript_items"],),
+                "remove or replace ActionScript "
+                "before interchange",
+                "kinds")
+        if st["omitted_high"]:
+            add("flabridge-omitted-high", "error",
+                "omitted high-severity item(s): %s"
+                % (st["omitted_high"],),
+                "support or rework high-severity "
+                "omissions before shipping",
+                "compatibility")
+        if st["approximated_no_note_high"]:
+            add("flabridge-approximated-no-note",
+                "error",
+                "high-severity approximated "
+                "item(s) without a note: %s"
+                % (st["approximated_no_note_high"],),
+                "name the approximation in a note",
+                "compatibility")
+        if st["round_trip_degraded"]:
+            add("flabridge-roundtrip-degraded",
+                "error",
+                "round trip degraded silently: %s"
+                % (st["round_trip_degraded"],),
+                "export then re-import without "
+                "status loss, or declare the loss",
+                "roundtrip")
+        if st["timeline_outside"]:
+            add("flabridge-timeline-outside",
+                "error",
+                "caption outside the %.3fs "
+                "piece: %s"
+                % (proof["duration_s"],
+                   st["timeline_outside"][:8]),
+                "keep the captions inside the "
+                "duration",
+                "exports")
+        if st["caption_coverage"] < 0.5:
+            add("flabridge-caption-coverage",
+                "error",
+                "captions cover only %.0f%% of the "
+                "timeline"
+                % (100 * st["caption_coverage"],),
+                "caption at least half the timeline",
+                "exports")
+        if st["omitted_rest"]:
+            add("flabridge-omitted", "warning",
+                "omitted low/medium item(s) %s"
+                % (st["omitted_rest"],),
+                "support or accept the omissions",
+                "compatibility")
+        if st["approximated_no_note_rest"]:
+            add("flabridge-approximated-no-note",
+                "warning",
+                "approximated item(s) without a "
+                "note %s"
+                % (st["approximated_no_note_rest"],),
+                "name every approximation in a note",
+                "compatibility")
+        if st["omitted_no_note"]:
+            add("flabridge-omitted-no-note",
+                "warning",
+                "omitted item(s) without a note %s"
+                % (st["omitted_no_note"],),
+                "name every omission in a note",
+                "compatibility")
+        if st["round_trip_missing"]:
+            add("flabridge-roundtrip-missing",
+                "warning",
+                "exported item(s) unverified by "
+                "the round trip %s"
+                % (st["round_trip_missing"],),
+                "re-import every exported item",
+                "roundtrip")
+        if st["unlabelled"]:
+            add("flabridge-unlabelled", "warning",
+                "unlabelled item(s) %s"
+                % (st["unlabelled"],),
+                "label every interchange item",
+                "items")
+        if st["duplicate_label_text"]:
+            add("flabridge-duplicate-label",
+                "warning",
+                "label(s) shared: %s"
+                % (st["duplicate_label_text"],),
+                "one label per item", "items")
+        if st["fast_captions"]:
+            add("flabridge-fast-caption",
+                "warning",
+                "caption(s) over 4 words/s: %s"
+                % (st["fast_captions"],),
+                "slow captions to reading speed",
+                "exports")
+        if complete:
+            if rendered != proof:
+                add("flabridge-rendered-mismatch",
+                    "error",
+                    "rendered flabridge compile "
+                    "differs from flabridge_compile "
+                    "output",
+                    "ship flabridge_compile(...) "
+                    "verbatim", "rendered")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in FLABRIDGE_STATUSES:
+        add("flabridge-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed", "declared")
+    elif status == "failed":
+        add("flabridge-output-failed", "error",
+            "flabridge marked failed",
+            "recompile the bridge report; do not "
+            "ship",
+            "declared")
+    return findings, complete, verified, facts
+
+
+def _flabridge_apply_accepted(raw, accepted):
+    return _gate_apply_accepted(
+        'flabridge', raw, accepted,
+        errors_first=True)
+
+
+def _flabridge_evaluate(d):
+    return _gate_evaluate(_flabridge_raw_findings,
+                          _flabridge_apply_accepted, d)
+
+
+def _flabridge_normalise(d):
+    return _gate_normalise(
+        d, 'flabridge',
+        ('board', 'licence', 'title', 'items',
+         'duration_s'),
+        _flabridge_kwargs)
+
+
+def flabridge_plan(d):
+    """Plan the flabridge gate. ``d`` is
+    {"board": {"name"}, "licence":
+    "contract-only", "title", "items",
+    "duration_s", "format", "native_format",
+    "round_trip", "captions",
+    "rendered": <flabridge_compile output>,
+    "status", "accepted": [...]}.
+    Ready needs zero errors AND completeness
+    AND verification."""
+    return _gate_plan("flabridge",
+                      _flabridge_normalise,
+                      _flabridge_evaluate, d)
+
+
+def flabridge_check(plan):
+    """Validate a :func:`flabridge_plan` dict;
+    findings are re-derived, never trusted."""
+    return _gate_check("flabridge", "a",
+                       _flabridge_evaluate,
+                       flabridge_coverage, plan)
+
+
+def flabridge_report(plan):
+    """Gate result + per-code counts for one piece."""
+    return _gate_report(flabridge_check,
+                        flabridge_text, plan)
+
+
+def flabridge_text(plan):
+    """One-line summary + one line per finding."""
+    return _gate_text("flabridge",
+                      flabridge_check, plan)
+
+
+def flabridge_coverage():
+    """The seven flabridge guarantees, all
+    enforced, plus honest pipeline coverage: the
+    Pen compiles the declared bridge report
+    itself (items, kinds, directions, statuses,
+    count-weighted coverage, round-trip
+    degradation, caption coverage); the
+    LibreToon host (MIT per listing, contract
+    only), FLA/XFL parsing and host file write
+    stay outside."""
+    return _gate_coverage(
+        FLABRIDGE_GUARANTEES,
+        [('declared', 'covered',
+          'storyboard, contract-only licence'),
+         ('items', 'covered',
+          'id, label, count, frames, note'),
+         ('kinds', 'covered',
+          'fla/xfl, native, ActionScript blocks'),
+         ('compatibility', 'covered',
+          'omissions and approximations named'),
+         ('roundtrip', 'covered',
+          'silent degradation blocks'),
+         ('coverage', 'covered',
+          'count-weighted, per kind/direction'),
+         ('exports', 'covered',
+          'report, captions, sheet, renders')])
+
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -112361,7 +113468,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      axisline=None,
                      boardtable=None,
                      assetgrid=None,
-                     beatweave=None):
+                     beatweave=None,
+                     flabridge=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -115241,6 +116349,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if flabridge is not None:
+        bundle = flabridge
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "flabridge must be a dict with a plan")
+        for finding in flabridge_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "flabridge", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -115397,7 +116518,8 @@ def check_report(board, layers=(), shot_tests=None,
                  axisline=None,
                  boardtable=None,
                  assetgrid=None,
-                 beatweave=None) -> dict:
+                 beatweave=None,
+                 flabridge=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -115585,7 +116707,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 axisline=axisline,
                                 boardtable=boardtable,
                                 assetgrid=assetgrid,
-                                beatweave=beatweave)
+                                beatweave=beatweave,
+                                flabridge=flabridge)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
