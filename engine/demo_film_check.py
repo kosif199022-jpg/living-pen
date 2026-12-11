@@ -928,6 +928,17 @@ from film_check import (
     silencecut_report,
     silencecut_text,
     SILENCECUT_GUARANTEES,
+    talkingcut_compile,
+    talkingcut_at,
+    talkingcut_png_bytes,
+    talkingcut_svg_text,
+    talkingcut_chapters_text,
+    talkingcut_manifest_text,
+    talkingcut_plan,
+    talkingcut_check,
+    talkingcut_report,
+    talkingcut_text,
+    TALKINGCUT_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -19233,6 +19244,113 @@ def _draw_silencecut_sheet(good):
     return img
 
 
+def _talkingcut_segments_demo():
+    return [
+        {"id": "s1", "label": "intro", "start_s": 0,
+         "end_s": 4, "confidence": 0.95,
+         "text": "welcome to the harbour build"},
+        {"id": "s2", "label": "filler", "start_s": 4,
+         "end_s": 4.6, "text": "um uh"},
+        {"id": "s3", "label": "take one", "start_s": 4.6,
+         "end_s": 7.6, "text": "we open the editor"},
+        {"id": "s4", "label": "pause", "start_s": 7.6,
+         "end_s": 8.6, "text": ""},
+        {"id": "s5", "label": "take two", "start_s": 8.6,
+         "end_s": 11.6, "text": "we open the editor"},
+        {"id": "s6", "label": "typing", "kind": "typing",
+         "start_s": 11.6, "end_s": 17.6,
+         "text": "typing the fix"},
+        {"id": "s7", "label": "tests", "start_s": 17.6,
+         "end_s": 21,
+         "text": "the tests go green today"},
+        {"id": "s8", "label": "ship", "start_s": 21,
+         "end_s": 24, "text": "ship the film tonight"}]
+
+
+def _talkingcut_captions_demo():
+    return [
+        {"start_s": 0, "end_s": 4,
+         "text": "welcome to the harbour build"},
+        {"start_s": 8.6, "end_s": 11.6,
+         "text": "we open the editor"},
+        {"start_s": 11.6, "end_s": 17.6,
+         "text": "typing the fix"},
+        {"start_s": 17.6, "end_s": 21,
+         "text": "the tests go green today"},
+        {"start_s": 21, "end_s": 24,
+         "text": "ship the film tonight"}]
+
+
+def _talkingcut_head_demo():
+    return [{"start_s": 0, "end_s": 4},
+            {"start_s": 8.6, "end_s": 11.6},
+            {"start_s": 17.6, "end_s": 24}]
+
+
+def _talkingcut_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "segments": _talkingcut_segments_demo(),
+              "duration_s": 24.0, "fps": 30,
+              "typing_speed": 3.0,
+              "max_drop_fraction": 0.6,
+              "captions": _talkingcut_captions_demo(),
+              "head": _talkingcut_head_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = talkingcut_compile(
+            bundle["title"], bundle["segments"],
+            bundle["duration_s"], fps=bundle["fps"],
+            typing_speed=bundle["typing_speed"],
+            max_drop_fraction=bundle["max_drop_fraction"],
+            captions=bundle["captions"],
+            head=bundle["head"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_talkingcut():
+    return {"plan": talkingcut_plan(_talkingcut_bundle())}
+
+
+def bad_talkingcut():
+    segments = _talkingcut_segments_demo()
+    segments[7] = dict(segments[7], end_s=25)
+    return {"plan": talkingcut_plan(
+        _talkingcut_bundle(licence="MIT",
+                           segments=segments))}
+
+
+def warn_talkingcut():
+    segments = _talkingcut_segments_demo()
+    for item in segments:
+        item["label"] = ""
+    return {"plan": talkingcut_plan(
+        _talkingcut_bundle(segments=segments))}
+
+
+def _draw_talkingcut_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(talkingcut_png_bytes(
+        "dawn-demo", _talkingcut_segments_demo(), 24.0,
+        captions=_talkingcut_captions_demo(),
+        head=_talkingcut_head_demo())))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in TALKINGCUT_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -26586,7 +26704,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 112
+    assert _fc_src.count("return _gate_report(") == 113
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -26846,7 +26964,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 103
+    assert _gt_src.count("return _gate_text(") == 104
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -27134,7 +27252,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 91
+    assert _gp_src.count("return _gate_plan(") == 92
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -27536,7 +27654,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 91
+    assert _gc_src.count("return _gate_check(") == 92
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -27948,8 +28066,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 83
-    assert _ga_src.count("errors_first=True") == 43
+    assert _ga_src.count("return _gate_apply_accepted(") == 84
+    assert _ga_src.count("errors_first=True") == 44
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -28400,7 +28518,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 91
+    assert _ge_src.count("return _gate_evaluate(") == 92
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -28863,7 +28981,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 111
+    assert _gcov_src.count("return _gate_coverage(") == 112
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -28872,7 +28990,8 @@ def main():
         if n.endswith("_coverage")
         and n not in ("suggestzoom_coverage",
                           "winfollow_coverage",
-                          "silencecut_coverage")
+                          "silencecut_coverage",
+                          "talkingcut_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -28887,7 +29006,7 @@ def main():
         OUT_DIR, "film_gate_coverage_audit_report.json")
     with open(gcov_audit_path, "w", encoding="utf-8") as fh:
         json.dump({
-            "delegates": 111,
+            "delegates": 112,
             "coverage_implementations": 1,
             "lines_before": 69771,
             "lines_after": _gcov_src.count("\n"),
@@ -29157,6 +29276,96 @@ def main():
         OUT_DIR, "film_silencecut_sheet.png")
     sc_sheet_img.save(sc_sheet_path)
     print("silencecut sheet:", sc_sheet_path)
+    # 153. Screencast Director talking-rule gate
+    # (licence unverified, contract only): talking
+    # realtime, typing sped up, filler/retake drop.
+    tc_good = good_talkingcut()
+    tc_bad = bad_talkingcut()
+    tc_warn = warn_talkingcut()
+    for label, bundle in (("good", tc_good),
+                          ("bad", tc_bad),
+                          ("warn", tc_warn)):
+        print("talkingcut", label,
+              talkingcut_text(
+                  bundle["plan"]).splitlines()[0])
+    assert talkingcut_check(tc_good["plan"])["ok"]
+    assert talkingcut_check(
+        tc_good["plan"])["warnings"] == 0
+    assert talkingcut_check(tc_bad["plan"])["errors"] == 2
+    assert talkingcut_check(tc_warn["plan"])["ok"]
+    tc_rendered = tc_good["plan"]["rendered"]
+    assert tc_rendered["stats"]["segments"] == 8
+    assert tc_rendered["stats"]["kept_segments"] == 5
+    assert tc_rendered["stats"]["dropped_segments"] == 3
+    assert tc_rendered["stats"]["retakes_dropped"] == ["s3"]
+    assert tc_rendered["stats"]["fillers_dropped"] == ["s2"]
+    assert tc_rendered["stats"]["dropped_s"] == 4.6
+    assert tc_rendered["stats"]["compressed_s"] == 4.0
+    assert tc_rendered["stats"]["output_duration_s"] == 15.4
+    assert tc_rendered["stats"]["caption_coverage"] == 1.0
+    assert tc_rendered["stats"]["talking_head_coverage"] == 1.0
+    tc_at = talkingcut_at(
+        "dawn-demo", _talkingcut_segments_demo(), 24.0, 10.0,
+        captions=_talkingcut_captions_demo(),
+        head=_talkingcut_head_demo())
+    assert tc_at["output_s"] == 5.4
+    assert tc_at["segment_id"] == "s5"
+    tc_drop_at = talkingcut_at(
+        "dawn-demo", _talkingcut_segments_demo(), 24.0, 6.0,
+        captions=_talkingcut_captions_demo(),
+        head=_talkingcut_head_demo())
+    assert tc_drop_at["kept"] is False
+    assert tc_drop_at["reason"] == "retake-superseded"
+    tc_reports = {
+        "good": talkingcut_report(tc_good["plan"]),
+        "bad": talkingcut_report(tc_bad["plan"]),
+        "warn": talkingcut_report(tc_warn["plan"]),
+        "at_10_0": tc_at,
+        "at_6_0_drop": tc_drop_at,
+    }
+    tc_report_path = os.path.join(
+        OUT_DIR, "film_talkingcut_report.json")
+    with open(tc_report_path, "w", encoding="utf-8") as fh:
+        json.dump(tc_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("talkingcut report:", tc_report_path)
+    tc_demo_path = os.path.join(
+        OUT_DIR, "film_talkingcut_demo.json")
+    with open(tc_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(tc_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("talkingcut demo:", tc_demo_path)
+    tc_svg_path = os.path.join(
+        OUT_DIR, "film_talkingcut_dawn.svg")
+    with open(tc_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(talkingcut_svg_text(
+            "dawn-demo", _talkingcut_segments_demo(), 24.0,
+            captions=_talkingcut_captions_demo(),
+            head=_talkingcut_head_demo()))
+    print("talkingcut svg:", tc_svg_path)
+    tc_chapters_path = os.path.join(
+        OUT_DIR, "film_talkingcut_chapters.txt")
+    with open(tc_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(talkingcut_chapters_text(
+            "dawn-demo", _talkingcut_segments_demo(), 24.0,
+            captions=_talkingcut_captions_demo(),
+            head=_talkingcut_head_demo()))
+    print("talkingcut chapters:", tc_chapters_path)
+    tc_manifest_path = os.path.join(
+        OUT_DIR, "film_talkingcut_manifest.txt")
+    with open(tc_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(talkingcut_manifest_text(
+            "dawn-demo", _talkingcut_segments_demo(), 24.0,
+            captions=_talkingcut_captions_demo(),
+            head=_talkingcut_head_demo()))
+    print("talkingcut manifest:", tc_manifest_path)
+    tc_sheet_img = _draw_talkingcut_sheet(tc_good)
+    tc_sheet_path = os.path.join(
+        OUT_DIR, "film_talkingcut_sheet.png")
+    tc_sheet_img.save(tc_sheet_path)
+    print("talkingcut sheet:", tc_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
