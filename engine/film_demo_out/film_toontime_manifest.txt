@@ -1,0 +1,13 @@
+# toontime toontime-demo 12.000s 24fps 288 frames actions 4 actors 3 drawings 168 held 120 probes 4/4 ship True captions 100% sha d46a88094c138ade
+actor ball actions 2 frames 144 drawings 72 held 72
+actor crate actions 1 frames 72 drawings 24 held 48
+actor flag actions 1 frames 72 drawings 72 held 0
+action hop Ball hop actor ball 0-48 on twos ease_out drawings 24 held 24
+action slide Crate slide actor crate 48-120 on threes ease_in_out drawings 24 held 48
+action flutter Flag flutter actor flag 120-192 on ones ease_in_out drawings 72 held 0
+action drop Ball drop actor ball 192-288 on twos ease_in drawings 48 held 48
+probe hop@4 passed True
+probe hop@20 passed True
+probe slide@84 passed True
+probe drop@280 passed True
+phase-bad none overlaps none outside none probe-mismatch none

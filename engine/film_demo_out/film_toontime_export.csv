@@ -1,0 +1,6 @@
+action,label,actor,start,end,exposure,easing,drawings,held
+hop,Ball hop,ball,0,48,twos,ease_out,24,24
+slide,Crate slide,crate,48,120,threes,ease_in_out,24,48
+flutter,Flag flutter,flag,120,192,ones,ease_in_out,72,0
+drop,Ball drop,ball,192,288,twos,ease_in,48,48
+total,24,3,4,288,168,120,4,4

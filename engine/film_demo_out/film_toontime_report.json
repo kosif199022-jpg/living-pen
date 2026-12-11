@@ -1,0 +1,275 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "toontime_ready": true,
+    "complete": true,
+    "toontime_verified": true,
+    "facts": {
+      "actions": 4,
+      "actors": 3,
+      "drawings": 168,
+      "held_frames": 120,
+      "probes_passed": 4,
+      "ship_ready": true,
+      "sha256": "d46a88094c138adef6d00fd5ef1c15889bd1824d3d25ce459ccd1c4bdf601160"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "actions",
+        "phases",
+        "exposure",
+        "spacing",
+        "overlap",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "actions",
+          "status": "covered",
+          "note": "id, label, actor, frames, arc"
+        },
+        {
+          "stage": "phases",
+          "status": "covered",
+          "note": "anticipation/action/overshoot/settle"
+        },
+        {
+          "stage": "exposure",
+          "status": "covered",
+          "note": "ones/twos/threes, held frames"
+        },
+        {
+          "stage": "spacing",
+          "status": "covered",
+          "note": "eased inbetweens, velocity squash"
+        },
+        {
+          "stage": "overlap",
+          "status": "covered",
+          "note": "same-actor overlap, probes verified"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "toontime: 0 error(s), 0 warning(s), toontime_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "toontime-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (denerFernandes/animeStudio, MIT verified, cartoon timing model; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "toontime-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the timeline",
+        "hint": "caption at least half the timeline",
+        "guarantee": "exports"
+      }
+    ],
+    "waived": [],
+    "toontime_ready": false,
+    "complete": true,
+    "toontime_verified": true,
+    "facts": {
+      "actions": 4,
+      "actors": 3,
+      "drawings": 168,
+      "held_frames": 120,
+      "probes_passed": 4,
+      "ship_ready": true,
+      "sha256": "899e72603e42144249cda0a88932c33e14b4a61dd92a9013e7523ab3f141e25e"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "actions",
+        "phases",
+        "exposure",
+        "spacing",
+        "overlap",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "actions",
+          "status": "covered",
+          "note": "id, label, actor, frames, arc"
+        },
+        {
+          "stage": "phases",
+          "status": "covered",
+          "note": "anticipation/action/overshoot/settle"
+        },
+        {
+          "stage": "exposure",
+          "status": "covered",
+          "note": "ones/twos/threes, held frames"
+        },
+        {
+          "stage": "spacing",
+          "status": "covered",
+          "note": "eased inbetweens, velocity squash"
+        },
+        {
+          "stage": "overlap",
+          "status": "covered",
+          "note": "same-actor overlap, probes verified"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "toontime-licence": 1,
+      "toontime-caption-coverage": 1
+    },
+    "text": "toontime: 2 error(s), 0 warning(s), toontime_ready=False — BLOCKED\n[toontime-licence] licence 'MIT' is not contract-only (denerFernandes/animeStudio, MIT verified, cartoon timing model; house pattern contract-only, host outside, no code or text copied)\n[toontime-caption-coverage] captions cover only 0% of the timeline"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "toontime-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled action(s) ['drop']",
+        "hint": "label every action",
+        "guarantee": "actions"
+      }
+    ],
+    "waived": [],
+    "toontime_ready": true,
+    "complete": true,
+    "toontime_verified": true,
+    "facts": {
+      "actions": 4,
+      "actors": 3,
+      "drawings": 168,
+      "held_frames": 120,
+      "probes_passed": 4,
+      "ship_ready": true,
+      "sha256": "e64a81eba4e2691bdc495c7f101a5951718b6126a25f065a73636a5f03656946"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "actions",
+        "phases",
+        "exposure",
+        "spacing",
+        "overlap",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "actions",
+          "status": "covered",
+          "note": "id, label, actor, frames, arc"
+        },
+        {
+          "stage": "phases",
+          "status": "covered",
+          "note": "anticipation/action/overshoot/settle"
+        },
+        {
+          "stage": "exposure",
+          "status": "covered",
+          "note": "ones/twos/threes, held frames"
+        },
+        {
+          "stage": "spacing",
+          "status": "covered",
+          "note": "eased inbetweens, velocity squash"
+        },
+        {
+          "stage": "overlap",
+          "status": "covered",
+          "note": "same-actor overlap, probes verified"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "toontime-unlabelled": 1
+    },
+    "text": "toontime: 0 error(s), 1 warning(s), toontime_ready=True — SHIPS\n[toontime-unlabelled] unlabelled action(s) ['drop']"
+  },
+  "at_20": {
+    "frame": 20,
+    "active": [
+      {
+        "action": "hop",
+        "actor": "ball",
+        "phase": "action",
+        "u": 0.425532,
+        "eased": 0.669986,
+        "x": 367.9946,
+        "y": 624.9034,
+        "velocity": 1.12766,
+        "squash": 0.35,
+        "exposure": 2,
+        "held_frame": 20,
+        "is_exposed": true,
+        "smear": false
+      }
+    ],
+    "active_count": 1,
+    "sha256": "1e915e65b5c9279c94060e7de35b53e5949ea86031d172f13d127fc3277968e7",
+    "title": "toontime-demo",
+    "fps": 24,
+    "summary": {
+      "actions": 4,
+      "actors": 3,
+      "drawings": 168,
+      "held_frames": 120,
+      "probes_passed": 4,
+      "ship_ready": true
+    }
+  }
+}

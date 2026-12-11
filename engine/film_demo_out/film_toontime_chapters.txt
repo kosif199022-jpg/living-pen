@@ -1,0 +1,13 @@
+# toontime timing chart toontime-demo 24fps
+## actor ball (2 actions, 144 frames, 72 drawings, 72 held)
+- hop Ball hop frames 0-48 phases 8/24/6/10 on twos ease_out arc 180.0 squash 0.35 drawings 24
+- drop Ball drop frames 192-288 phases 16/48/16/16 on twos ease_in arc 0.0 squash 0.4 drawings 48
+## actor crate (1 actions, 72 frames, 24 drawings, 48 held)
+- slide Crate slide frames 48-120 phases 12/48/4/8 on threes ease_in_out arc 0.0 squash 0.15 drawings 24
+## actor flag (1 actions, 72 frames, 72 drawings, 0 held)
+- flutter Flag flutter frames 120-192 phases 10/40/10/12 on ones ease_in_out arc 60.0 squash 0.1 drawings 72
+probe hop@4 expect anticipation got anticipation passed True
+probe hop@20 expect action got action passed True
+probe slide@84 expect action got action passed True
+probe drop@280 expect settle got settle passed True
+actions 4 actors 3 drawings 168 held 120 probes 4/4 captions 100%
