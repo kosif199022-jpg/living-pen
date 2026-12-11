@@ -1,0 +1,195 @@
+{
+  "title": "actlock-demo",
+  "duration_s": 45.0,
+  "target_s": 45.0,
+  "story": "A stalled queue moves, reveals a hidden map, and ships itself clean.",
+  "exports": [
+    "html",
+    "mp4",
+    "gif"
+  ],
+  "acts": [
+    {
+      "id": "a1",
+      "label": "The pain",
+      "kind": "pain",
+      "status": "frozen",
+      "start_s": 0.0,
+      "end_s": 10.0,
+      "visual": "a queue of files piles up and stalls",
+      "visual_words": 8,
+      "hash": "h-a1",
+      "frozen_hash": "h-a1",
+      "contact_sheet": true,
+      "motion_checked": true
+    },
+    {
+      "id": "a2",
+      "label": "The move",
+      "kind": "move",
+      "status": "frozen",
+      "start_s": 10.0,
+      "end_s": 22.0,
+      "visual": "one command sweeps the queue clean",
+      "visual_words": 6,
+      "hash": "h-a2",
+      "frozen_hash": "h-a2",
+      "contact_sheet": true,
+      "motion_checked": true
+    },
+    {
+      "id": "a3",
+      "label": "The twist",
+      "kind": "twist",
+      "status": "frozen",
+      "start_s": 22.0,
+      "end_s": 34.0,
+      "visual": "the clean queue reveals a hidden map",
+      "visual_words": 7,
+      "hash": "h-a3",
+      "frozen_hash": "h-a3",
+      "contact_sheet": true,
+      "motion_checked": true
+    },
+    {
+      "id": "a4",
+      "label": "The payoff",
+      "kind": "payoff",
+      "status": "frozen",
+      "start_s": 34.0,
+      "end_s": 45.0,
+      "visual": "the map lights up and ships itself",
+      "visual_words": 7,
+      "hash": "h-a4",
+      "frozen_hash": "h-a4",
+      "contact_sheet": true,
+      "motion_checked": true
+    }
+  ],
+  "numbers": [
+    {
+      "id": "n1",
+      "label": "Tests",
+      "value": "2419",
+      "shown": "2419",
+      "source": "engine tests",
+      "act": "a4"
+    },
+    {
+      "id": "n2",
+      "label": "Acts",
+      "value": "4",
+      "shown": "4",
+      "source": "storyboard acts",
+      "act": "a2"
+    },
+    {
+      "id": "n3",
+      "label": "Seconds",
+      "value": "45",
+      "shown": "45",
+      "source": "target_s",
+      "act": "a4"
+    }
+  ],
+  "probes": [
+    {
+      "t_s": 5.0,
+      "expect_act": "a1",
+      "passed": true,
+      "act": "a1"
+    },
+    {
+      "t_s": 28.0,
+      "expect_act": "a3",
+      "passed": true,
+      "act": "a3"
+    },
+    {
+      "t_s": 45.0,
+      "expect_act": "a4",
+      "passed": true,
+      "act": "a4"
+    }
+  ],
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 15.0,
+      "text": "the queue stalls then moves"
+    },
+    {
+      "start_s": 15.0,
+      "end_s": 30.0,
+      "text": "a hidden map appears inside"
+    },
+    {
+      "start_s": 30.0,
+      "end_s": 45.0,
+      "text": "the map ships itself clean"
+    }
+  ],
+  "stats": {
+    "acts": 4,
+    "kind_mix": {
+      "pain": 1,
+      "move": 1,
+      "twist": 1,
+      "payoff": 1,
+      "other": 0
+    },
+    "status_mix": {
+      "draft": 0,
+      "accepted": 0,
+      "frozen": 4
+    },
+    "frozen": 4,
+    "accepted": 0,
+    "draft": [],
+    "numbers": 3,
+    "sourced": 3,
+    "unsourced": [],
+    "mismatched": [],
+    "unknown_act": [],
+    "story_words": 12,
+    "story_missing": false,
+    "story_long": false,
+    "missing_kinds": [],
+    "kind_order_ok": true,
+    "coverage": 1.0,
+    "overlaps": [],
+    "gaps": [],
+    "no_visual": [],
+    "thin_visual": [],
+    "frozen_changed": [],
+    "unchecked": [],
+    "contact_checked": 4,
+    "motion_checked": 4,
+    "bad_exports": [],
+    "missing_exports": [],
+    "drift": 0.0,
+    "drift_block": false,
+    "drift_warn": false,
+    "probes": 3,
+    "probes_passed": 3,
+    "probes_failed": 0,
+    "bad_format": [],
+    "bad_acts": [],
+    "bad_numbers": [],
+    "outside": [],
+    "duplicate_acts": [],
+    "duplicate_numbers": [],
+    "probe_mismatches": [],
+    "probe_unknown": [],
+    "probe_outside": [],
+    "timeline_outside": [],
+    "unlabelled": [],
+    "duplicate_label_text": {},
+    "unsorted": false,
+    "caption_coverage": 1.0,
+    "fast_captions": [],
+    "no_acts": false,
+    "ship_ready": true
+  },
+  "sha256": "af87ed6ac54fab0b8159d6dc50601ba0fabb8c6f48d5ec3a3c136f12c7043045"
+}

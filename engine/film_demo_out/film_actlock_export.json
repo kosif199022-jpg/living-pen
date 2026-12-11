@@ -1,0 +1,198 @@
+{
+  "title": "actlock-demo",
+  "duration_s": 45.0,
+  "target_s": 45.0,
+  "story": "A stalled queue moves, reveals a hidden map, and ships itself clean.",
+  "exports": [
+    "html",
+    "mp4",
+    "gif"
+  ],
+  "acts": 4,
+  "kind_mix": {
+    "pain": 1,
+    "move": 1,
+    "twist": 1,
+    "payoff": 1,
+    "other": 0
+  },
+  "status_mix": {
+    "draft": 0,
+    "accepted": 0,
+    "frozen": 4
+  },
+  "frozen": 4,
+  "numbers": 3,
+  "sourced": 3,
+  "coverage": 1.0,
+  "probes": 3,
+  "probes_passed": 3,
+  "ship_ready": true,
+  "sha256": "af87ed6ac54fab0b8159d6dc50601ba0fabb8c6f48d5ec3a3c136f12c7043045",
+  "by_status": {
+    "draft": [],
+    "accepted": [],
+    "frozen": [
+      {
+        "id": "a1",
+        "label": "The pain",
+        "kind": "pain",
+        "status": "frozen",
+        "start_s": 0.0,
+        "end_s": 10.0,
+        "visual": "a queue of files piles up and stalls",
+        "visual_words": 8,
+        "hash": "h-a1",
+        "frozen_hash": "h-a1",
+        "contact_sheet": true,
+        "motion_checked": true
+      },
+      {
+        "id": "a2",
+        "label": "The move",
+        "kind": "move",
+        "status": "frozen",
+        "start_s": 10.0,
+        "end_s": 22.0,
+        "visual": "one command sweeps the queue clean",
+        "visual_words": 6,
+        "hash": "h-a2",
+        "frozen_hash": "h-a2",
+        "contact_sheet": true,
+        "motion_checked": true
+      },
+      {
+        "id": "a3",
+        "label": "The twist",
+        "kind": "twist",
+        "status": "frozen",
+        "start_s": 22.0,
+        "end_s": 34.0,
+        "visual": "the clean queue reveals a hidden map",
+        "visual_words": 7,
+        "hash": "h-a3",
+        "frozen_hash": "h-a3",
+        "contact_sheet": true,
+        "motion_checked": true
+      },
+      {
+        "id": "a4",
+        "label": "The payoff",
+        "kind": "payoff",
+        "status": "frozen",
+        "start_s": 34.0,
+        "end_s": 45.0,
+        "visual": "the map lights up and ships itself",
+        "visual_words": 7,
+        "hash": "h-a4",
+        "frozen_hash": "h-a4",
+        "contact_sheet": true,
+        "motion_checked": true
+      }
+    ]
+  },
+  "act_rows": [
+    {
+      "id": "a1",
+      "label": "The pain",
+      "kind": "pain",
+      "status": "frozen",
+      "start_s": 0.0,
+      "end_s": 10.0,
+      "visual": "a queue of files piles up and stalls",
+      "visual_words": 8,
+      "hash": "h-a1",
+      "frozen_hash": "h-a1",
+      "contact_sheet": true,
+      "motion_checked": true
+    },
+    {
+      "id": "a2",
+      "label": "The move",
+      "kind": "move",
+      "status": "frozen",
+      "start_s": 10.0,
+      "end_s": 22.0,
+      "visual": "one command sweeps the queue clean",
+      "visual_words": 6,
+      "hash": "h-a2",
+      "frozen_hash": "h-a2",
+      "contact_sheet": true,
+      "motion_checked": true
+    },
+    {
+      "id": "a3",
+      "label": "The twist",
+      "kind": "twist",
+      "status": "frozen",
+      "start_s": 22.0,
+      "end_s": 34.0,
+      "visual": "the clean queue reveals a hidden map",
+      "visual_words": 7,
+      "hash": "h-a3",
+      "frozen_hash": "h-a3",
+      "contact_sheet": true,
+      "motion_checked": true
+    },
+    {
+      "id": "a4",
+      "label": "The payoff",
+      "kind": "payoff",
+      "status": "frozen",
+      "start_s": 34.0,
+      "end_s": 45.0,
+      "visual": "the map lights up and ships itself",
+      "visual_words": 7,
+      "hash": "h-a4",
+      "frozen_hash": "h-a4",
+      "contact_sheet": true,
+      "motion_checked": true
+    }
+  ],
+  "number_rows": [
+    {
+      "id": "n1",
+      "label": "Tests",
+      "value": "2419",
+      "shown": "2419",
+      "source": "engine tests",
+      "act": "a4"
+    },
+    {
+      "id": "n2",
+      "label": "Acts",
+      "value": "4",
+      "shown": "4",
+      "source": "storyboard acts",
+      "act": "a2"
+    },
+    {
+      "id": "n3",
+      "label": "Seconds",
+      "value": "45",
+      "shown": "45",
+      "source": "target_s",
+      "act": "a4"
+    }
+  ],
+  "probe_rows": [
+    {
+      "t_s": 5.0,
+      "expect_act": "a1",
+      "passed": true,
+      "act": "a1"
+    },
+    {
+      "t_s": 28.0,
+      "expect_act": "a3",
+      "passed": true,
+      "act": "a3"
+    },
+    {
+      "t_s": 45.0,
+      "expect_act": "a4",
+      "passed": true,
+      "act": "a4"
+    }
+  ]
+}

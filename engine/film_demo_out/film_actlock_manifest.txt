@@ -1,0 +1,13 @@
+# actlock actlock-demo 45.000s target 45.000s acts 4 frozen 4 numbers 3/3 exports html,mp4,gif probes 3/3 ship True captions 100% sha af87ed6ac54fab0b
+story: A stalled queue moves, reveals a hidden map, and ships itself clean.
+act a1 pain frozen The pain 0.0-10.0s visual 8w contact True motion True
+act a2 move frozen The move 10.0-22.0s visual 6w contact True motion True
+act a3 twist frozen The twist 22.0-34.0s visual 7w contact True motion True
+act a4 payoff frozen The payoff 34.0-45.0s visual 7w contact True motion True
+number n1 2419 shown 2419 source engine tests act a4
+number n2 4 shown 4 source storyboard acts act a2
+number n3 45 shown 45 source target_s act a4
+probe a1@5.000 passed True
+probe a3@28.000 passed True
+probe a4@45.000 passed True
+frozen_changed none unchecked none gaps none

@@ -1,0 +1,260 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "actlock_ready": true,
+    "complete": true,
+    "actlock_verified": true,
+    "facts": {
+      "acts": 4,
+      "frozen": 4,
+      "numbers": 3,
+      "sourced": 3,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "af87ed6ac54fab0b8159d6dc50601ba0fabb8c6f48d5ec3a3c136f12c7043045"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "story",
+        "acts",
+        "numbers",
+        "freeze",
+        "exports",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "story",
+          "status": "covered",
+          "note": "one sentence, four acts in order"
+        },
+        {
+          "stage": "acts",
+          "status": "covered",
+          "note": "tiling, muted visual, status"
+        },
+        {
+          "stage": "numbers",
+          "status": "covered",
+          "note": "sourced, shown verbatim, act-bound"
+        },
+        {
+          "stage": "freeze",
+          "status": "covered",
+          "note": "hash lock, contact + motion checks"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "HTML + MP4/GIF, drift, probes"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "actlock: 0 error(s), 0 warning(s), actlock_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "actlock-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (LeonChen7/video4repo, MIT per README, repo-trailer act-lock contract; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "actlock-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the timeline",
+        "hint": "caption at least half the timeline",
+        "guarantee": "totals"
+      }
+    ],
+    "waived": [],
+    "actlock_ready": false,
+    "complete": true,
+    "actlock_verified": true,
+    "facts": {
+      "acts": 4,
+      "frozen": 4,
+      "numbers": 3,
+      "sourced": 3,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "4ccf4d9d9e9a18b3fe269aa02b2dab735b0a9a800f07a16cf7ad74923b510947"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "story",
+        "acts",
+        "numbers",
+        "freeze",
+        "exports",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "story",
+          "status": "covered",
+          "note": "one sentence, four acts in order"
+        },
+        {
+          "stage": "acts",
+          "status": "covered",
+          "note": "tiling, muted visual, status"
+        },
+        {
+          "stage": "numbers",
+          "status": "covered",
+          "note": "sourced, shown verbatim, act-bound"
+        },
+        {
+          "stage": "freeze",
+          "status": "covered",
+          "note": "hash lock, contact + motion checks"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "HTML + MP4/GIF, drift, probes"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "actlock-licence": 1,
+      "actlock-caption-coverage": 1
+    },
+    "text": "actlock: 2 error(s), 0 warning(s), actlock_ready=False — BLOCKED\n[actlock-licence] licence 'MIT' is not contract-only (LeonChen7/video4repo, MIT per README, repo-trailer act-lock contract; house pattern contract-only, host outside, no code or text copied)\n[actlock-caption-coverage] captions cover only 0% of the timeline"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "actlock-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled act(s) ['a4']",
+        "hint": "label every act",
+        "guarantee": "acts"
+      }
+    ],
+    "waived": [],
+    "actlock_ready": true,
+    "complete": true,
+    "actlock_verified": true,
+    "facts": {
+      "acts": 4,
+      "frozen": 4,
+      "numbers": 3,
+      "sourced": 3,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "07a53dac44a8e29d9477281cc2d473f73eb5a9c33c1ad76b92fcb40f6d0d0475"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "story",
+        "acts",
+        "numbers",
+        "freeze",
+        "exports",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "story",
+          "status": "covered",
+          "note": "one sentence, four acts in order"
+        },
+        {
+          "stage": "acts",
+          "status": "covered",
+          "note": "tiling, muted visual, status"
+        },
+        {
+          "stage": "numbers",
+          "status": "covered",
+          "note": "sourced, shown verbatim, act-bound"
+        },
+        {
+          "stage": "freeze",
+          "status": "covered",
+          "note": "hash lock, contact + motion checks"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "HTML + MP4/GIF, drift, probes"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "actlock-unlabelled": 1
+    },
+    "text": "actlock: 0 error(s), 1 warning(s), actlock_ready=True — SHIPS\n[actlock-unlabelled] unlabelled act(s) ['a4']"
+  },
+  "at_0": {
+    "t_s": 28.0,
+    "act": "a3",
+    "kind": "twist",
+    "status": "frozen",
+    "progress": 0.5,
+    "sha256": "b5d4a344687b55d0712afd070e8f432aaf7a2e48b510ccfdaaf570e05a84fe0a",
+    "title": "actlock-demo",
+    "summary": {
+      "acts": 4,
+      "frozen": 4,
+      "numbers": 3,
+      "sourced": 3,
+      "probes_passed": 3,
+      "ship_ready": true
+    }
+  }
+}

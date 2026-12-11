@@ -1,0 +1,14 @@
+# actlock actlock-demo 45.000s target 45.000s
+story: A stalled queue moves, reveals a hidden map, and ships itself clean.
+## kind pain (1 acts)
+- a1 The pain 0.0-10.0s frozen numbers none
+## kind move (1 acts)
+- a2 The move 10.0-22.0s frozen numbers n2
+## kind twist (1 acts)
+- a3 The twist 22.0-34.0s frozen numbers none
+## kind payoff (1 acts)
+- a4 The payoff 34.0-45.0s frozen numbers n1,n3
+probe a1@5.000 act a1 passed True
+probe a3@28.000 act a3 passed True
+probe a4@45.000 act a4 passed True
+acts 4 frozen 4 numbers 3/3 sourced coverage 100% probes 3/3 captions 100%

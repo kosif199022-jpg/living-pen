@@ -1,0 +1,6 @@
+act,label,kind,status,start_s,end_s,contact_sheet,motion_checked
+a1,The pain,pain,frozen,0.0,10.0,True,True
+a2,The move,move,frozen,10.0,22.0,True,True
+a3,The twist,twist,frozen,22.0,34.0,True,True
+a4,The payoff,payoff,frozen,34.0,45.0,True,True
+total,45.0,4,4,3,3,1.0,3

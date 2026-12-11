@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="420">
+<rect width="1100" height="420" fill="#181820"/>
+<rect id="act-a1" x="30" y="40" width="228" height="36" fill="#35a58c"/>
+<text x="36" y="62" fill="#14141c" font-size="12">a1 pain frozen</text>
+<rect id="act-a2" x="261" y="92" width="274" height="36" fill="#35a58c"/>
+<text x="267" y="114" fill="#14141c" font-size="12">a2 move frozen</text>
+<rect id="act-a3" x="538" y="144" width="274" height="36" fill="#35a58c"/>
+<text x="544" y="166" fill="#14141c" font-size="12">a3 twist frozen</text>
+<rect id="act-a4" x="816" y="196" width="251" height="36" fill="#35a58c"/>
+<text x="822" y="218" fill="#14141c" font-size="12">a4 payoff frozen</text>
+<text x="30" y="392" fill="#b4f0c8" font-size="13">actlock actlock-demo: 4 acts, frozen 4, numbers 3/3, probes 3/3</text>
+</svg>
