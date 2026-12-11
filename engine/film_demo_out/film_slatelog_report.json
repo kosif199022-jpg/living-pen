@@ -1,0 +1,340 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "slatelog_ready": true,
+    "complete": true,
+    "slatelog_verified": true,
+    "facts": {
+      "lines": 8,
+      "setups": 4,
+      "takes": 9,
+      "cameras": 9,
+      "rating_mix": {
+        "circle": 4,
+        "hold": 2,
+        "keep": 2,
+        "ng": 1
+      },
+      "sha256": "c083c7e73f8112294b30b5c3f99cc3574a19ea1250056970b92e535bacd4dfac"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "lines",
+        "coverage",
+        "takes",
+        "cameras",
+        "wrap",
+        "captioned"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "take log, contract-only licence"
+        },
+        {
+          "stage": "lines",
+          "status": "covered",
+          "note": "kinds, scenes, page-eighths"
+        },
+        {
+          "stage": "coverage",
+          "status": "covered",
+          "note": "master/coverage spans, off-camera"
+        },
+        {
+          "stage": "takes",
+          "status": "covered",
+          "note": "ratings, usable, stills"
+        },
+        {
+          "stage": "cameras",
+          "status": "covered",
+          "note": "per-take reports, ALE export"
+        },
+        {
+          "stage": "wrap",
+          "status": "covered",
+          "note": "reconciliation, conflicts, missing"
+        },
+        {
+          "stage": "captioned",
+          "status": "covered",
+          "note": "coverage, reading speed, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "slatelog: 0 error(s), 0 warning(s), slatelog_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "slatelog-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (SlateX digital script supervision, licence UNVERIFIED, record-only lead; house pattern keeps the host outside, no code copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "slatelog-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the timeline",
+        "hint": "caption at least half the timeline",
+        "guarantee": "captioned"
+      }
+    ],
+    "waived": [],
+    "slatelog_ready": false,
+    "complete": true,
+    "slatelog_verified": true,
+    "facts": {
+      "lines": 8,
+      "setups": 4,
+      "takes": 9,
+      "cameras": 9,
+      "rating_mix": {
+        "circle": 4,
+        "hold": 2,
+        "keep": 2,
+        "ng": 1
+      },
+      "sha256": "996f0f7a59617d23d9926d315afb9e234868a17eddf5cc9af2d27e322c6b04fb"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "lines",
+        "coverage",
+        "takes",
+        "cameras",
+        "wrap",
+        "captioned"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "take log, contract-only licence"
+        },
+        {
+          "stage": "lines",
+          "status": "covered",
+          "note": "kinds, scenes, page-eighths"
+        },
+        {
+          "stage": "coverage",
+          "status": "covered",
+          "note": "master/coverage spans, off-camera"
+        },
+        {
+          "stage": "takes",
+          "status": "covered",
+          "note": "ratings, usable, stills"
+        },
+        {
+          "stage": "cameras",
+          "status": "covered",
+          "note": "per-take reports, ALE export"
+        },
+        {
+          "stage": "wrap",
+          "status": "covered",
+          "note": "reconciliation, conflicts, missing"
+        },
+        {
+          "stage": "captioned",
+          "status": "covered",
+          "note": "coverage, reading speed, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "slatelog-licence": 1,
+      "slatelog-caption-coverage": 1
+    },
+    "text": "slatelog: 2 error(s), 0 warning(s), slatelog_ready=False — BLOCKED\n[slatelog-licence] licence 'MIT' is not contract-only (SlateX digital script supervision, licence UNVERIFIED, record-only lead; house pattern keeps the host outside, no code copied)\n[slatelog-caption-coverage] captions cover only 0% of the timeline"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "slatelog-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled id(s) ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8']",
+        "hint": "label every line/setup/take/camera",
+        "guarantee": "lines"
+      }
+    ],
+    "waived": [],
+    "slatelog_ready": true,
+    "complete": true,
+    "slatelog_verified": true,
+    "facts": {
+      "lines": 8,
+      "setups": 4,
+      "takes": 9,
+      "cameras": 9,
+      "rating_mix": {
+        "circle": 4,
+        "hold": 2,
+        "keep": 2,
+        "ng": 1
+      },
+      "sha256": "5bbc9ac9c8ed47dc506ea282b7ae53fecf3b1bc674d4cdc4e57cc02e380e3995"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "lines",
+        "coverage",
+        "takes",
+        "cameras",
+        "wrap",
+        "captioned"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "take log, contract-only licence"
+        },
+        {
+          "stage": "lines",
+          "status": "covered",
+          "note": "kinds, scenes, page-eighths"
+        },
+        {
+          "stage": "coverage",
+          "status": "covered",
+          "note": "master/coverage spans, off-camera"
+        },
+        {
+          "stage": "takes",
+          "status": "covered",
+          "note": "ratings, usable, stills"
+        },
+        {
+          "stage": "cameras",
+          "status": "covered",
+          "note": "per-take reports, ALE export"
+        },
+        {
+          "stage": "wrap",
+          "status": "covered",
+          "note": "reconciliation, conflicts, missing"
+        },
+        {
+          "stage": "captioned",
+          "status": "covered",
+          "note": "coverage, reading speed, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "slatelog-unlabelled": 1
+    },
+    "text": "slatelog: 0 error(s), 1 warning(s), slatelog_ready=True — SHIPS\n[slatelog-unlabelled] unlabelled id(s) ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8']"
+  },
+  "at_a2": {
+    "setup": {
+      "id": "a2",
+      "label": "s1 ana close",
+      "scene": "s1",
+      "track": "coverage",
+      "shot": "close-up",
+      "line_start": "l2",
+      "line_end": "l4",
+      "line_ids": [
+        "l2",
+        "l3",
+        "l4"
+      ],
+      "line_count": 3,
+      "eighths": 6.0,
+      "off_camera": [
+        "l3"
+      ],
+      "take_ids": [
+        "t3",
+        "t4",
+        "t5"
+      ],
+      "take_count": 3,
+      "ratings": {
+        "circle": 1,
+        "keep": 1,
+        "ng": 1
+      },
+      "usable": 2,
+      "circled": [
+        "t5"
+      ],
+      "stills": 3,
+      "camera_reports": 3
+    },
+    "takes": [
+      {
+        "id": "t3",
+        "label": "a2 take one",
+        "setup": "a2",
+        "take_no": 1,
+        "rating": "ng",
+        "usable": false,
+        "timecode": "01:00:10:00",
+        "duration_s": 8.0,
+        "stills": 1,
+        "camera_ids": [
+          "c3"
+        ],
+        "missing": []
+      },
+      {
+        "id": "t4",
+        "label": "a2 take two",
+        "setup": "a2",
+        "take_no": 2,
+        "rating": "keep",
+        "usable": true,
+        "timecode": "01:00:20:00",
+        "duration_s": 8.0,
+        "stills": 1,
+        "camera_ids": [
+          "c4"
+        ],
+        "missing": []
+      },
+      {
+        "id": "t5",
+        "label": "a2 take three",
+        "setup": "a2",
+        "take_no": 3,
+        "rating": "circle",
+        "usable": true,
+        "timecode": "01:00:30:00",
+        "duration_s": 8.0,
+        "stills": 1,
+        "camera_ids": [
+          "c5"
+        ],
+        "missing": []
+      }
+    ]
+  }
+}

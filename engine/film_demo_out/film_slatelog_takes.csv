@@ -1,0 +1,11 @@
+scene,setup,take,take_no,rating,timecode,camera,roll,focal_mm,aperture,iso,color_temp_k,lut,movement
+s1,a1,t1,1,hold,01:00:10:00,A,R1,35.0,2.8,800.0,5600.0,show-lut,static
+s1,a1,t2,2,circle,01:00:20:00,A,R1,50.0,2.8,800.0,5600.0,show-lut,pan
+s1,a2,t3,1,ng,01:00:10:00,A,R1,35.0,2.8,800.0,5600.0,show-lut,static
+s1,a2,t4,2,keep,01:00:20:00,A,R1,50.0,2.8,800.0,5600.0,show-lut,pan
+s1,a2,t5,3,circle,01:00:30:00,A,R1,35.0,2.8,800.0,5600.0,show-lut,static
+s2,b1,t6,1,keep,01:00:10:00,A,R2,50.0,2.8,800.0,5600.0,show-lut,pan
+s2,b1,t7,2,circle,01:00:20:00,A,R2,35.0,2.8,800.0,5600.0,show-lut,static
+s2,b2,t8,1,hold,01:00:10:00,A,R2,50.0,2.8,800.0,5600.0,show-lut,pan
+s2,b2,t9,2,circle,01:00:20:00,A,R2,35.0,2.8,800.0,5600.0,show-lut,static
+total,4,9,,"{'circle': 4, 'hold': 2, 'keep': 2, 'ng': 1}",,9,,,,,,,

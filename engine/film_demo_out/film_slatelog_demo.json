@@ -1,0 +1,684 @@
+{
+  "title": "slatelog-demo",
+  "duration_s": 12.0,
+  "lines": [
+    {
+      "id": "l1",
+      "label": "dawn river bank",
+      "index": 0,
+      "scene": "s1",
+      "kind": "action",
+      "speaker": "",
+      "eighths": 2.0,
+      "covered_by": [
+        "a1"
+      ],
+      "master_by": [
+        "a1"
+      ],
+      "off_camera_in": []
+    },
+    {
+      "id": "l2",
+      "label": "ana greets omar",
+      "index": 1,
+      "scene": "s1",
+      "kind": "dialogue",
+      "speaker": "ana",
+      "eighths": 2.0,
+      "covered_by": [
+        "a1",
+        "a2"
+      ],
+      "master_by": [
+        "a1"
+      ],
+      "off_camera_in": []
+    },
+    {
+      "id": "l3",
+      "label": "omar answers",
+      "index": 2,
+      "scene": "s1",
+      "kind": "dialogue",
+      "speaker": "omar",
+      "eighths": 2.0,
+      "covered_by": [
+        "a1",
+        "a2"
+      ],
+      "master_by": [
+        "a1"
+      ],
+      "off_camera_in": [
+        "a2"
+      ]
+    },
+    {
+      "id": "l4",
+      "label": "ana lifts key",
+      "index": 3,
+      "scene": "s1",
+      "kind": "dialogue",
+      "speaker": "ana",
+      "eighths": 2.0,
+      "covered_by": [
+        "a1",
+        "a2"
+      ],
+      "master_by": [
+        "a1"
+      ],
+      "off_camera_in": []
+    },
+    {
+      "id": "l5",
+      "label": "market opens",
+      "index": 4,
+      "scene": "s2",
+      "kind": "action",
+      "speaker": "",
+      "eighths": 2.0,
+      "covered_by": [
+        "b1"
+      ],
+      "master_by": [
+        "b1"
+      ],
+      "off_camera_in": []
+    },
+    {
+      "id": "l6",
+      "label": "layla calls out",
+      "index": 5,
+      "scene": "s2",
+      "kind": "dialogue",
+      "speaker": "layla",
+      "eighths": 2.0,
+      "covered_by": [
+        "b1",
+        "b2"
+      ],
+      "master_by": [
+        "b1"
+      ],
+      "off_camera_in": []
+    },
+    {
+      "id": "l7",
+      "label": "ana bargains",
+      "index": 6,
+      "scene": "s2",
+      "kind": "dialogue",
+      "speaker": "ana",
+      "eighths": 2.0,
+      "covered_by": [
+        "b1",
+        "b2"
+      ],
+      "master_by": [
+        "b1"
+      ],
+      "off_camera_in": [
+        "b2"
+      ]
+    },
+    {
+      "id": "l8",
+      "label": "layla agrees",
+      "index": 7,
+      "scene": "s2",
+      "kind": "dialogue",
+      "speaker": "layla",
+      "eighths": 2.0,
+      "covered_by": [
+        "b1",
+        "b2"
+      ],
+      "master_by": [
+        "b1"
+      ],
+      "off_camera_in": []
+    }
+  ],
+  "setups": [
+    {
+      "id": "a1",
+      "label": "s1 master wide",
+      "scene": "s1",
+      "track": "master",
+      "shot": "wide",
+      "line_start": "l1",
+      "line_end": "l4",
+      "line_ids": [
+        "l1",
+        "l2",
+        "l3",
+        "l4"
+      ],
+      "line_count": 4,
+      "eighths": 8.0,
+      "off_camera": [],
+      "take_ids": [
+        "t1",
+        "t2"
+      ],
+      "take_count": 2,
+      "ratings": {
+        "circle": 1,
+        "hold": 1
+      },
+      "usable": 1,
+      "circled": [
+        "t2"
+      ],
+      "stills": 3,
+      "camera_reports": 2
+    },
+    {
+      "id": "a2",
+      "label": "s1 ana close",
+      "scene": "s1",
+      "track": "coverage",
+      "shot": "close-up",
+      "line_start": "l2",
+      "line_end": "l4",
+      "line_ids": [
+        "l2",
+        "l3",
+        "l4"
+      ],
+      "line_count": 3,
+      "eighths": 6.0,
+      "off_camera": [
+        "l3"
+      ],
+      "take_ids": [
+        "t3",
+        "t4",
+        "t5"
+      ],
+      "take_count": 3,
+      "ratings": {
+        "circle": 1,
+        "keep": 1,
+        "ng": 1
+      },
+      "usable": 2,
+      "circled": [
+        "t5"
+      ],
+      "stills": 3,
+      "camera_reports": 3
+    },
+    {
+      "id": "b1",
+      "label": "s2 master wide",
+      "scene": "s2",
+      "track": "master",
+      "shot": "wide",
+      "line_start": "l5",
+      "line_end": "l8",
+      "line_ids": [
+        "l5",
+        "l6",
+        "l7",
+        "l8"
+      ],
+      "line_count": 4,
+      "eighths": 8.0,
+      "off_camera": [],
+      "take_ids": [
+        "t6",
+        "t7"
+      ],
+      "take_count": 2,
+      "ratings": {
+        "circle": 1,
+        "keep": 1
+      },
+      "usable": 2,
+      "circled": [
+        "t7"
+      ],
+      "stills": 3,
+      "camera_reports": 2
+    },
+    {
+      "id": "b2",
+      "label": "s2 layla close",
+      "scene": "s2",
+      "track": "coverage",
+      "shot": "close-up",
+      "line_start": "l6",
+      "line_end": "l8",
+      "line_ids": [
+        "l6",
+        "l7",
+        "l8"
+      ],
+      "line_count": 3,
+      "eighths": 6.0,
+      "off_camera": [
+        "l7"
+      ],
+      "take_ids": [
+        "t8",
+        "t9"
+      ],
+      "take_count": 2,
+      "ratings": {
+        "circle": 1,
+        "hold": 1
+      },
+      "usable": 1,
+      "circled": [
+        "t9"
+      ],
+      "stills": 2,
+      "camera_reports": 2
+    }
+  ],
+  "takes": [
+    {
+      "id": "t1",
+      "label": "a1 take one",
+      "setup": "a1",
+      "take_no": 1,
+      "rating": "hold",
+      "usable": false,
+      "timecode": "01:00:10:00",
+      "duration_s": 8.0,
+      "stills": 1,
+      "camera_ids": [
+        "c1"
+      ],
+      "missing": []
+    },
+    {
+      "id": "t2",
+      "label": "a1 take two",
+      "setup": "a1",
+      "take_no": 2,
+      "rating": "circle",
+      "usable": true,
+      "timecode": "01:00:20:00",
+      "duration_s": 8.0,
+      "stills": 2,
+      "camera_ids": [
+        "c2"
+      ],
+      "missing": []
+    },
+    {
+      "id": "t3",
+      "label": "a2 take one",
+      "setup": "a2",
+      "take_no": 1,
+      "rating": "ng",
+      "usable": false,
+      "timecode": "01:00:10:00",
+      "duration_s": 8.0,
+      "stills": 1,
+      "camera_ids": [
+        "c3"
+      ],
+      "missing": []
+    },
+    {
+      "id": "t4",
+      "label": "a2 take two",
+      "setup": "a2",
+      "take_no": 2,
+      "rating": "keep",
+      "usable": true,
+      "timecode": "01:00:20:00",
+      "duration_s": 8.0,
+      "stills": 1,
+      "camera_ids": [
+        "c4"
+      ],
+      "missing": []
+    },
+    {
+      "id": "t5",
+      "label": "a2 take three",
+      "setup": "a2",
+      "take_no": 3,
+      "rating": "circle",
+      "usable": true,
+      "timecode": "01:00:30:00",
+      "duration_s": 8.0,
+      "stills": 1,
+      "camera_ids": [
+        "c5"
+      ],
+      "missing": []
+    },
+    {
+      "id": "t6",
+      "label": "b1 take one",
+      "setup": "b1",
+      "take_no": 1,
+      "rating": "keep",
+      "usable": true,
+      "timecode": "01:00:10:00",
+      "duration_s": 8.0,
+      "stills": 1,
+      "camera_ids": [
+        "c6"
+      ],
+      "missing": []
+    },
+    {
+      "id": "t7",
+      "label": "b1 take two",
+      "setup": "b1",
+      "take_no": 2,
+      "rating": "circle",
+      "usable": true,
+      "timecode": "01:00:20:00",
+      "duration_s": 8.0,
+      "stills": 2,
+      "camera_ids": [
+        "c7"
+      ],
+      "missing": []
+    },
+    {
+      "id": "t8",
+      "label": "b2 take one",
+      "setup": "b2",
+      "take_no": 1,
+      "rating": "hold",
+      "usable": false,
+      "timecode": "01:00:10:00",
+      "duration_s": 8.0,
+      "stills": 1,
+      "camera_ids": [
+        "c8"
+      ],
+      "missing": []
+    },
+    {
+      "id": "t9",
+      "label": "b2 take two",
+      "setup": "b2",
+      "take_no": 2,
+      "rating": "circle",
+      "usable": true,
+      "timecode": "01:00:20:00",
+      "duration_s": 8.0,
+      "stills": 1,
+      "camera_ids": [
+        "c9"
+      ],
+      "missing": []
+    }
+  ],
+  "cameras": [
+    {
+      "id": "c1",
+      "label": "camera report 1",
+      "take": "t1",
+      "camera": "A",
+      "roll": "R1",
+      "focal_mm": 35.0,
+      "aperture": 2.8,
+      "iso": 800.0,
+      "color_temp_k": 5600.0,
+      "lut": "show-lut",
+      "filtration": "nd3",
+      "movement": "static",
+      "missing": []
+    },
+    {
+      "id": "c2",
+      "label": "camera report 2",
+      "take": "t2",
+      "camera": "A",
+      "roll": "R1",
+      "focal_mm": 50.0,
+      "aperture": 2.8,
+      "iso": 800.0,
+      "color_temp_k": 5600.0,
+      "lut": "show-lut",
+      "filtration": "nd3",
+      "movement": "pan",
+      "missing": []
+    },
+    {
+      "id": "c3",
+      "label": "camera report 3",
+      "take": "t3",
+      "camera": "A",
+      "roll": "R1",
+      "focal_mm": 35.0,
+      "aperture": 2.8,
+      "iso": 800.0,
+      "color_temp_k": 5600.0,
+      "lut": "show-lut",
+      "filtration": "nd3",
+      "movement": "static",
+      "missing": []
+    },
+    {
+      "id": "c4",
+      "label": "camera report 4",
+      "take": "t4",
+      "camera": "A",
+      "roll": "R1",
+      "focal_mm": 50.0,
+      "aperture": 2.8,
+      "iso": 800.0,
+      "color_temp_k": 5600.0,
+      "lut": "show-lut",
+      "filtration": "nd3",
+      "movement": "pan",
+      "missing": []
+    },
+    {
+      "id": "c5",
+      "label": "camera report 5",
+      "take": "t5",
+      "camera": "A",
+      "roll": "R1",
+      "focal_mm": 35.0,
+      "aperture": 2.8,
+      "iso": 800.0,
+      "color_temp_k": 5600.0,
+      "lut": "show-lut",
+      "filtration": "nd3",
+      "movement": "static",
+      "missing": []
+    },
+    {
+      "id": "c6",
+      "label": "camera report 6",
+      "take": "t6",
+      "camera": "A",
+      "roll": "R2",
+      "focal_mm": 50.0,
+      "aperture": 2.8,
+      "iso": 800.0,
+      "color_temp_k": 5600.0,
+      "lut": "show-lut",
+      "filtration": "nd3",
+      "movement": "pan",
+      "missing": []
+    },
+    {
+      "id": "c7",
+      "label": "camera report 7",
+      "take": "t7",
+      "camera": "A",
+      "roll": "R2",
+      "focal_mm": 35.0,
+      "aperture": 2.8,
+      "iso": 800.0,
+      "color_temp_k": 5600.0,
+      "lut": "show-lut",
+      "filtration": "nd3",
+      "movement": "static",
+      "missing": []
+    },
+    {
+      "id": "c8",
+      "label": "camera report 8",
+      "take": "t8",
+      "camera": "A",
+      "roll": "R2",
+      "focal_mm": 50.0,
+      "aperture": 2.8,
+      "iso": 800.0,
+      "color_temp_k": 5600.0,
+      "lut": "show-lut",
+      "filtration": "nd3",
+      "movement": "pan",
+      "missing": []
+    },
+    {
+      "id": "c9",
+      "label": "camera report 9",
+      "take": "t9",
+      "camera": "A",
+      "roll": "R2",
+      "focal_mm": 35.0,
+      "aperture": 2.8,
+      "iso": 800.0,
+      "color_temp_k": 5600.0,
+      "lut": "show-lut",
+      "filtration": "nd3",
+      "movement": "static",
+      "missing": []
+    }
+  ],
+  "scenes": [
+    {
+      "scene": "s1",
+      "lines": 4,
+      "dialogue": 3,
+      "eighths": 8.0,
+      "setups": 2,
+      "takes": 5,
+      "circled": 2,
+      "uncovered_dialogue": []
+    },
+    {
+      "scene": "s2",
+      "lines": 4,
+      "dialogue": 3,
+      "eighths": 8.0,
+      "setups": 2,
+      "takes": 4,
+      "circled": 2,
+      "uncovered_dialogue": []
+    }
+  ],
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 6.0,
+      "text": "eight lines lined for coverage",
+      "words_per_s": 0.833333
+    },
+    {
+      "start_s": 6.0,
+      "end_s": 12.0,
+      "text": "circled takes ready for editorial",
+      "words_per_s": 0.833333
+    }
+  ],
+  "stats": {
+    "lines": 8,
+    "setups": 4,
+    "takes": 9,
+    "cameras": 9,
+    "scenes": 2,
+    "total_eighths": 16.0,
+    "kind_mix": {
+      "action": 2,
+      "dialogue": 6
+    },
+    "track_mix": {
+      "coverage": 2,
+      "master": 2
+    },
+    "rating_mix": {
+      "circle": 4,
+      "hold": 2,
+      "keep": 2,
+      "ng": 1
+    },
+    "usable_takes": 6,
+    "circled_takes": 4,
+    "stills": 11,
+    "covered_lines": 8,
+    "line_coverage": {
+      "l1": [
+        "a1"
+      ],
+      "l2": [
+        "a1",
+        "a2"
+      ],
+      "l3": [
+        "a1",
+        "a2"
+      ],
+      "l4": [
+        "a1",
+        "a2"
+      ],
+      "l5": [
+        "b1"
+      ],
+      "l6": [
+        "b1",
+        "b2"
+      ],
+      "l7": [
+        "b1",
+        "b2"
+      ],
+      "l8": [
+        "b1",
+        "b2"
+      ]
+    },
+    "uncovered_dialogue": [],
+    "uncovered_action": [],
+    "no_master": [],
+    "unshot_setups": [],
+    "no_usable": [],
+    "circled_no_camera": [],
+    "circled_no_still": [],
+    "usable_no_camera": [],
+    "duplicate_take_numbers": [],
+    "duplicate_camera_reports": [],
+    "unknown_lines": [],
+    "unknown_setups": [],
+    "unknown_takes": [],
+    "off_camera_outside": [],
+    "scene_mismatch": [],
+    "missing_take_fields": [],
+    "missing_camera_fields": [],
+    "bad_lines": [],
+    "bad_setups": [],
+    "bad_takes": [],
+    "bad_cameras": [],
+    "duplicate_lines": [],
+    "duplicate_setups": [],
+    "duplicate_takes": [],
+    "duplicate_cameras": [],
+    "timeline_outside": [],
+    "unlabelled": [],
+    "duplicate_labels": {},
+    "caption_coverage": 1.0,
+    "fast_captions": [],
+    "no_lines": false,
+    "no_setups": false,
+    "no_takes": false
+  },
+  "sha256": "c083c7e73f8112294b30b5c3f99cc3574a19ea1250056970b92e535bacd4dfac"
+}

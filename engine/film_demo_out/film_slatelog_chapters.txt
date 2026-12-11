@@ -1,0 +1,5 @@
+setup a1 s1 master lines l1-l4 (4) eighths 8 takes 2 ratings {'circle': 1, 'hold': 1} circled t2 s1 master wide
+setup a2 s1 coverage lines l2-l4 (3) eighths 6 takes 3 ratings {'circle': 1, 'keep': 1, 'ng': 1} circled t5 s1 ana close
+setup b1 s2 master lines l5-l8 (4) eighths 8 takes 2 ratings {'circle': 1, 'keep': 1} circled t7 s2 master wide
+setup b2 s2 coverage lines l6-l8 (3) eighths 6 takes 2 ratings {'circle': 1, 'hold': 1} circled t9 s2 layla close
+lines 8 setups 4 takes 9 cameras 9 ratings {'circle': 4, 'hold': 2, 'keep': 2, 'ng': 1} uncovered-dialogue none captions 100%

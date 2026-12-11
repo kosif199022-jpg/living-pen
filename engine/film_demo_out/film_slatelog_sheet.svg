@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="320">
+<rect width="1100" height="320" fill="#181820"/>
+<rect id="setup-a1" x="50" y="127" width="238" height="93" fill="#2e7fa8"/>
+<text x="54" y="244" fill="#f0f0f5" font-size="12">a1 master 2 takes</text>
+<text x="54" y="262" fill="#a0a0af" font-size="11">s1 usable 1</text>
+<rect id="setup-a2" x="300" y="80" width="238" height="140" fill="#2e7fa8"/>
+<text x="304" y="244" fill="#f0f0f5" font-size="12">a2 coverage 3 takes</text>
+<text x="304" y="262" fill="#a0a0af" font-size="11">s1 usable 2</text>
+<rect id="setup-b1" x="550" y="127" width="238" height="93" fill="#2e7fa8"/>
+<text x="554" y="244" fill="#f0f0f5" font-size="12">b1 master 2 takes</text>
+<text x="554" y="262" fill="#a0a0af" font-size="11">s2 usable 2</text>
+<rect id="setup-b2" x="800" y="127" width="238" height="93" fill="#2e7fa8"/>
+<text x="804" y="244" fill="#f0f0f5" font-size="12">b2 coverage 2 takes</text>
+<text x="804" y="262" fill="#a0a0af" font-size="11">s2 usable 1</text>
+<text x="30" y="292" fill="#b4f0c8" font-size="13">slatelog slatelog-demo: 8 lines, 4 setups, 9 takes, ratings {'circle': 4, 'hold': 2, 'keep': 2, 'ng': 1}</text>
+</svg>

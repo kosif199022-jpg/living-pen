@@ -1,0 +1,14 @@
+# slatelog slatelog-demo 12.000s 8 lines 4 setups 9 takes 9 cameras ratings {'circle': 4, 'hold': 2, 'keep': 2, 'ng': 1} captions 100% sha c083c7e73f811229
+line l1 s1 action eighths 2 covered a1 off-camera none dawn river bank
+line l2 s1 dialogue eighths 2 covered a1,a2 off-camera none ana greets omar
+line l3 s1 dialogue eighths 2 covered a1,a2 off-camera a2 omar answers
+line l4 s1 dialogue eighths 2 covered a1,a2 off-camera none ana lifts key
+line l5 s2 action eighths 2 covered b1 off-camera none market opens
+line l6 s2 dialogue eighths 2 covered b1,b2 off-camera none layla calls out
+line l7 s2 dialogue eighths 2 covered b1,b2 off-camera b2 ana bargains
+line l8 s2 dialogue eighths 2 covered b1,b2 off-camera none layla agrees
+setup a1 s1 master span l1-l4 takes t1,t2 usable 1 stills 3 cameras 2 s1 master wide
+setup a2 s1 coverage span l2-l4 takes t3,t4,t5 usable 2 stills 3 cameras 3 s1 ana close
+setup b1 s2 master span l5-l8 takes t6,t7 usable 2 stills 3 cameras 2 s2 master wide
+setup b2 s2 coverage span l6-l8 takes t8,t9 usable 1 stills 2 cameras 2 s2 layla close
+wrap uncovered-dialogue none unshot none no-usable none circled-no-camera none duplicate-take-numbers none duplicate-camera-reports none
