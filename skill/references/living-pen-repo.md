@@ -4065,3 +4065,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1598/1598** (was 1584, 14 new; gate-plan 104->105, gate-report 125->126, gate-text 116->117, gate-check 104->105, gate-apply 122->123, gate-evaluate 104->105, errors_first 58->59, gate-coverage 124->125, gate-normalise 48->49, top_level_defs 1874->1891; film_check.py 82,869 lines, budget 83000, dead 0/dup 0), py_compile clean, demo exit 0 all three trees.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Pixvec layered pixel-to-clean-vector gate (dev-10min run 129, 2026-12-11 ~08:15 +03)
+- **Slice:** baipix/baipix MIT per listing only, licence unverified, contract only (host outside, no code copied; claimed non-contract licence blocks): `pixvec_compile/at/png_bytes/svg_text/chapters_text/manifest_text` + `PIXVEC_GUARANTEES` (7) + `pixvec_plan/check/report/text/coverage` in film_check.py — declared pixel layers sharing one canvas and a locked palette merged greedily into maximal rectangles per layer and colour (exact area proof), one clean SVG path per layer/colour with measured saving vs naive per-pixel rects, composite occlusion, animation frames with per-layer offsets; wired opt-in `pixvec`, demo section 170.
+- **Proof:** `film_pixvec_report.json` sha256 `ae621ebb…` + demo `08392b00…` + svg `97c5589c…` + chapters `1c93f681…` + manifest `0f8f4575…` + sheet `bd26c872…` byte-identical build==skill==program; sheet visually checked. 13 audit/deadcode proofs regenerated.
+- **Tests:** check_v2 **1612/1612** (was 1598, 14 new; gate-plan 105->106, gate-report 126->127, gate-text 117->118, gate-check 105->106, gate-apply 123->124, gate-evaluate 105->106, errors_first 59->60, gate-coverage 125->126, gate-normalise 49->50, top_level_defs 1891->1908; film_check.py 83,753 lines, budget 84000, dead 0/dup 0), py_compile clean, demo exit 0 all three trees.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
