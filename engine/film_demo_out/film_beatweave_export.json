@@ -1,0 +1,272 @@
+{
+  "title": "beatweave-demo",
+  "duration_s": 12.0,
+  "beats": 4,
+  "checks": 10,
+  "departments": 6,
+  "covered_departments": 6,
+  "accepted_checks": 5,
+  "done_checks": 5,
+  "open_high": 0,
+  "evidence_missing": 0,
+  "ship_ready": true,
+  "sha256": "4f667279293ae478ad1925c5619c648e61d396350e27b9c1065ad6f5347d7e46",
+  "checklist": {
+    "props": [
+      {
+        "id": "c2",
+        "beat": "b1",
+        "department": "props",
+        "owner": "mina",
+        "status": "done",
+        "severity": "high",
+        "evidence": "brass lantern",
+        "note": "",
+        "evidence_found": true
+      },
+      {
+        "id": "c6",
+        "beat": "b3",
+        "department": "props",
+        "owner": "omar",
+        "status": "accepted",
+        "severity": "low",
+        "evidence": "boat bell",
+        "note": "",
+        "evidence_found": true
+      }
+    ],
+    "lighting": [
+      {
+        "id": "c1",
+        "beat": "b1",
+        "department": "lighting",
+        "owner": "sara",
+        "status": "done",
+        "severity": "high",
+        "evidence": "Dawn light spills",
+        "note": "",
+        "evidence_found": true
+      },
+      {
+        "id": "c8",
+        "beat": "b4",
+        "department": "lighting",
+        "owner": "sara",
+        "status": "accepted",
+        "severity": "low",
+        "evidence": "harbour lamps fade",
+        "note": "",
+        "evidence_found": true
+      }
+    ],
+    "blocking": [
+      {
+        "id": "c4",
+        "beat": "b2",
+        "department": "blocking",
+        "owner": "omar",
+        "status": "done",
+        "severity": "medium",
+        "evidence": "crosses the wet stones",
+        "note": "",
+        "evidence_found": true
+      },
+      {
+        "id": "c10",
+        "beat": "b3",
+        "department": "blocking",
+        "owner": "mina",
+        "status": "accepted",
+        "severity": "low",
+        "evidence": "gull cries overhead",
+        "note": "",
+        "evidence_found": true
+      }
+    ],
+    "wardrobe": [
+      {
+        "id": "c3",
+        "beat": "b2",
+        "department": "wardrobe",
+        "owner": "mina",
+        "status": "accepted",
+        "severity": "medium",
+        "evidence": "burgundy coat",
+        "note": "",
+        "evidence_found": true
+      }
+    ],
+    "sound": [
+      {
+        "id": "c5",
+        "beat": "b3",
+        "department": "sound",
+        "owner": "sara",
+        "status": "done",
+        "severity": "high",
+        "evidence": "boat bell rings twice",
+        "note": "",
+        "evidence_found": true
+      }
+    ],
+    "camera": [
+      {
+        "id": "c7",
+        "beat": "b4",
+        "department": "camera",
+        "owner": "omar",
+        "status": "done",
+        "severity": "medium",
+        "evidence": "camera settles wide",
+        "note": "",
+        "evidence_found": true
+      },
+      {
+        "id": "c9",
+        "beat": "b1",
+        "department": "camera",
+        "owner": "omar",
+        "status": "accepted",
+        "severity": "low",
+        "evidence": "over the harbour",
+        "note": "",
+        "evidence_found": true
+      }
+    ]
+  },
+  "beat_rows": [
+    {
+      "id": "b1",
+      "label": "dawn harbour",
+      "text": "Dawn light spills over the harbour and the brass lantern swings."
+    },
+    {
+      "id": "b2",
+      "label": "wet stones",
+      "text": "She crosses the wet stones in a burgundy coat, braid over one shoulder."
+    },
+    {
+      "id": "b3",
+      "label": "gull and bell",
+      "text": "A gull cries overhead while the boat bell rings twice."
+    },
+    {
+      "id": "b4",
+      "label": "wide settle",
+      "text": "The camera settles wide as harbour lamps fade into morning."
+    }
+  ],
+  "check_rows": [
+    {
+      "id": "c1",
+      "beat": "b1",
+      "department": "lighting",
+      "owner": "sara",
+      "status": "done",
+      "severity": "high",
+      "evidence": "Dawn light spills",
+      "note": "",
+      "evidence_found": true
+    },
+    {
+      "id": "c2",
+      "beat": "b1",
+      "department": "props",
+      "owner": "mina",
+      "status": "done",
+      "severity": "high",
+      "evidence": "brass lantern",
+      "note": "",
+      "evidence_found": true
+    },
+    {
+      "id": "c3",
+      "beat": "b2",
+      "department": "wardrobe",
+      "owner": "mina",
+      "status": "accepted",
+      "severity": "medium",
+      "evidence": "burgundy coat",
+      "note": "",
+      "evidence_found": true
+    },
+    {
+      "id": "c4",
+      "beat": "b2",
+      "department": "blocking",
+      "owner": "omar",
+      "status": "done",
+      "severity": "medium",
+      "evidence": "crosses the wet stones",
+      "note": "",
+      "evidence_found": true
+    },
+    {
+      "id": "c5",
+      "beat": "b3",
+      "department": "sound",
+      "owner": "sara",
+      "status": "done",
+      "severity": "high",
+      "evidence": "boat bell rings twice",
+      "note": "",
+      "evidence_found": true
+    },
+    {
+      "id": "c6",
+      "beat": "b3",
+      "department": "props",
+      "owner": "omar",
+      "status": "accepted",
+      "severity": "low",
+      "evidence": "boat bell",
+      "note": "",
+      "evidence_found": true
+    },
+    {
+      "id": "c7",
+      "beat": "b4",
+      "department": "camera",
+      "owner": "omar",
+      "status": "done",
+      "severity": "medium",
+      "evidence": "camera settles wide",
+      "note": "",
+      "evidence_found": true
+    },
+    {
+      "id": "c8",
+      "beat": "b4",
+      "department": "lighting",
+      "owner": "sara",
+      "status": "accepted",
+      "severity": "low",
+      "evidence": "harbour lamps fade",
+      "note": "",
+      "evidence_found": true
+    },
+    {
+      "id": "c9",
+      "beat": "b1",
+      "department": "camera",
+      "owner": "omar",
+      "status": "accepted",
+      "severity": "low",
+      "evidence": "over the harbour",
+      "note": "",
+      "evidence_found": true
+    },
+    {
+      "id": "c10",
+      "beat": "b3",
+      "department": "blocking",
+      "owner": "mina",
+      "status": "accepted",
+      "severity": "low",
+      "evidence": "gull cries overhead",
+      "note": "",
+      "evidence_found": true
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+check,beat,department,status,severity,owner,evidence_found,evidence
+c1,b1,lighting,done,high,sara,True,Dawn light spills
+c2,b1,props,done,high,mina,True,brass lantern
+c3,b2,wardrobe,accepted,medium,mina,True,burgundy coat
+c4,b2,blocking,done,medium,omar,True,crosses the wet stones
+c5,b3,sound,done,high,sara,True,boat bell rings twice
+c6,b3,props,accepted,low,omar,True,boat bell
+c7,b4,camera,done,medium,omar,True,camera settles wide
+c8,b4,lighting,accepted,low,sara,True,harbour lamps fade
+c9,b1,camera,accepted,low,omar,True,over the harbour
+c10,b3,blocking,accepted,low,mina,True,gull cries overhead
+total,4,10,6,6,5,5,True

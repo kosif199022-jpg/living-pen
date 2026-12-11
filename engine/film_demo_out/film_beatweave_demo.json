@@ -1,0 +1,340 @@
+{
+  "title": "beatweave-demo",
+  "duration_s": 12.0,
+  "beats": [
+    {
+      "id": "b1",
+      "label": "dawn harbour",
+      "text": "Dawn light spills over the harbour and the brass lantern swings."
+    },
+    {
+      "id": "b2",
+      "label": "wet stones",
+      "text": "She crosses the wet stones in a burgundy coat, braid over one shoulder."
+    },
+    {
+      "id": "b3",
+      "label": "gull and bell",
+      "text": "A gull cries overhead while the boat bell rings twice."
+    },
+    {
+      "id": "b4",
+      "label": "wide settle",
+      "text": "The camera settles wide as harbour lamps fade into morning."
+    }
+  ],
+  "checks": [
+    {
+      "id": "c1",
+      "beat": "b1",
+      "department": "lighting",
+      "owner": "sara",
+      "status": "done",
+      "severity": "high",
+      "evidence": "Dawn light spills",
+      "note": "",
+      "evidence_found": true
+    },
+    {
+      "id": "c2",
+      "beat": "b1",
+      "department": "props",
+      "owner": "mina",
+      "status": "done",
+      "severity": "high",
+      "evidence": "brass lantern",
+      "note": "",
+      "evidence_found": true
+    },
+    {
+      "id": "c3",
+      "beat": "b2",
+      "department": "wardrobe",
+      "owner": "mina",
+      "status": "accepted",
+      "severity": "medium",
+      "evidence": "burgundy coat",
+      "note": "",
+      "evidence_found": true
+    },
+    {
+      "id": "c4",
+      "beat": "b2",
+      "department": "blocking",
+      "owner": "omar",
+      "status": "done",
+      "severity": "medium",
+      "evidence": "crosses the wet stones",
+      "note": "",
+      "evidence_found": true
+    },
+    {
+      "id": "c5",
+      "beat": "b3",
+      "department": "sound",
+      "owner": "sara",
+      "status": "done",
+      "severity": "high",
+      "evidence": "boat bell rings twice",
+      "note": "",
+      "evidence_found": true
+    },
+    {
+      "id": "c6",
+      "beat": "b3",
+      "department": "props",
+      "owner": "omar",
+      "status": "accepted",
+      "severity": "low",
+      "evidence": "boat bell",
+      "note": "",
+      "evidence_found": true
+    },
+    {
+      "id": "c7",
+      "beat": "b4",
+      "department": "camera",
+      "owner": "omar",
+      "status": "done",
+      "severity": "medium",
+      "evidence": "camera settles wide",
+      "note": "",
+      "evidence_found": true
+    },
+    {
+      "id": "c8",
+      "beat": "b4",
+      "department": "lighting",
+      "owner": "sara",
+      "status": "accepted",
+      "severity": "low",
+      "evidence": "harbour lamps fade",
+      "note": "",
+      "evidence_found": true
+    },
+    {
+      "id": "c9",
+      "beat": "b1",
+      "department": "camera",
+      "owner": "omar",
+      "status": "accepted",
+      "severity": "low",
+      "evidence": "over the harbour",
+      "note": "",
+      "evidence_found": true
+    },
+    {
+      "id": "c10",
+      "beat": "b3",
+      "department": "blocking",
+      "owner": "mina",
+      "status": "accepted",
+      "severity": "low",
+      "evidence": "gull cries overhead",
+      "note": "",
+      "evidence_found": true
+    }
+  ],
+  "departments": [
+    "props",
+    "lighting",
+    "blocking",
+    "wardrobe",
+    "sound",
+    "camera"
+  ],
+  "required_departments": [
+    "props",
+    "lighting",
+    "sound"
+  ],
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 6.0,
+      "text": "the harbour wakes at dawn",
+      "words_per_s": 0.833333
+    },
+    {
+      "start_s": 6.0,
+      "end_s": 12.0,
+      "text": "every line tells a story",
+      "words_per_s": 0.833333
+    }
+  ],
+  "stats": {
+    "beats": 4,
+    "checks": 10,
+    "departments": 6,
+    "covered_departments": 6,
+    "status_mix": {
+      "accepted": 5,
+      "done": 5
+    },
+    "severity_mix": {
+      "high": 3,
+      "low": 4,
+      "medium": 3
+    },
+    "department_mix": {
+      "blocking": 2,
+      "camera": 2,
+      "lighting": 2,
+      "props": 2,
+      "sound": 1,
+      "wardrobe": 1
+    },
+    "accepted_checks": 5,
+    "done_checks": 5,
+    "open_checks": 0,
+    "rejected_checks": [],
+    "open_high": [],
+    "open_rest": [],
+    "evidence_missing": [],
+    "beats_without_checks": [],
+    "departments_without_coverage": [],
+    "required_without_coverage": [],
+    "beat_count_ok": true,
+    "beat_rollup": {
+      "b1": {
+        "checks": 3,
+        "open": 0,
+        "accepted": 1,
+        "rejected": 0,
+        "done": 2,
+        "open_high": [],
+        "departments": [
+          "camera",
+          "lighting",
+          "props"
+        ]
+      },
+      "b2": {
+        "checks": 2,
+        "open": 0,
+        "accepted": 1,
+        "rejected": 0,
+        "done": 1,
+        "open_high": [],
+        "departments": [
+          "blocking",
+          "wardrobe"
+        ]
+      },
+      "b3": {
+        "checks": 3,
+        "open": 0,
+        "accepted": 2,
+        "rejected": 0,
+        "done": 1,
+        "open_high": [],
+        "departments": [
+          "blocking",
+          "props",
+          "sound"
+        ]
+      },
+      "b4": {
+        "checks": 2,
+        "open": 0,
+        "accepted": 1,
+        "rejected": 0,
+        "done": 1,
+        "open_high": [],
+        "departments": [
+          "camera",
+          "lighting"
+        ]
+      }
+    },
+    "department_rollup": {
+      "props": {
+        "checks": 2,
+        "open": 0,
+        "accepted": 1,
+        "rejected": 0,
+        "done": 1,
+        "open_high": [],
+        "beats": [
+          "b1",
+          "b3"
+        ]
+      },
+      "lighting": {
+        "checks": 2,
+        "open": 0,
+        "accepted": 1,
+        "rejected": 0,
+        "done": 1,
+        "open_high": [],
+        "beats": [
+          "b1",
+          "b4"
+        ]
+      },
+      "blocking": {
+        "checks": 2,
+        "open": 0,
+        "accepted": 1,
+        "rejected": 0,
+        "done": 1,
+        "open_high": [],
+        "beats": [
+          "b2",
+          "b3"
+        ]
+      },
+      "wardrobe": {
+        "checks": 1,
+        "open": 0,
+        "accepted": 1,
+        "rejected": 0,
+        "done": 0,
+        "open_high": [],
+        "beats": [
+          "b2"
+        ]
+      },
+      "sound": {
+        "checks": 1,
+        "open": 0,
+        "accepted": 0,
+        "rejected": 0,
+        "done": 1,
+        "open_high": [],
+        "beats": [
+          "b3"
+        ]
+      },
+      "camera": {
+        "checks": 2,
+        "open": 0,
+        "accepted": 1,
+        "rejected": 0,
+        "done": 1,
+        "open_high": [],
+        "beats": [
+          "b1",
+          "b4"
+        ]
+      }
+    },
+    "ship_ready": true,
+    "unknown_beats": [],
+    "unknown_departments": [],
+    "unknown_required": [],
+    "bad_beats": [],
+    "bad_checks": [],
+    "duplicate_beats": [],
+    "duplicate_checks": [],
+    "timeline_outside": [],
+    "unlabelled": [],
+    "no_owner": [],
+    "duplicate_label_text": {},
+    "caption_coverage": 1.0,
+    "fast_captions": [],
+    "no_beats": false,
+    "no_checks": false
+  },
+  "sha256": "4f667279293ae478ad1925c5619c648e61d396350e27b9c1065ad6f5347d7e46"
+}

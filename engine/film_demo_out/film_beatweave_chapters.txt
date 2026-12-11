@@ -1,0 +1,18 @@
+# beatweave checklist beatweave-demo
+## props (2 checks, 0 open)
+- [x] c2 beat b1 done high owner mina evidence "brass lantern"
+- [x] c6 beat b3 accepted low owner omar evidence "boat bell"
+## lighting (2 checks, 0 open)
+- [x] c1 beat b1 done high owner sara evidence "Dawn light spills"
+- [x] c8 beat b4 accepted low owner sara evidence "harbour lamps fade"
+## blocking (2 checks, 0 open)
+- [x] c4 beat b2 done medium owner omar evidence "crosses the wet stones"
+- [x] c10 beat b3 accepted low owner mina evidence "gull cries overhead"
+## wardrobe (1 checks, 0 open)
+- [x] c3 beat b2 accepted medium owner mina evidence "burgundy coat"
+## sound (1 checks, 0 open)
+- [x] c5 beat b3 done high owner sara evidence "boat bell rings twice"
+## camera (2 checks, 0 open)
+- [x] c7 beat b4 done medium owner omar evidence "camera settles wide"
+- [x] c9 beat b1 accepted low owner omar evidence "over the harbour"
+beats 4 checks 10 departments 6/6 accepted 5 done 5 open-high 0 captions 100%

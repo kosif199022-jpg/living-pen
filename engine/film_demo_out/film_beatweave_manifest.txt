@@ -1,0 +1,16 @@
+# beatweave beatweave-demo 12.000s 4 beats 10 checks 6/6 departments ship True captions 100% sha 4f667279293ae478
+beat b1 dawn harbour checks 3 open 0 done 2 departments camera,lighting,props text Dawn light spills over the harbour and the brass lantern swings.
+beat b2 wet stones checks 2 open 0 done 1 departments blocking,wardrobe text She crosses the wet stones in a burgundy coat, braid over one shoulder.
+beat b3 gull and bell checks 3 open 0 done 1 departments blocking,props,sound text A gull cries overhead while the boat bell rings twice.
+beat b4 wide settle checks 2 open 0 done 1 departments camera,lighting text The camera settles wide as harbour lamps fade into morning.
+check c1 beat b1 lighting done high owner sara evidence-found True "Dawn light spills"
+check c2 beat b1 props done high owner mina evidence-found True "brass lantern"
+check c3 beat b2 wardrobe accepted medium owner mina evidence-found True "burgundy coat"
+check c4 beat b2 blocking done medium owner omar evidence-found True "crosses the wet stones"
+check c5 beat b3 sound done high owner sara evidence-found True "boat bell rings twice"
+check c6 beat b3 props accepted low owner omar evidence-found True "boat bell"
+check c7 beat b4 camera done medium owner omar evidence-found True "camera settles wide"
+check c8 beat b4 lighting accepted low owner sara evidence-found True "harbour lamps fade"
+check c9 beat b1 camera accepted low owner omar evidence-found True "over the harbour"
+check c10 beat b3 blocking accepted low owner mina evidence-found True "gull cries overhead"
+evidence-missing none unchecked none uncovered none required-uncovered none open-high none rejected none
