@@ -1586,6 +1586,19 @@ from film_check import (
     keeplist_report,
     keeplist_text,
     KEEPLIST_GUARANTEES,
+    actlock_compile,
+    actlock_at,
+    actlock_png_bytes,
+    actlock_svg_text,
+    actlock_chapters_text,
+    actlock_manifest_text,
+    actlock_export_json_text,
+    actlock_export_csv_text,
+    actlock_plan,
+    actlock_check,
+    actlock_report,
+    actlock_text,
+    ACTLOCK_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -26428,6 +26441,127 @@ def _draw_keeplist_sheet(good):
         y += 26
     return img
 
+
+def _actlock_acts_demo():
+    rows = [
+        ("a1", "The pain", "pain", 0, 10),
+        ("a2", "The move", "move", 10, 22),
+        ("a3", "The twist", "twist", 22, 34),
+        ("a4", "The payoff", "payoff", 34, 45)]
+    visuals = {
+        "a1": "a queue of files piles up and stalls",
+        "a2": "one command sweeps the queue clean",
+        "a3": "the clean queue reveals a hidden map",
+        "a4": "the map lights up and ships itself"}
+    return [{"id": aid, "label": label, "kind": kind,
+             "start_s": start, "end_s": end,
+             "visual": visuals[aid],
+             "status": "frozen",
+             "hash": "h-" + aid,
+             "frozen_hash": "h-" + aid,
+             "contact_sheet": True,
+             "motion_checked": True}
+            for aid, label, kind, start, end in rows]
+
+
+def _actlock_numbers_demo():
+    return [
+        {"id": "n1", "label": "Tests", "value": "2419",
+         "shown": "2419", "source": "engine tests",
+         "act": "a4"},
+        {"id": "n2", "label": "Acts", "value": "4",
+         "shown": "4", "source": "storyboard acts",
+         "act": "a2"},
+        {"id": "n3", "label": "Seconds", "value": "45",
+         "shown": "45", "source": "target_s",
+         "act": "a4"}]
+
+
+def _actlock_probes_demo():
+    return [{"t_s": 5.0, "expect_act": "a1"},
+            {"t_s": 28.0, "expect_act": "a3"},
+            {"t_s": 45.0, "expect_act": "a4"}]
+
+
+def _actlock_captions_demo():
+    return [{"start_s": 0, "end_s": 15,
+             "text": "the queue stalls then moves"},
+            {"start_s": 15, "end_s": 30,
+             "text": "a hidden map appears inside"},
+            {"start_s": 30, "end_s": 45,
+             "text": "the map ships itself clean"}]
+
+
+def _actlock_kwargs_demo(bundle):
+    return {"story": bundle["story"],
+            "probes": bundle["probes"],
+            "captions": bundle["captions"],
+            "target_s": bundle["target_s"],
+            "exports": bundle["exports"]}
+
+
+def _actlock_bundle(**over):
+    bundle = {"board": {"name": "actlock-demo"},
+              "licence": "contract-only",
+              "title": "actlock-demo",
+              "acts": _actlock_acts_demo(),
+              "numbers": _actlock_numbers_demo(),
+              "duration_s": 45.0,
+              "story": "A stalled queue moves, reveals "
+                       "a hidden map, and ships "
+                       "itself clean.",
+              "probes": _actlock_probes_demo(),
+              "captions": _actlock_captions_demo(),
+              "target_s": 45.0,
+              "exports": ["html", "mp4", "gif"],
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = actlock_compile(
+            bundle["title"], bundle["acts"],
+            bundle["numbers"], bundle["duration_s"],
+            **_actlock_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_actlock():
+    return {"plan": actlock_plan(_actlock_bundle())}
+
+
+def bad_actlock():
+    return {"plan": actlock_plan(
+        _actlock_bundle(licence="MIT", captions=[]))}
+
+
+def warn_actlock():
+    acts = _actlock_acts_demo()
+    acts[-1]["label"] = ""
+    return {"plan": actlock_plan(
+        _actlock_bundle(acts=acts))}
+
+
+def _draw_actlock_sheet(good):
+    """Actlock sheet + guarantees."""
+    import io
+    bundle = _actlock_bundle()
+    strip = Image.open(io.BytesIO(
+        actlock_png_bytes(
+            "actlock-demo", _actlock_acts_demo(),
+            _actlock_numbers_demo(), 45.0,
+            **_actlock_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in ACTLOCK_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -33781,7 +33915,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 166
+    assert _fc_src.count("return _gate_report(") == 167
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -34041,7 +34175,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 157
+    assert _gt_src.count("return _gate_text(") == 158
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -34329,7 +34463,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 145
+    assert _gp_src.count("return _gate_plan(") == 146
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -34731,7 +34865,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 145
+    assert _gc_src.count("return _gate_check(") == 146
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -35143,8 +35277,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 163
-    assert _ga_src.count("errors_first=True") == 99
+    assert _ga_src.count("return _gate_apply_accepted(") == 164
+    assert _ga_src.count("errors_first=True") == 100
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -35595,7 +35729,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 145
+    assert _ge_src.count("return _gate_evaluate(") == 146
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -36058,7 +36192,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 165
+    assert _gcov_src.count("return _gate_coverage(") == 166
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -36121,7 +36255,8 @@ def main():
                             "toontime_coverage",
                             "scrubqa_coverage",
                             "liveface_coverage",
-                            "keeplist_coverage")
+                            "keeplist_coverage",
+                            "actlock_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -36618,8 +36753,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 98
-    assert _gfn_src.count("return _gate_normalise(") == 89
+        "add = _gate_finding_adder_declared(findings)") == 99
+    assert _gfn_src.count("return _gate_normalise(") == 90
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -37601,7 +37736,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 163
+        "return _gate_apply_accepted(") == 164
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -42272,6 +42407,125 @@ def main():
         OUT_DIR, "film_keeplist_sheet.png")
     kp_sheet_img.save(kp_sheet_path)
     print("keeplist sheet:", kp_sheet_path)
+    # 210. Actlock repo-trailer act-lock contract
+    # gate (LeonChen7/video4repo, MIT per README,
+    # published 2026-12-11; agent skill + CLI turning
+    # a repo into a 45-second 2D trailer: story
+    # sentence pain-move-twist-payoff before drawing,
+    # every act reads muted, every number from the
+    # repo, freeze accepted acts, contact-sheet and
+    # motion check, HTML bundle, MP4/GIF export;
+    # house pattern contract only, host outside, no
+    # code or text copied): computed act tiling,
+    # sourced-number and frozen-hash checks.
+    al_good = good_actlock()
+    al_bad = bad_actlock()
+    al_warn = warn_actlock()
+    for label, bundle in (("good", al_good),
+                          ("bad", al_bad),
+                          ("warn", al_warn)):
+        print("actlock", label,
+              actlock_text(
+                  bundle["plan"]).splitlines()[0])
+    assert actlock_check(al_good["plan"])["ok"]
+    assert actlock_check(
+        al_good["plan"])["warnings"] == 0
+    assert actlock_check(al_bad["plan"])["errors"] == 2
+    assert actlock_check(al_warn["plan"])["ok"]
+    assert actlock_check(
+        al_warn["plan"])["warnings"] == 1
+    al_rendered = al_good["plan"]["rendered"]
+    assert al_rendered["stats"]["acts"] == 4
+    assert al_rendered["stats"]["frozen"] == 4
+    assert al_rendered["stats"]["numbers"] == 3
+    assert al_rendered["stats"]["sourced"] == 3
+    assert al_rendered["stats"]["coverage"] == 1.0
+    assert al_rendered["stats"]["probes_passed"] == 3
+    assert al_rendered["stats"]["ship_ready"]
+    assert al_rendered["stats"][
+        "caption_coverage"] == 1.0
+    al_bundle = _actlock_bundle()
+    al_at = actlock_at(
+        "actlock-demo", _actlock_acts_demo(),
+        _actlock_numbers_demo(), 45.0, 28.0,
+        **_actlock_kwargs_demo(al_bundle))
+    assert al_at["act"] == "a3"
+    assert al_at["kind"] == "twist"
+    assert al_at["status"] == "frozen"
+    al_again = actlock_at(
+        "actlock-demo", _actlock_acts_demo(),
+        _actlock_numbers_demo(), 45.0, 28.0,
+        **_actlock_kwargs_demo(al_bundle))
+    assert al_again["sha256"] == al_at["sha256"]
+    al_reports = {
+        "good": actlock_report(al_good["plan"]),
+        "bad": actlock_report(al_bad["plan"]),
+        "warn": actlock_report(al_warn["plan"]),
+        "at_0": al_at}
+    al_report_path = os.path.join(
+        OUT_DIR, "film_actlock_report.json")
+    with open(al_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(al_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("actlock report:", al_report_path)
+    al_demo_path = os.path.join(
+        OUT_DIR, "film_actlock_demo.json")
+    with open(al_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(al_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("actlock demo:", al_demo_path)
+    al_svg_path = os.path.join(
+        OUT_DIR, "film_actlock_sheet.svg")
+    with open(al_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(actlock_svg_text(
+            "actlock-demo", _actlock_acts_demo(),
+            _actlock_numbers_demo(), 45.0,
+            **_actlock_kwargs_demo(al_bundle)))
+    print("actlock svg:", al_svg_path)
+    al_chapters_path = os.path.join(
+        OUT_DIR, "film_actlock_chapters.txt")
+    with open(al_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(actlock_chapters_text(
+            "actlock-demo", _actlock_acts_demo(),
+            _actlock_numbers_demo(), 45.0,
+            **_actlock_kwargs_demo(al_bundle)))
+    print("actlock chapters:", al_chapters_path)
+    al_manifest_path = os.path.join(
+        OUT_DIR, "film_actlock_manifest.txt")
+    with open(al_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(actlock_manifest_text(
+            "actlock-demo", _actlock_acts_demo(),
+            _actlock_numbers_demo(), 45.0,
+            **_actlock_kwargs_demo(al_bundle)))
+    print("actlock manifest:", al_manifest_path)
+    al_export_path = os.path.join(
+        OUT_DIR, "film_actlock_export.json")
+    with open(al_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(actlock_export_json_text(
+            "actlock-demo", _actlock_acts_demo(),
+            _actlock_numbers_demo(), 45.0,
+            **_actlock_kwargs_demo(al_bundle)))
+    print("actlock export:", al_export_path)
+    al_csv_path = os.path.join(
+        OUT_DIR, "film_actlock_export.csv")
+    with open(al_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(actlock_export_csv_text(
+            "actlock-demo", _actlock_acts_demo(),
+            _actlock_numbers_demo(), 45.0,
+            **_actlock_kwargs_demo(al_bundle)))
+    print("actlock export csv:", al_csv_path)
+    al_sheet_img = _draw_actlock_sheet(al_good)
+    al_sheet_path = os.path.join(
+        OUT_DIR, "film_actlock_sheet.png")
+    al_sheet_img.save(al_sheet_path)
+    print("actlock sheet:", al_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
