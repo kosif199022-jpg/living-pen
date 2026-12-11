@@ -1109,6 +1109,18 @@ from film_check import (
     cinedeck_text,
     cinedeck_coverage,
     CINEDECK_GUARANTEES,
+    gridforge_compile,
+    gridforge_at,
+    gridforge_png_bytes,
+    gridforge_svg_text,
+    gridforge_chapters_text,
+    gridforge_manifest_text,
+    gridforge_plan,
+    gridforge_check,
+    gridforge_report,
+    gridforge_text,
+    gridforge_coverage,
+    GRIDFORGE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -21093,6 +21105,117 @@ def _draw_cinedeck_sheet(good):
     return img
 
 
+def _gridforge_palette_demo():
+    return [{"id": "red", "label": "coat red",
+             "colour": "#b03040"},
+            {"id": "gold", "label": "lamp gold",
+             "colour": "#f2c230"},
+            {"id": "sky", "label": "dawn sky",
+             "colour": "#87ceeb"},
+            {"id": "paper", "label": "warm paper",
+             "colour": "#f4ead8"}]
+
+
+def _gridforge_sprites_demo():
+    colours = {".": None, "R": "#b03040",
+               "G": "#f2c230", "S": "#87ceeb",
+               "P": "#f4ead8"}
+
+    def sprite(sid, label, pattern, noise):
+        rows = []
+        for prow in pattern:
+            for _ in range(3):
+                row = []
+                for ch in prow:
+                    row += [colours[ch]] * 3
+                rows.append(list(row))
+        for y, x, colour in noise:
+            rows[y][x] = colour
+        return {"id": sid, "label": label, "cell": 3,
+                "hold_s": 4.0, "rows": rows}
+    return [
+        sprite("hero", "hero idle",
+               ["..RR..", ".RGGR.", "..SS..", "PP..PP"],
+               [(0, 6, "#f2c230"), (3, 3, "#87ceeb"),
+                (6, 6, "#b03040")]),
+        sprite("hero2", "hero blink",
+               ["..SS..", ".SRRS.", "..GG..", "P....P"],
+               [(0, 6, "#b03040"), (3, 3, "#f2c230"),
+                (9, 0, "#87ceeb")])]
+
+
+def _gridforge_captions_demo():
+    return [{"start_s": 0, "end_s": 4,
+             "text": "native grid snapped clean"},
+            {"start_s": 4, "end_s": 8,
+             "text": "palette locked and measured"}]
+
+
+def _gridforge_kwargs_demo(bundle):
+    return {"captions": bundle["captions"],
+            "palette": bundle["palette"]}
+
+
+def _gridforge_bundle(**over):
+    bundle = {"board": {"name": "sprite-demo"},
+              "licence": "contract-only",
+              "title": "sprite-demo",
+              "sprites": _gridforge_sprites_demo(),
+              "duration_s": 8.0,
+              "captions": _gridforge_captions_demo(),
+              "palette": _gridforge_palette_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = gridforge_compile(
+            bundle["title"], bundle["sprites"],
+            bundle["duration_s"],
+            **_gridforge_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_gridforge():
+    return {"plan": gridforge_plan(_gridforge_bundle())}
+
+
+def bad_gridforge():
+    return {"plan": gridforge_plan(
+        _gridforge_bundle(licence="MIT", captions=[]))}
+
+
+def warn_gridforge():
+    sprites = _gridforge_sprites_demo()
+    for sprite in sprites:
+        sprite["label"] = ""
+    palette = _gridforge_palette_demo()
+    for colour in palette:
+        colour["label"] = ""
+    return {"plan": gridforge_plan(
+        _gridforge_bundle(sprites=sprites,
+                          palette=palette))}
+
+
+def _draw_gridforge_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _gridforge_bundle()
+    strip = Image.open(io.BytesIO(gridforge_png_bytes(
+        "sprite-demo", _gridforge_sprites_demo(), 8.0,
+        **_gridforge_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in GRIDFORGE_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -28447,7 +28570,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 128
+    assert _fc_src.count("return _gate_report(") == 129
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -28707,7 +28830,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 119
+    assert _gt_src.count("return _gate_text(") == 120
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -28995,7 +29118,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 107
+    assert _gp_src.count("return _gate_plan(") == 108
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -29397,7 +29520,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 107
+    assert _gc_src.count("return _gate_check(") == 108
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -29809,8 +29932,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 125
-    assert _ga_src.count("errors_first=True") == 61
+    assert _ga_src.count("return _gate_apply_accepted(") == 126
+    assert _ga_src.count("errors_first=True") == 62
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -30261,7 +30384,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 107
+    assert _ge_src.count("return _gate_evaluate(") == 108
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -30724,7 +30847,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 127
+    assert _gcov_src.count("return _gate_coverage(") == 128
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -30749,7 +30872,8 @@ def main():
                           "framecap_coverage",
                           "layerforge_coverage",
                           "pixvec_coverage",
-                          "cinedeck_coverage")
+                          "cinedeck_coverage",
+                          "gridforge_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -31246,8 +31370,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 60
-    assert _gfn_src.count("return _gate_normalise(") == 51
+        "add = _gate_finding_adder_declared(findings)") == 61
+    assert _gfn_src.count("return _gate_normalise(") == 52
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -32229,7 +32353,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 125
+        "return _gate_apply_accepted(") == 126
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -32622,6 +32746,89 @@ def main():
         OUT_DIR, "film_cinedeck_sheet.png")
     cd_sheet_img.save(cd_sheet_path)
     print("cinedeck sheet:", cd_sheet_path)
+    # 172. Gridforge native-grid snap gate
+    # (isabellagreco1997/sprite-forge MIT per listing
+    # only, unverified, contract only): oversampled
+    # source snapped to its native grid, locked
+    # palette quantise, alpha threshold.
+    gf_good = good_gridforge()
+    gf_bad = bad_gridforge()
+    gf_warn = warn_gridforge()
+    for label, bundle in (("good", gf_good),
+                          ("bad", gf_bad),
+                          ("warn", gf_warn)):
+        print("gridforge", label,
+              gridforge_text(
+                  bundle["plan"]).splitlines()[0])
+    assert gridforge_check(gf_good["plan"])["ok"]
+    assert gridforge_check(
+        gf_good["plan"])["warnings"] == 0
+    assert gridforge_check(gf_bad["plan"])["errors"] == 2
+    assert gridforge_check(gf_warn["plan"])["ok"]
+    gf_rendered = gf_good["plan"]["rendered"]
+    assert gf_rendered["stats"]["sprites"] == 2
+    assert gf_rendered["stats"]["native_cells"] == 48
+    assert gf_rendered["stats"]["opaque_cells"] == 22
+    assert gf_rendered["stats"]["snap_error"] == 0.013889
+    assert gf_rendered["stats"][
+        "mean_quantise_distance"] == 0.0
+    assert gf_rendered["stats"][
+        "caption_coverage"] == 1.0
+    gf_bundle = _gridforge_bundle()
+    gf_at = gridforge_at(
+        "sprite-demo", _gridforge_sprites_demo(), 8.0, 6.0,
+        **_gridforge_kwargs_demo(gf_bundle))
+    assert gf_at["sprite"] == "hero2"
+    assert gf_at["cell"] == 3
+    assert gf_at["progress"] == 0.5
+    gf_reports = {
+        "good": gridforge_report(gf_good["plan"]),
+        "bad": gridforge_report(gf_bad["plan"]),
+        "warn": gridforge_report(gf_warn["plan"]),
+        "at_6_0s": gf_at}
+    gf_report_path = os.path.join(
+        OUT_DIR, "film_gridforge_report.json")
+    with open(gf_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(gf_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("gridforge report:", gf_report_path)
+    gf_demo_path = os.path.join(
+        OUT_DIR, "film_gridforge_demo.json")
+    with open(gf_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(gf_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("gridforge demo:", gf_demo_path)
+    gf_svg_path = os.path.join(
+        OUT_DIR, "film_gridforge_grid.svg")
+    with open(gf_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(gridforge_svg_text(
+            "sprite-demo", _gridforge_sprites_demo(), 8.0,
+            **_gridforge_kwargs_demo(gf_bundle)))
+    print("gridforge svg:", gf_svg_path)
+    gf_chapters_path = os.path.join(
+        OUT_DIR, "film_gridforge_chapters.txt")
+    with open(gf_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(gridforge_chapters_text(
+            "sprite-demo", _gridforge_sprites_demo(), 8.0,
+            **_gridforge_kwargs_demo(gf_bundle)))
+    print("gridforge chapters:", gf_chapters_path)
+    gf_manifest_path = os.path.join(
+        OUT_DIR, "film_gridforge_manifest.txt")
+    with open(gf_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(gridforge_manifest_text(
+            "sprite-demo", _gridforge_sprites_demo(), 8.0,
+            **_gridforge_kwargs_demo(gf_bundle)))
+    print("gridforge manifest:", gf_manifest_path)
+    gf_sheet_img = _draw_gridforge_sheet(gf_good)
+    gf_sheet_path = os.path.join(
+        OUT_DIR, "film_gridforge_sheet.png")
+    gf_sheet_img.save(gf_sheet_path)
+    print("gridforge sheet:", gf_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -32919,7 +33126,10 @@ def main():
                  pv_manifest_path, pv_sheet_path,
                  cd_report_path, cd_demo_path,
                  cd_svg_path, cd_chapters_path,
-                 cd_manifest_path, cd_sheet_path):
+                 cd_manifest_path, cd_sheet_path,
+                 gf_report_path, gf_demo_path,
+                 gf_svg_path, gf_chapters_path,
+                 gf_manifest_path, gf_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

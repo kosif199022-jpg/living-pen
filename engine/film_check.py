@@ -1918,6 +1918,17 @@ __all__ = [
     "cinedeck_report",
     "cinedeck_text",
     "cinedeck_coverage",
+    "gridforge_compile",
+    "gridforge_at",
+    "gridforge_png_bytes",
+    "gridforge_svg_text",
+    "gridforge_chapters_text",
+    "gridforge_manifest_text",
+    "gridforge_plan",
+    "gridforge_check",
+    "gridforge_report",
+    "gridforge_text",
+    "gridforge_coverage",
     "A11YTARGET_GUARANTEES",
     "CLICKBLOCK_GUARANTEES",
     "FOCUSZONE_GUARANTEES",
@@ -80854,6 +80865,885 @@ def cinedeck_coverage():
           'sheet, SVG, chapters, manifest')])
 
 
+GRIDFORGE_GUARANTEES = (
+    ("declared", "board named and licence contract-only "
+     "(isabellagreco1997/sprite-forge MIT per listing "
+     "only, unverified; host stays outside, no code "
+     "copied)"),
+    ("native", "each sprite declares its native cell "
+     "size or has it detected from block uniformity; "
+     "source size, native size and cropped remainder "
+     "measured"),
+    ("snapped", "every native cell sampled by majority "
+     "or centre; snap error and off-grid energy "
+     "measured against the declared ceiling"),
+    ("quantised", "opaque native cells quantised to "
+     "the locked palette with per-colour distance; "
+     "optional Floyd-Steinberg dither accounted"),
+    ("alpha", "mean cell alpha thresholded to opaque "
+     "or transparent; semi-transparent and "
+     "thresholded pixels counted"),
+    ("timed", "sprite holds tile the declared "
+     "duration and caption coverage and reading "
+     "speed are measured; captions under half block"),
+    ("rendered", "contact sheet, SVG native grid, "
+     "chapters and manifest compiled deterministically "
+     "and hashed; tampered blocks"),
+)
+GRIDFORGE_STATUSES = ("completed", "failed")
+GRIDFORGE_MAX_ITEMS = 65536
+GRIDFORGE_SNAP_MODES = ("majority", "centre")
+
+
+def _gridforge_num(value, what):
+    out = _gate_num_strict(value)
+    if out is None or out != out or out in (
+            float("inf"), float("-inf")):
+        raise ValueError("%s must be a finite number" % what)
+    return out
+
+
+def gridforge_compile(title, sprites, duration_s,
+                      captions=None, palette=None,
+                      max_snap_error=0.25,
+                      max_quantise_distance=96.0,
+                      alpha_threshold=128,
+                      dither=False):
+    """Compile a native-grid snap contract. Unlike
+    pgrid_compile (one text-grid sprite measured
+    alone), pixvec_compile (declared pixel layers
+    merged to vector paths) and cosprite_compile
+    (agent edit ops on one sprite), this gate takes
+    declared OVERSAMPLED source grids -- soft or
+    upscaled pixel art -- detects or takes the
+    declared native cell size, snaps every native
+    cell by majority or centre sample, measures
+    snap error / off-grid energy, thresholds alpha,
+    and quantises to a locked palette with
+    per-colour distance and optional dither
+    accounting. Structural problems raise."""
+    title = str(title or "").strip()
+    if not title:
+        raise ValueError("gridforge title required")
+    duration = _gridforge_num(duration_s, "duration_s")
+    snap_cap = _gridforge_num(max_snap_error,
+                              "max_snap_error")
+    dist_cap = _gridforge_num(max_quantise_distance,
+                              "max_quantise_distance")
+    alpha_cap = _gridforge_num(alpha_threshold,
+                               "alpha_threshold")
+    if duration <= 0 or not 0 <= snap_cap <= 1 \
+            or dist_cap < 0 \
+            or not 0 <= alpha_cap <= 255:
+        raise ValueError("duration/caps out of range")
+    for name, value in (("sprites", sprites),
+                        ("captions", captions),
+                        ("palette", palette)):
+        if value is not None and (
+                not isinstance(value, (list, tuple))
+                or len(value) > GRIDFORGE_MAX_ITEMS):
+            raise ValueError("%s must be a list" % name)
+
+    def _id(item, kind):
+        if not isinstance(item, dict):
+            raise ValueError("%s must be a dict" % kind)
+        wid = str(item.get("id") or "").strip()
+        if not wid:
+            raise ValueError("%s needs id" % kind)
+        return wid
+
+    def _dups(rows):
+        seen = {}
+        for row in rows:
+            seen[row["id"]] = seen.get(row["id"], 0) + 1
+        return sorted(k for k, v in seen.items() if v > 1)
+
+    def _colour(value):
+        if value is None:
+            return (0, 0, 0, 0)
+        if isinstance(value, str):
+            text = value.strip().lstrip("#")
+            if len(text) == 6:
+                text += "ff"
+            if len(text) != 8:
+                raise ValueError("colour must be #rrggbb[aa]")
+            try:
+                return tuple(int(text[i:i + 2], 16)
+                             for i in (0, 2, 4, 6))
+            except ValueError:
+                raise ValueError("colour must be #rrggbb[aa]")
+        if isinstance(value, (list, tuple)) \
+                and len(value) in (3, 4):
+            vals = list(value) + [255] * (4 - len(value))
+            for val in vals:
+                if not isinstance(val, int) \
+                        or isinstance(val, bool) \
+                        or not 0 <= val <= 255:
+                    raise ValueError(
+                        "channel must be int 0..255")
+            return tuple(vals)
+        raise ValueError("pixel must be colour or None")
+
+    def _hex(rgba):
+        return "#%02x%02x%02x" % rgba[:3]
+
+    palette_rows = []
+    for item in palette or []:
+        pid = _id(item, "palette colour")
+        rgba = _colour(item.get("colour"))
+        palette_rows.append({
+            "id": pid,
+            "label": str(item.get("label") or "").strip(),
+            "colour": _hex(rgba), "rgb": list(rgba[:3])})
+    palette_ids = {r["id"] for r in palette_rows}
+
+    def _detect_cell(grid, width, height):
+        best = 1
+        for cell in range(2, min(width, height) + 1):
+            if width % cell or height % cell:
+                continue
+            shares = []
+            for cy in range(height // cell):
+                for cx in range(width // cell):
+                    counts = {}
+                    for y in range(cy * cell,
+                                   (cy + 1) * cell):
+                        for x in range(cx * cell,
+                                       (cx + 1) * cell):
+                            px = grid[y][x]
+                            counts[px] = counts.get(px, 0) + 1
+                    shares.append(
+                        max(counts.values()) / (cell * cell))
+            if shares and sum(shares) / len(shares) >= 0.9:
+                best = cell
+        return best
+
+    sprite_rows = []
+    unknown_snaps = set()
+    used_palette = set()
+    clock = 0.0
+    total_source = 0
+    total_native = 0
+    total_opaque = 0
+    total_semi = 0
+    total_thresholded = 0
+    total_dithered = 0
+    snap_errors = []
+    quantise_distances = []
+    for item in sprites or []:
+        sid = _id(item, "sprite")
+        rows_in = item.get("rows")
+        if not isinstance(rows_in, (list, tuple)) \
+                or not rows_in \
+                or len(rows_in) > GRIDFORGE_MAX_ITEMS:
+            raise ValueError("sprite rows must be a list")
+        grid = []
+        width = None
+        for row in rows_in:
+            if not isinstance(row, (list, tuple)) or not row:
+                raise ValueError("sprite row must be a list")
+            if width is None:
+                width = len(row)
+            elif len(row) != width:
+                raise ValueError("sprite rows must align")
+            grid.append([_colour(px) for px in row])
+        height = len(grid)
+        if width * height > GRIDFORGE_MAX_ITEMS:
+            raise ValueError("sprite grid too large")
+        snap = str(item.get("snap") or "majority").strip()
+        if snap not in GRIDFORGE_SNAP_MODES:
+            unknown_snaps.add(snap or "(empty)")
+            snap = "majority"
+        declared = item.get("cell")
+        detected = declared is None
+        if detected:
+            cell = _detect_cell(grid, width, height)
+        else:
+            if not isinstance(declared, int) \
+                    or isinstance(declared, bool) \
+                    or declared < 1:
+                raise ValueError("cell must be int >= 1")
+            cell = declared
+        if cell > width or cell > height:
+            raise ValueError("cell larger than sprite")
+        native_w = width // cell
+        native_h = height // cell
+        remainder = width * height \
+            - native_w * cell * native_h * cell
+        hold = item.get("hold_s")
+        hold = duration / max(len(sprites), 1) \
+            if hold is None else _gridforge_num(
+                hold, "hold_s")
+        if hold <= 0:
+            raise ValueError("hold_s > 0")
+        native = []
+        cell_errors = []
+        opaque = 0
+        semi = 0
+        thresholded = 0
+        for cy in range(native_h):
+            native_row = []
+            for cx in range(native_w):
+                block = [grid[y][x]
+                         for y in range(cy * cell,
+                                        (cy + 1) * cell)
+                         for x in range(cx * cell,
+                                        (cx + 1) * cell)]
+                counts = {}
+                for px in block:
+                    counts[px] = counts.get(px, 0) + 1
+                majority, hits = max(
+                    counts.items(),
+                    key=lambda kv: (kv[1], kv[0]))
+                share = hits / len(block)
+                cell_errors.append(1.0 - share)
+                centre = grid[cy * cell + cell // 2][
+                    cx * cell + cell // 2]
+                chosen = centre if snap == "centre" \
+                    else majority
+                mean_alpha = sum(px[3] for px in block) \
+                    / len(block)
+                semi += sum(1 for px in block
+                            if 0 < px[3] < 255)
+                if mean_alpha < alpha_cap:
+                    if mean_alpha > 0:
+                        thresholded += 1
+                    native_row.append(None)
+                else:
+                    opaque += 1
+                    native_row.append(list(chosen[:3]))
+            native.append(native_row)
+        # Palette quantise, optional Floyd-Steinberg.
+        work = [[list(px) if px is not None else None
+                 for px in row] for row in native]
+        quantised = []
+        distances = []
+        dithered = 0
+        for y in range(native_h):
+            qrow = []
+            for x in range(native_w):
+                px = work[y][x]
+                if px is None or not palette_rows:
+                    qrow.append(None)
+                    continue
+                plain = min(
+                    palette_rows,
+                    key=lambda r: sum(
+                        (px[i] - r["rgb"][i]) ** 2
+                        for i in range(3)))
+                dist = sum((native[y][x][i]
+                            - plain["rgb"][i]) ** 2
+                           for i in range(3)) ** 0.5
+                distances.append(dist)
+                qrow.append(plain["id"])
+                used_palette.add(plain["id"])
+                if dither:
+                    err = [px[i] - plain["rgb"][i]
+                           for i in range(3)]
+                    if any(err):
+                        dithered += 1
+                    for dx, dy, wgt in (
+                            (1, 0, 7 / 16), (-1, 1, 3 / 16),
+                            (0, 1, 5 / 16), (1, 1, 1 / 16)):
+                        nx, ny = x + dx, y + dy
+                        if 0 <= nx < native_w \
+                                and 0 <= ny < native_h \
+                                and work[ny][nx] is not None:
+                            for i in range(3):
+                                work[ny][nx][i] += err[i] * wgt
+            quantised.append(qrow)
+        sprite_snap = sum(cell_errors) / len(cell_errors) \
+            if cell_errors else 0.0
+        snap_errors.extend(cell_errors)
+        quantise_distances.extend(distances)
+        total_source += width * height
+        total_native += native_w * native_h
+        total_opaque += opaque
+        total_semi += semi
+        total_thresholded += thresholded
+        total_dithered += dithered
+        sprite_rows.append({
+            "id": sid,
+            "label": str(item.get("label") or "").strip(),
+            "snap": snap, "cell": cell,
+            "cell_detected": detected,
+            "source_w": width, "source_h": height,
+            "native_w": native_w, "native_h": native_h,
+            "remainder_pixels": remainder,
+            "start_s": round(clock, 6),
+            "hold_s": round(hold, 6),
+            "end_s": round(clock + hold, 6),
+            "native_rgb": native,
+            "quantised": quantised,
+            "opaque_cells": opaque,
+            "transparent_cells":
+                native_w * native_h - opaque,
+            "semi_pixels": semi,
+            "thresholded_cells": thresholded,
+            "dithered_cells": dithered,
+            "snap_error": round(sprite_snap, 6),
+            "max_cell_error": round(
+                max(cell_errors) if cell_errors else 0.0, 6),
+            "mean_quantise_distance": round(
+                sum(distances) / len(distances), 6)
+            if distances else 0.0,
+            "max_quantise_distance": round(
+                max(distances), 6) if distances else 0.0})
+        clock += hold
+    caption_rows, spans, fast_captions = [], [], []
+    for item in captions or []:
+        if not isinstance(item, dict):
+            raise ValueError("caption must be a dict")
+        start = _gridforge_num(item.get("start_s"),
+                               "caption start_s")
+        end = _gridforge_num(item.get("end_s"),
+                             "caption end_s")
+        if end <= start or start < 0:
+            raise ValueError("caption needs 0 <= start < end")
+        text = str(item.get("text") or "").strip()
+        wps = len(text.split()) / (end - start)
+        caption_rows.append({
+            "start_s": round(start, 6),
+            "end_s": round(end, 6), "text": text,
+            "words_per_s": round(wps, 6)})
+        spans.append((max(0.0, start), min(duration, end)))
+        if wps > 4.0:
+            fast_captions.append(text[:24])
+    covered, cur = 0.0, None
+    for start, end in sorted(spans):
+        if end <= start:
+            continue
+        if cur is None or start > cur[1]:
+            if cur is not None:
+                covered += cur[1] - cur[0]
+            cur = [start, end]
+        else:
+            cur[1] = max(cur[1], end)
+    if cur is not None:
+        covered += cur[1] - cur[0]
+    mean_snap = sum(snap_errors) / len(snap_errors) \
+        if snap_errors else 0.0
+    mean_dist = sum(quantise_distances) \
+        / len(quantise_distances) \
+        if quantise_distances else 0.0
+    max_dist = max(quantise_distances) \
+        if quantise_distances else 0.0
+    out = {
+        "title": title,
+        "duration_s": round(duration, 6),
+        "max_snap_error": round(snap_cap, 6),
+        "max_quantise_distance": round(dist_cap, 6),
+        "alpha_threshold": int(alpha_cap),
+        "dither": bool(dither),
+        "sprites": sprite_rows, "palette": palette_rows,
+        "captions": caption_rows,
+        "stats": {
+            "sprites": len(sprite_rows),
+            "palette_colours": len(palette_rows),
+            "source_pixels": total_source,
+            "native_cells": total_native,
+            "opaque_cells": total_opaque,
+            "transparent_cells":
+                total_native - total_opaque,
+            "cells": sorted({r["cell"]
+                             for r in sprite_rows}),
+            "detected_cells": [r["id"] for r in sprite_rows
+                               if r["cell_detected"]],
+            "snap_error": round(mean_snap, 6),
+            "off_grid_energy": round(mean_snap, 6),
+            "max_cell_error": round(
+                max(snap_errors), 6) if snap_errors else 0.0,
+            "over_snap": mean_snap > snap_cap,
+            "mean_quantise_distance": round(mean_dist, 6),
+            "max_quantise_distance": round(max_dist, 6),
+            "over_quantise": max_dist > dist_cap,
+            "dithered_cells": total_dithered,
+            "semi_pixels": total_semi,
+            "thresholded_cells": total_thresholded,
+            "timeline_s": round(clock, 6),
+            "timeline_coverage": round(
+                clock / duration, 6),
+            "timeline_outside": clock > duration + 1e-9,
+            "unknown_snaps": sorted(unknown_snaps),
+            "duplicate_sprites": _dups(sprite_rows),
+            "duplicate_palette": _dups(palette_rows),
+            "unlabelled": [r["id"] for r in
+                           sprite_rows + palette_rows
+                           if not r["label"]],
+            "empty_sprites": [r["id"] for r in sprite_rows
+                              if not r["opaque_cells"]],
+            "non_divisible": [r["id"] for r in sprite_rows
+                              if r["remainder_pixels"]],
+            "unused_palette": sorted(
+                palette_ids - used_palette),
+            "caption_coverage": round(covered / duration, 6),
+            "fast_captions": fast_captions,
+            "no_sprites": not sprite_rows,
+            "no_palette": not palette_rows
+            and total_opaque > 0}}
+    import hashlib as _hashlib
+    import json as _json
+    out["sha256"] = _hashlib.sha256(_json.dumps(
+        out, sort_keys=True,
+        separators=(",", ":")).encode()).hexdigest()
+    return out
+
+
+def gridforge_at(title, sprites, duration_s, time_s,
+                 **kwargs):
+    """Active sprite at one time with hold progress
+    and its native size; out-of-range refused."""
+    req = gridforge_compile(title, sprites, duration_s,
+                            **kwargs)
+    t = _gridforge_num(time_s, "time")
+    if t < 0 or t > req["duration_s"]:
+        raise ValueError("time %ss outside 0..%ss"
+                         % (t, req["duration_s"]))
+    active = None
+    for sprite in req["sprites"]:
+        if sprite["start_s"] <= t < sprite["end_s"] or (
+                t == req["duration_s"]
+                and sprite["end_s"] == t):
+            active = sprite
+    if active is None:
+        return {"t": round(t, 6), "sprite": None,
+                "cell": None, "native": None,
+                "progress": 0.0}
+    return {"t": round(t, 6), "sprite": active["id"],
+            "cell": active["cell"],
+            "native": [active["native_w"],
+                       active["native_h"]],
+            "progress": round(
+                (t - active["start_s"])
+                / active["hold_s"], 6)}
+
+
+def gridforge_chapters_text(title, sprites, duration_s,
+                            **kwargs):
+    """One chapter line per sprite hold."""
+    req = gridforge_compile(title, sprites, duration_s,
+                            **kwargs)
+    rows = []
+    for sprite in req["sprites"]:
+        rows.append(
+            "sprite %s %.3f..%.3fs cell %d native %dx%d "
+            "snap %.4f %s"
+            % (sprite["id"], sprite["start_s"],
+               sprite["end_s"], sprite["cell"],
+               sprite["native_w"], sprite["native_h"],
+               sprite["snap_error"], sprite["label"]))
+        for row in sprite["quantised"]:
+            rows.append("  " + " ".join(
+                cell or "." for cell in row))
+    return "\n".join(rows) + ("\n" if rows else "")
+
+
+def gridforge_manifest_text(title, sprites, duration_s,
+                            **kwargs):
+    """Sprite/palette manifest with snap accounting."""
+    req = gridforge_compile(title, sprites, duration_s,
+                            **kwargs)
+    st = req["stats"]
+    rows = ["# gridforge %s %.3fs %d sprites %d native "
+            "cells snap %.4f quantise %.2f/%.2f "
+            "captions %.0f%% sha %s"
+            % (req["title"], req["duration_s"],
+               st["sprites"], st["native_cells"],
+               st["snap_error"],
+               st["mean_quantise_distance"],
+               st["max_quantise_distance"],
+               100 * st["caption_coverage"],
+               req["sha256"][:16])]
+    for sprite in req["sprites"]:
+        rows.append(
+            "sprite %s cell %d%s source %dx%d native "
+            "%dx%d opaque %d snap %.4f"
+            % (sprite["id"], sprite["cell"],
+               " detected" if sprite["cell_detected"]
+               else "", sprite["source_w"],
+               sprite["source_h"], sprite["native_w"],
+               sprite["native_h"], sprite["opaque_cells"],
+               sprite["snap_error"]))
+    for colour in req["palette"]:
+        rows.append("palette %s %s %s"
+                    % (colour["id"], colour["colour"],
+                       colour["label"]))
+    rows.append("dither %s dithered %d semi %d "
+                "thresholded %d unused %s"
+                % (req["dither"], st["dithered_cells"],
+                   st["semi_pixels"],
+                   st["thresholded_cells"],
+                   st["unused_palette"] or "none"))
+    return "\n".join(rows) + "\n"
+
+
+def gridforge_png_bytes(title, sprites, duration_s,
+                        **kwargs):
+    """Contact sheet: snapped native grids enlarged."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = gridforge_compile(title, sprites, duration_s,
+                            **kwargs)
+    st = req["stats"]
+    img = Image.new("RGB", (1100, 640), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    draw.text((30, 20),
+              "gridforge %s: %d sprites %d native cells "
+              "snap %.4f"
+              % (req["title"], st["sprites"],
+                 st["native_cells"], st["snap_error"]),
+              fill=(240, 240, 245))
+    palette = {r["id"]: tuple(r["rgb"])
+               for r in req["palette"]}
+    x_cursor = 30
+    for sprite in req["sprites"][:6]:
+        scale = max(8, min(36, 300 // max(
+            sprite["native_w"], 1)))
+        draw.text((x_cursor, 60),
+                  "%s cell %d" % (sprite["id"],
+                                  sprite["cell"]),
+                  fill=(180, 240, 200))
+        for y, row in enumerate(sprite["quantised"]):
+            for x, cell_id in enumerate(row):
+                fill = palette.get(cell_id, (52, 52, 64))
+                draw.rectangle(
+                    [x_cursor + x * scale,
+                     90 + y * scale,
+                     x_cursor + (x + 1) * scale - 2,
+                     90 + (y + 1) * scale - 2],
+                    fill=fill)
+        x_cursor += sprite["native_w"] * scale + 40
+    notes = [
+        "source %d px -> native %d cells, opaque %d"
+        % (st["source_pixels"], st["native_cells"],
+           st["opaque_cells"]),
+        "snap error %.4f max cell %.4f"
+        % (st["snap_error"], st["max_cell_error"]),
+        "quantise mean %.2f max %.2f dithered %d"
+        % (st["mean_quantise_distance"],
+           st["max_quantise_distance"],
+           st["dithered_cells"]),
+        "semi %d thresholded %d captions %.0f%%"
+        % (st["semi_pixels"], st["thresholded_cells"],
+           100 * st["caption_coverage"]),
+        "gridforge sha %s" % req["sha256"][:16]]
+    y = 430
+    for note in notes:
+        draw.text((30, y), note[:78],
+                  fill=(180, 240, 200))
+        y += 26
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def gridforge_svg_text(title, sprites, duration_s,
+                       **kwargs):
+    """The snapped native grids as SVG cell blocks."""
+    req = gridforge_compile(title, sprites, duration_s,
+                            **kwargs)
+    st = req["stats"]
+    palette = {r["id"]: r["colour"]
+               for r in req["palette"]}
+    height = 80 + max(
+        [r["native_h"] * 24 for r in req["sprites"]]
+        or [24])
+    parts = ['<svg xmlns="http://www.w3.org/2000/svg" '
+             'width="1100" height="%d">' % height,
+             '<rect width="1100" height="%d" '
+             'fill="#181820"/>' % height]
+    x_cursor = 10
+    for sprite in req["sprites"]:
+        parts.append(
+            '<text x="%d" y="24" fill="#b4f0c8" '
+            'font-size="13">%s</text>'
+            % (x_cursor, sprite["id"]))
+        for y, row in enumerate(sprite["quantised"]):
+            for x, cell_id in enumerate(row):
+                if cell_id is None:
+                    continue
+                parts.append(
+                    '<rect id="%s-%d-%d" x="%d" y="%d" '
+                    'width="22" height="22" fill="%s"/>'
+                    % (sprite["id"], x, y,
+                       x_cursor + x * 24, 36 + y * 24,
+                       palette.get(cell_id, "#78788c")))
+        x_cursor += sprite["native_w"] * 24 + 30
+    parts.append(
+        '<text x="10" y="%d" fill="#b4b4c3" '
+        'font-size="13">gridforge %s: %d sprites, '
+        '%d native cells, snap %.4f</text>'
+        % (height - 12, req["title"], st["sprites"],
+           st["native_cells"], st["snap_error"]))
+    parts.append("</svg>")
+    return "\n".join(parts) + "\n"
+
+
+def _gridforge_kwargs(d):
+    return {"captions": d.get("captions"),
+            "palette": d.get("palette"),
+            "max_snap_error": d.get(
+                "max_snap_error", 0.25),
+            "max_quantise_distance": d.get(
+                "max_quantise_distance", 96.0),
+            "alpha_threshold": d.get(
+                "alpha_threshold", 128),
+            "dither": bool(d.get("dither"))}
+
+
+def _gridforge_raw_findings(d):
+    findings = []
+    add = _gate_finding_adder_declared(findings)
+    board = d.get("board") if isinstance(d, dict) else None
+    if not isinstance(board, dict) \
+            or not str(board.get("name") or "").strip():
+        add("gridforge-board-undeclared", "error",
+            "board name not declared", "declare board {name}")
+    licence = str(d.get("licence") or "").strip().lower()
+    if licence != "contract-only":
+        add("gridforge-licence", "error",
+            "licence %r is not contract-only "
+            "(isabellagreco1997/sprite-forge MIT per "
+            "listing only, unverified; host outside, "
+            "no code copied)" % (d.get("licence"),),
+            "declare contract-only; no code copied")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = gridforge_compile(
+            d.get("title"), d.get("sprites"),
+            d.get("duration_s"), **_gridforge_kwargs(d))
+    except (ValueError, TypeError) as exc:
+        add("gridforge-invalid-input", "error", str(exc),
+            "declare sprites the compiler can hold",
+            "native")
+        proof = None
+    if proof is not None:
+        st = proof["stats"]
+        facts = {"sprites": st["sprites"],
+                 "native_cells": st["native_cells"],
+                 "snap_error": st["snap_error"],
+                 "mean_quantise_distance":
+                     st["mean_quantise_distance"],
+                 "sha256": proof["sha256"]}
+        if st["no_sprites"]:
+            add("gridforge-no-sprites", "error",
+                "no sprites declared",
+                "declare the oversampled sprites",
+                "native")
+        if st["duplicate_sprites"] \
+                or st["duplicate_palette"]:
+            add("gridforge-duplicate-id", "error",
+                "duplicate id(s) sprites %s palette %s"
+                % (st["duplicate_sprites"],
+                   st["duplicate_palette"]),
+                "one id per sprite/palette colour",
+                "native")
+        if st["no_palette"]:
+            add("gridforge-no-palette", "error",
+                "opaque cells but no locked palette",
+                "declare the locked palette",
+                "quantised")
+        if st["unknown_snaps"]:
+            add("gridforge-unknown-snap", "error",
+                "snap mode(s) %s not majority/centre"
+                % (st["unknown_snaps"],),
+                "use a declared snap mode", "snapped")
+        if st["over_snap"]:
+            add("gridforge-snap-error", "error",
+                "snap error %.4f over ceiling %.4f; "
+                "source is off its native grid"
+                % (st["snap_error"],
+                   proof["max_snap_error"]),
+                "re-export on the native grid or "
+                "declare the true cell", "snapped")
+        if st["over_quantise"]:
+            add("gridforge-quantise-distance", "error",
+                "quantise distance %.2f over ceiling "
+                "%.2f" % (st["max_quantise_distance"],
+                          proof["max_quantise_distance"]),
+                "extend the locked palette or "
+                "recolour the source", "quantised")
+        if st["timeline_outside"]:
+            add("gridforge-timeline-outside", "error",
+                "holds tile %.3fs past the %.3fs piece"
+                % (st["timeline_s"], proof["duration_s"]),
+                "keep holds inside the duration",
+                "timed")
+        if st["caption_coverage"] < 0.5:
+            add("gridforge-caption-coverage", "error",
+                "captions cover only %.0f%% of the "
+                "timeline"
+                % (100 * st["caption_coverage"]),
+                "caption at least half the timeline",
+                "timed")
+        if st["unlabelled"]:
+            add("gridforge-unlabelled", "warning",
+                "unlabelled sprite/palette id(s) %s"
+                % (st["unlabelled"],),
+                "label every sprite and colour",
+                "native")
+        if st["detected_cells"]:
+            add("gridforge-detected-cell", "warning",
+                "native cell detected, not declared, "
+                "for %s" % (st["detected_cells"],),
+                "declare the native cell size",
+                "native")
+        if st["non_divisible"]:
+            add("gridforge-non-divisible", "warning",
+                "sprite(s) %s do not divide by their "
+                "cell; remainder cropped"
+                % (st["non_divisible"],),
+                "crop the source to whole cells",
+                "native")
+        if st["empty_sprites"]:
+            add("gridforge-empty-sprite", "warning",
+                "sprite(s) %s snap to no opaque cells"
+                % (st["empty_sprites"],),
+                "drop or repaint empty sprites",
+                "alpha")
+        if st["semi_pixels"]:
+            add("gridforge-semi-alpha", "warning",
+                "%d semi-transparent source pixels; "
+                "edges will threshold hard"
+                % st["semi_pixels"],
+                "flatten alpha before snapping",
+                "alpha")
+        if st["snap_error"] > proof["max_snap_error"] / 2 \
+                and not st["over_snap"]:
+            add("gridforge-high-snap", "warning",
+                "snap error %.4f is over half the "
+                "ceiling" % st["snap_error"],
+                "check the native cell size",
+                "snapped")
+        if st["mean_quantise_distance"] > 24.0:
+            add("gridforge-far-colour", "warning",
+                "mean quantise distance %.2f; palette "
+                "is far from the source"
+                % st["mean_quantise_distance"],
+                "grow the palette toward the source",
+                "quantised")
+        if st["unused_palette"]:
+            add("gridforge-unused-palette", "warning",
+                "palette colour(s) never used: %s"
+                % st["unused_palette"],
+                "drop dead palette colours",
+                "quantised")
+        if st["sprites"] and not st["timeline_outside"] \
+                and st["timeline_coverage"] < 0.99:
+            add("gridforge-timeline-gap", "warning",
+                "holds tile only %.0f%% of the piece"
+                % (100 * st["timeline_coverage"]),
+                "tile the whole duration", "timed")
+        if st["fast_captions"]:
+            add("gridforge-fast-caption", "warning",
+                "caption(s) over 4 words/s: %s"
+                % (st["fast_captions"],),
+                "slow captions to reading speed",
+                "timed")
+        if complete:
+            if rendered != proof:
+                add("gridforge-rendered-mismatch", "error",
+                    "rendered gridforge compile differs "
+                    "from gridforge_compile output",
+                    "ship gridforge_compile(...) verbatim",
+                    "rendered")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in GRIDFORGE_STATUSES:
+        add("gridforge-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed", "declared")
+    elif status == "failed":
+        add("gridforge-output-failed", "error",
+            "gridforge marked failed",
+            "recompile the sprites; do not ship",
+            "declared")
+    return findings, complete, verified, facts
+
+
+def _gridforge_apply_accepted(raw, accepted):
+    return _gate_apply_accepted(
+        'gridforge', raw, accepted, errors_first=True)
+
+
+def _gridforge_evaluate(d):
+    return _gate_evaluate(_gridforge_raw_findings,
+                          _gridforge_apply_accepted, d)
+
+
+def _gridforge_normalise(d):
+    return _gate_normalise(
+        d, 'gridforge',
+        ('board', 'licence', 'title', 'sprites',
+         'duration_s'),
+        _gridforge_kwargs)
+
+
+def gridforge_plan(d):
+    """Plan the gridforge gate. ``d`` is {"board":
+    {"name"}, "licence": "contract-only", "title",
+    "sprites", "duration_s", "captions", "palette",
+    "max_snap_error", "max_quantise_distance",
+    "alpha_threshold", "dither",
+    "rendered": <gridforge_compile output>, "status",
+    "accepted": [...]}. Ready needs zero errors AND
+    completeness AND verification."""
+    return _gate_plan("gridforge", _gridforge_normalise,
+                      _gridforge_evaluate, d)
+
+
+def gridforge_check(plan):
+    """Validate a :func:`gridforge_plan` dict; findings
+    are re-derived, never trusted."""
+    return _gate_check("gridforge", "a",
+                       _gridforge_evaluate,
+                       gridforge_coverage, plan)
+
+
+def gridforge_report(plan):
+    """Gate result + per-code counts for one sprite set."""
+    return _gate_report(gridforge_check, gridforge_text,
+                        plan)
+
+
+def gridforge_text(plan):
+    """One-line summary + one line per finding."""
+    return _gate_text("gridforge", gridforge_check, plan)
+
+
+def gridforge_coverage():
+    """The seven gridforge guarantees, all enforced,
+    plus honest pipeline coverage: the Pen compiles
+    the declared oversampled grids itself (native
+    cell detection, majority/centre snap with error
+    accounting, alpha threshold, locked-palette
+    quantise with dither accounting); the sprite
+    host (isabellagreco1997/sprite-forge MIT per
+    listing only, unverified, contract only),
+    screenshot extraction, re-posing, walk/idle
+    authoring and host file write stay outside."""
+    return _gate_coverage(
+        GRIDFORGE_GUARANTEES,
+        [('declared', 'covered',
+          'board, contract-only licence'),
+         ('native', 'covered',
+          'cell declare/detect, remainder'),
+         ('snapped', 'covered',
+          'majority/centre, snap error'),
+         ('quantised', 'covered',
+          'locked palette, distance, dither'),
+         ('alpha', 'covered',
+          'threshold, semi accounting'),
+         ('timed', 'covered',
+          'holds, caption coverage, speed'),
+         ('rendered', 'covered',
+          'sheet, SVG, chapters, manifest')])
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -80974,7 +81864,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      framecap=None,
                      layerforge=None,
                      pixvec=None,
-                     cinedeck=None):
+                     cinedeck=None,
+                     gridforge=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -83464,6 +84355,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if gridforge is not None:
+        bundle = gridforge
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "gridforge must be a dict with a plan")
+        for finding in gridforge_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "gridforge", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -83590,7 +84494,8 @@ def check_report(board, layers=(), shot_tests=None,
                  framecap=None,
                  layerforge=None,
                  pixvec=None,
-                 cinedeck=None) -> dict:
+                 cinedeck=None,
+                 gridforge=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -83748,7 +84653,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 framecap=framecap,
                                 layerforge=layerforge,
                                 pixvec=pixvec,
-                                cinedeck=cinedeck)
+                                cinedeck=cinedeck,
+                                gridforge=gridforge)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
