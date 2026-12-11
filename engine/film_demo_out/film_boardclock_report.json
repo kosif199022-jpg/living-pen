@@ -1,0 +1,288 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "boardclock_ready": true,
+    "complete": true,
+    "boardclock_verified": true,
+    "facts": {
+      "shots": 6,
+      "labels": 6,
+      "chapters": 3,
+      "export_ready": 6,
+      "board_coverage": 1.0,
+      "sha256": "bc8e49a0e4d94834ad2500a3d4b0524e72eef0fd2f7a76bf19ba77c95172e819"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "boardclock",
+        "labels",
+        "narration",
+        "approval",
+        "chapters",
+        "captioned"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "boardclock",
+          "status": "covered",
+          "note": "shots tile the clock in board order"
+        },
+        {
+          "stage": "labels",
+          "status": "covered",
+          "note": "pinned part labels inside their shot"
+        },
+        {
+          "stage": "narration",
+          "status": "covered",
+          "note": "one take cut to board windows"
+        },
+        {
+          "stage": "approval",
+          "status": "covered",
+          "note": "renders bound to approved revision"
+        },
+        {
+          "stage": "chapters",
+          "status": "covered",
+          "note": "rail and export read from the board"
+        },
+        {
+          "stage": "captioned",
+          "status": "covered",
+          "note": "coverage, reading speed, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "boardclock: 0 error(s), 0 warning(s), boardclock_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "boardclock-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (zeative/motion-educator, MIT per listing; house pattern keeps the host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "boardclock-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the timeline",
+        "hint": "caption at least half the timeline",
+        "guarantee": "captioned"
+      }
+    ],
+    "waived": [],
+    "boardclock_ready": false,
+    "complete": true,
+    "boardclock_verified": true,
+    "facts": {
+      "shots": 6,
+      "labels": 6,
+      "chapters": 3,
+      "export_ready": 6,
+      "board_coverage": 1.0,
+      "sha256": "acff3bb9596fe472a4097b9c962ecfce6f876c3bbb682f1f9f7da0ad461fe02b"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "boardclock",
+        "labels",
+        "narration",
+        "approval",
+        "chapters",
+        "captioned"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "boardclock",
+          "status": "covered",
+          "note": "shots tile the clock in board order"
+        },
+        {
+          "stage": "labels",
+          "status": "covered",
+          "note": "pinned part labels inside their shot"
+        },
+        {
+          "stage": "narration",
+          "status": "covered",
+          "note": "one take cut to board windows"
+        },
+        {
+          "stage": "approval",
+          "status": "covered",
+          "note": "renders bound to approved revision"
+        },
+        {
+          "stage": "chapters",
+          "status": "covered",
+          "note": "rail and export read from the board"
+        },
+        {
+          "stage": "captioned",
+          "status": "covered",
+          "note": "coverage, reading speed, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "boardclock-licence": 1,
+      "boardclock-caption-coverage": 1
+    },
+    "text": "boardclock: 2 error(s), 0 warning(s), boardclock_ready=False — BLOCKED\n[boardclock-licence] licence 'MIT' is not contract-only (zeative/motion-educator, MIT per listing; house pattern keeps the host outside, no code or text copied)\n[boardclock-caption-coverage] captions cover only 0% of the timeline"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "boardclock-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled shot(s) ['s-open', 's-orbit', 's-push', 's-explode', 's-assemble', 's-recap']",
+        "hint": "label every board shot",
+        "guarantee": "shots"
+      }
+    ],
+    "waived": [],
+    "boardclock_ready": true,
+    "complete": true,
+    "boardclock_verified": true,
+    "facts": {
+      "shots": 6,
+      "labels": 6,
+      "chapters": 3,
+      "export_ready": 6,
+      "board_coverage": 1.0,
+      "sha256": "0e73360e475f35b82303a2ccc7e4876571bbe5bfff3cbedaacaba34943af2762"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "boardclock",
+        "labels",
+        "narration",
+        "approval",
+        "chapters",
+        "captioned"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "boardclock",
+          "status": "covered",
+          "note": "shots tile the clock in board order"
+        },
+        {
+          "stage": "labels",
+          "status": "covered",
+          "note": "pinned part labels inside their shot"
+        },
+        {
+          "stage": "narration",
+          "status": "covered",
+          "note": "one take cut to board windows"
+        },
+        {
+          "stage": "approval",
+          "status": "covered",
+          "note": "renders bound to approved revision"
+        },
+        {
+          "stage": "chapters",
+          "status": "covered",
+          "note": "rail and export read from the board"
+        },
+        {
+          "stage": "captioned",
+          "status": "covered",
+          "note": "coverage, reading speed, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "boardclock-unlabelled": 1
+    },
+    "text": "boardclock: 0 error(s), 1 warning(s), boardclock_ready=True — SHIPS\n[boardclock-unlabelled] unlabelled shot(s) ['s-open', 's-orbit', 's-push', 's-explode', 's-assemble', 's-recap']"
+  },
+  "at_s_explode": {
+    "shot": {
+      "id": "s-explode",
+      "label": "explode the stack",
+      "kind": "explode",
+      "order": 4.0,
+      "start_s": 6.0,
+      "end_s": 8.0,
+      "chapter": "inside",
+      "template": "teardown",
+      "labels": 1,
+      "narration": 1,
+      "render_status": "rendered",
+      "bound": true
+    },
+    "labels": [
+      {
+        "id": "l-explode",
+        "shot": "s-explode",
+        "text": "explode the stack",
+        "part": "part-explode",
+        "anchor": "pin",
+        "start_s": 6.25,
+        "end_s": 7.75,
+        "inside_shot": true
+      }
+    ],
+    "narration": [
+      {
+        "id": "n-explode",
+        "shot": "s-explode",
+        "take": "take-1",
+        "text": "explode the stack",
+        "start_s": 6.1,
+        "end_s": 7.9,
+        "inside_shot": true
+      }
+    ],
+    "renders": [
+      {
+        "id": "r-explode",
+        "shot": "s-explode",
+        "board_revision": "b7c1",
+        "status": "rendered",
+        "bound": true
+      }
+    ]
+  }
+}

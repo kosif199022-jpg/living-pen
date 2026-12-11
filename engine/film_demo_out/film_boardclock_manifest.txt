@@ -1,0 +1,11 @@
+# boardclock boardclock-demo 12.000s 6 shots 6 labels chapters 3 ship True captions 100% sha bc8e49a0e4d94834
+shot s-open order 1.0 0.000-2.000 teardown chapter open template teardown labels 1 narration 1 render rendered bound True open the case
+shot s-orbit order 2.0 2.000-4.000 orbit chapter open template product labels 1 narration 1 render rendered bound True orbit the shell
+shot s-push order 3.0 4.000-6.000 push_in chapter inside template product labels 1 narration 1 render rendered bound True push to the gear
+shot s-explode order 4.0 6.000-8.000 explode chapter inside template teardown labels 1 narration 1 render rendered bound True explode the stack
+shot s-assemble order 5.0 8.000-10.000 assemble chapter close template teardown labels 1 narration 1 render rendered bound True assemble it back
+shot s-recap order 6.0 10.000-12.000 recap chapter close template product labels 1 narration 1 render rendered bound True recap the parts
+rail 0.000 open s-open
+rail 4.000 inside s-push
+rail 8.000 close s-assemble
+board gaps none overlaps none stale-renders none unrendered none takes ['take-1']

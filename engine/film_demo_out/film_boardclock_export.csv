@@ -1,0 +1,8 @@
+shot,kind,chapter,start_s,end_s,labels,render_status,bound
+s-open,teardown,open,0.0,2.0,1,rendered,True
+s-orbit,orbit,open,2.0,4.0,1,rendered,True
+s-push,push_in,inside,4.0,6.0,1,rendered,True
+s-explode,explode,inside,6.0,8.0,1,rendered,True
+s-assemble,assemble,close,8.0,10.0,1,rendered,True
+s-recap,recap,close,10.0,12.0,1,rendered,True
+total,6,6,6,6,6,3,True

@@ -1,0 +1,236 @@
+{
+  "title": "boardclock-demo",
+  "duration_s": 12.0,
+  "approved_revision": "b7c1",
+  "shots": 6,
+  "labels": 6,
+  "narration": 6,
+  "renders": 6,
+  "rendered": 6,
+  "chapters": 3,
+  "board_coverage": 1.0,
+  "one_take": true,
+  "ship_ready": true,
+  "sha256": "bc8e49a0e4d94834ad2500a3d4b0524e72eef0fd2f7a76bf19ba77c95172e819",
+  "chapter_rail": [
+    {
+      "chapter": "open",
+      "shot": "s-open",
+      "start_s": 0.0
+    },
+    {
+      "chapter": "inside",
+      "shot": "s-push",
+      "start_s": 4.0
+    },
+    {
+      "chapter": "close",
+      "shot": "s-assemble",
+      "start_s": 8.0
+    }
+  ],
+  "export_batch": [
+    {
+      "shot": "s-open",
+      "chapter": "open",
+      "kind": "teardown",
+      "start_s": 0.0,
+      "end_s": 2.0,
+      "labels": 1,
+      "render_status": "rendered"
+    },
+    {
+      "shot": "s-orbit",
+      "chapter": "open",
+      "kind": "orbit",
+      "start_s": 2.0,
+      "end_s": 4.0,
+      "labels": 1,
+      "render_status": "rendered"
+    },
+    {
+      "shot": "s-push",
+      "chapter": "inside",
+      "kind": "push_in",
+      "start_s": 4.0,
+      "end_s": 6.0,
+      "labels": 1,
+      "render_status": "rendered"
+    },
+    {
+      "shot": "s-explode",
+      "chapter": "inside",
+      "kind": "explode",
+      "start_s": 6.0,
+      "end_s": 8.0,
+      "labels": 1,
+      "render_status": "rendered"
+    },
+    {
+      "shot": "s-assemble",
+      "chapter": "close",
+      "kind": "assemble",
+      "start_s": 8.0,
+      "end_s": 10.0,
+      "labels": 1,
+      "render_status": "rendered"
+    },
+    {
+      "shot": "s-recap",
+      "chapter": "close",
+      "kind": "recap",
+      "start_s": 10.0,
+      "end_s": 12.0,
+      "labels": 1,
+      "render_status": "rendered"
+    }
+  ],
+  "shot_rows": [
+    {
+      "id": "s-open",
+      "label": "open the case",
+      "kind": "teardown",
+      "order": 1.0,
+      "start_s": 0.0,
+      "end_s": 2.0,
+      "chapter": "open",
+      "template": "teardown",
+      "labels": 1,
+      "narration": 1,
+      "render_status": "rendered",
+      "bound": true
+    },
+    {
+      "id": "s-orbit",
+      "label": "orbit the shell",
+      "kind": "orbit",
+      "order": 2.0,
+      "start_s": 2.0,
+      "end_s": 4.0,
+      "chapter": "open",
+      "template": "product",
+      "labels": 1,
+      "narration": 1,
+      "render_status": "rendered",
+      "bound": true
+    },
+    {
+      "id": "s-push",
+      "label": "push to the gear",
+      "kind": "push_in",
+      "order": 3.0,
+      "start_s": 4.0,
+      "end_s": 6.0,
+      "chapter": "inside",
+      "template": "product",
+      "labels": 1,
+      "narration": 1,
+      "render_status": "rendered",
+      "bound": true
+    },
+    {
+      "id": "s-explode",
+      "label": "explode the stack",
+      "kind": "explode",
+      "order": 4.0,
+      "start_s": 6.0,
+      "end_s": 8.0,
+      "chapter": "inside",
+      "template": "teardown",
+      "labels": 1,
+      "narration": 1,
+      "render_status": "rendered",
+      "bound": true
+    },
+    {
+      "id": "s-assemble",
+      "label": "assemble it back",
+      "kind": "assemble",
+      "order": 5.0,
+      "start_s": 8.0,
+      "end_s": 10.0,
+      "chapter": "close",
+      "template": "teardown",
+      "labels": 1,
+      "narration": 1,
+      "render_status": "rendered",
+      "bound": true
+    },
+    {
+      "id": "s-recap",
+      "label": "recap the parts",
+      "kind": "recap",
+      "order": 6.0,
+      "start_s": 10.0,
+      "end_s": 12.0,
+      "chapter": "close",
+      "template": "product",
+      "labels": 1,
+      "narration": 1,
+      "render_status": "rendered",
+      "bound": true
+    }
+  ],
+  "label_rows": [
+    {
+      "id": "l-open",
+      "shot": "s-open",
+      "text": "open the case",
+      "part": "part-open",
+      "anchor": "pin",
+      "start_s": 0.25,
+      "end_s": 1.75,
+      "inside_shot": true
+    },
+    {
+      "id": "l-orbit",
+      "shot": "s-orbit",
+      "text": "orbit the shell",
+      "part": "part-orbit",
+      "anchor": "pin",
+      "start_s": 2.25,
+      "end_s": 3.75,
+      "inside_shot": true
+    },
+    {
+      "id": "l-push",
+      "shot": "s-push",
+      "text": "push to the gear",
+      "part": "part-push",
+      "anchor": "pin",
+      "start_s": 4.25,
+      "end_s": 5.75,
+      "inside_shot": true
+    },
+    {
+      "id": "l-explode",
+      "shot": "s-explode",
+      "text": "explode the stack",
+      "part": "part-explode",
+      "anchor": "pin",
+      "start_s": 6.25,
+      "end_s": 7.75,
+      "inside_shot": true
+    },
+    {
+      "id": "l-assemble",
+      "shot": "s-assemble",
+      "text": "assemble it back",
+      "part": "part-assemble",
+      "anchor": "pin",
+      "start_s": 8.25,
+      "end_s": 9.75,
+      "inside_shot": true
+    },
+    {
+      "id": "l-recap",
+      "shot": "s-recap",
+      "text": "recap the parts",
+      "part": "part-recap",
+      "anchor": "pin",
+      "start_s": 10.25,
+      "end_s": 11.75,
+      "inside_shot": true
+    }
+  ]
+}
