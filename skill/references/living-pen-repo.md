@@ -4051,3 +4051,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1571/1571** (was 1568, 3 new; gate-apply delegates 95->121, errors_first 55->57, noun gates 24; film_check.py 81,060 lines, budget 82000, dead 0/dup 0), py_compile clean, demo exit 0 all three trees.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Framecap frame-capture render contract gate (dev-10min run 127, 2026-12-11 ~07:40 +03)
+- **Slice:** givemotion/givemotion MIT per listing only, licence unverified, contract only (host outside, no code copied; claimed non-contract licence blocks): `framecap_compile/at/png_bytes/svg_text/chapters_text/manifest_text` + `FRAMECAP_GUARANTEES` (7) + `framecap_plan/check/report/text/coverage` in film_check.py — declared capture jobs (scene/clip, resolution, device scale, format, filename pattern, requested timestamps) compiled to the exact per-frame capture schedule (grid quantise + dedupe, missed/duplicate/out-of-range named, filename collisions/unsafe names, size estimates); wired opt-in `framecap`, demo section 168.
+- **Proof:** `film_framecap_report.json` sha256 `90fa6f00…` + demo `aab19009…` + svg `7fd0e934…` + chapters `1bf44172…` + manifest `2d74ff52…` + sheet `8f045813…` byte-identical build==skill==program; sheet visually checked. 13 audit/deadcode proofs regenerated.
+- **Tests:** check_v2 **1584/1584** (was 1571, 13 new; gate-plan 103->104, gate-report 124->125, gate-text 115->116, gate-check 103->104, gate-apply 121->122, gate-evaluate 103->104, errors_first 57->58, gate-coverage 123->124, gate-normalise 47->48, top_level_defs 1857->1874; film_check.py 81,900 lines, budget 82000, dead 0/dup 0), py_compile clean, demo exit 0 all three trees.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
