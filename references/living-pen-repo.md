@@ -4322,3 +4322,17 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 
 - **Upload:** @@UPLOAD@@
+
+## Toontime cartoon timing model contract gate (dev-10min run 165, 2026-12-11 ~23:05 +03)
+
+- **Slice:** denerFernandes/animeStudio (MIT verified, 14 stars — deterministic 2D/2.5D cartoon animation engine; STUDIED 263 queued HIGH slice 'cartoon timing model'); house pattern contract-only, host outside, no code/text copied, claimed non-contract licence blocks. Searched first: wordsync/beat_sync/frameeval adjacent, no timing-chart gate existed; grep 0 hits for toontime in engine + discovery log before this run.
+
+- **Capability:** `toontime_compile`/`toontime_at` — per-action timing charts (anticipation/action/overshoot/settle summing to duration), exposure ones/twos/threes with exposed drawings + held frames, computed easing spacing on arcs, velocity-tied squash, same-actor overlap block, probes verified; png/svg/chapters/manifest/export json+csv, TOONTIME_GUARANTEES (7), plan/check/report/text/coverage via collapsed `_gate_*`, wired opt-in `toontime` into check_storyboard/check_report, demo section 206 (4 actions, 3 actors, 168 drawings, 120 held, probes 4/4, SHIPS 0/0; bad MIT+no captions 2 BLOCKED; warn unlabelled; sheet visually checked clean).
+
+- **Proof:** `film_toontime_report.json` sha256 `35b7010c…` + demo `baec1629…` + svg `caa181c9…` + chapters `55d5284c…` + manifest `81ba59c4…` + export json `05bdcbd6…` + csv `b1281683…` + sheet `56d8daff…` + regenerated audit/deadcode proofs byte-identical build==skill==program.
+
+- **Tests:** check_v2 **2323/2323** all three trees (was 2300, 23 new; gate-plan 141->142, gate-report 162->163, gate-text 153->154, gate-check 141->142, gate-apply 159->160, gate-evaluate 141->142, errors_first 95->96, gate-coverage 161->162, gate-normalise 85->86, adder_declared 94->95, top_level_defs 2557->2579; film_check.py 122,350 lines, budget 122000->124000, deadcode source 4,976,483 chars under 5.0M, dead 0/dup 0), py_compile clean, demo exit 0 all three trees.
+
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+
+- **Upload:** @@UPLOAD@@
