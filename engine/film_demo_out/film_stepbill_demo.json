@@ -1,0 +1,330 @@
+{
+  "title": "stepbill-demo",
+  "duration_s": 12.0,
+  "budget": 200.0,
+  "stages": [
+    {
+      "id": "script",
+      "label": "script stage",
+      "kind": "script",
+      "order": 1,
+      "cap": 20.0,
+      "steps": [
+        "s1"
+      ],
+      "cost": 5.0,
+      "attempts": 1,
+      "retry_cost": 0.0,
+      "failed": 0,
+      "cap_use": 0.25,
+      "over_cap": false
+    },
+    {
+      "id": "character",
+      "label": "character stage",
+      "kind": "character",
+      "order": 2,
+      "cap": 40.0,
+      "steps": [
+        "c1",
+        "c2"
+      ],
+      "cost": 24.0,
+      "attempts": 3,
+      "retry_cost": 8.0,
+      "failed": 0,
+      "cap_use": 0.6,
+      "over_cap": false
+    },
+    {
+      "id": "scene",
+      "label": "scene stage",
+      "kind": "scene",
+      "order": 3,
+      "cap": 30.0,
+      "steps": [
+        "sc1"
+      ],
+      "cost": 10.0,
+      "attempts": 1,
+      "retry_cost": 0.0,
+      "failed": 0,
+      "cap_use": 0.333333,
+      "over_cap": false
+    },
+    {
+      "id": "frame",
+      "label": "frame stage",
+      "kind": "frame",
+      "order": 4,
+      "cap": 60.0,
+      "steps": [
+        "f1",
+        "f2"
+      ],
+      "cost": 20.0,
+      "attempts": 5,
+      "retry_cost": 12.0,
+      "failed": 0,
+      "cap_use": 0.333333,
+      "over_cap": false
+    },
+    {
+      "id": "clip",
+      "label": "clip stage",
+      "kind": "clip",
+      "order": 5,
+      "cap": 120.0,
+      "steps": [
+        "v1",
+        "v2"
+      ],
+      "cost": 75.0,
+      "attempts": 3,
+      "retry_cost": 25.0,
+      "failed": 0,
+      "cap_use": 0.625,
+      "over_cap": false
+    },
+    {
+      "id": "export",
+      "label": "export stage",
+      "kind": "export",
+      "order": 6,
+      "cap": 10.0,
+      "steps": [
+        "e1"
+      ],
+      "cost": 2.0,
+      "attempts": 1,
+      "retry_cost": 0.0,
+      "failed": 0,
+      "cap_use": 0.2,
+      "over_cap": false
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "label": "write script",
+      "stage": "script",
+      "asset": "script",
+      "status": "completed",
+      "attempts": 1,
+      "unit_cost": 5.0,
+      "cost": 5.0,
+      "retry_cost": 0.0,
+      "tracks": []
+    },
+    {
+      "id": "c1",
+      "label": "cast ana",
+      "stage": "character",
+      "asset": "ana",
+      "status": "completed",
+      "attempts": 2,
+      "unit_cost": 8.0,
+      "cost": 16.0,
+      "retry_cost": 8.0,
+      "tracks": []
+    },
+    {
+      "id": "c2",
+      "label": "cast omar",
+      "stage": "character",
+      "asset": "omar",
+      "status": "completed",
+      "attempts": 1,
+      "unit_cost": 8.0,
+      "cost": 8.0,
+      "retry_cost": 0.0,
+      "tracks": []
+    },
+    {
+      "id": "sc1",
+      "label": "build home",
+      "stage": "scene",
+      "asset": "home",
+      "status": "completed",
+      "attempts": 1,
+      "unit_cost": 10.0,
+      "cost": 10.0,
+      "retry_cost": 0.0,
+      "tracks": []
+    },
+    {
+      "id": "f1",
+      "label": "frame one",
+      "stage": "frame",
+      "asset": "shot1",
+      "status": "completed",
+      "attempts": 3,
+      "unit_cost": 4.0,
+      "cost": 12.0,
+      "retry_cost": 8.0,
+      "tracks": [
+        "t-caption"
+      ]
+    },
+    {
+      "id": "f2",
+      "label": "frame two",
+      "stage": "frame",
+      "asset": "shot2",
+      "status": "completed",
+      "attempts": 2,
+      "unit_cost": 4.0,
+      "cost": 8.0,
+      "retry_cost": 4.0,
+      "tracks": [
+        "t-caption"
+      ]
+    },
+    {
+      "id": "v1",
+      "label": "clip one",
+      "stage": "clip",
+      "asset": "clip1",
+      "status": "completed",
+      "attempts": 2,
+      "unit_cost": 25.0,
+      "cost": 50.0,
+      "retry_cost": 25.0,
+      "tracks": [
+        "t-video"
+      ]
+    },
+    {
+      "id": "v2",
+      "label": "clip two",
+      "stage": "clip",
+      "asset": "clip2",
+      "status": "completed",
+      "attempts": 1,
+      "unit_cost": 25.0,
+      "cost": 25.0,
+      "retry_cost": 0.0,
+      "tracks": [
+        "t-video"
+      ]
+    },
+    {
+      "id": "e1",
+      "label": "export draft",
+      "stage": "export",
+      "asset": "draft",
+      "status": "completed",
+      "attempts": 1,
+      "unit_cost": 2.0,
+      "cost": 2.0,
+      "retry_cost": 0.0,
+      "tracks": [
+        "t-audio"
+      ]
+    }
+  ],
+  "tracks": [
+    {
+      "id": "t-video",
+      "label": "video track",
+      "kind": "video",
+      "editable": true,
+      "steps": [
+        "v1",
+        "v2"
+      ],
+      "cost": 75.0
+    },
+    {
+      "id": "t-audio",
+      "label": "audio track",
+      "kind": "audio",
+      "editable": true,
+      "steps": [
+        "e1"
+      ],
+      "cost": 2.0
+    },
+    {
+      "id": "t-caption",
+      "label": "caption track",
+      "kind": "caption",
+      "editable": true,
+      "steps": [
+        "f1",
+        "f2"
+      ],
+      "cost": 20.0
+    }
+  ],
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 6.0,
+      "text": "every step shows its bill",
+      "words_per_s": 0.833333
+    },
+    {
+      "start_s": 6.0,
+      "end_s": 12.0,
+      "text": "draft stays editable after export",
+      "words_per_s": 0.833333
+    }
+  ],
+  "stats": {
+    "stages": 6,
+    "steps": 9,
+    "tracks": 3,
+    "kind_mix": {
+      "character": 1,
+      "clip": 1,
+      "export": 1,
+      "frame": 1,
+      "scene": 1,
+      "script": 1
+    },
+    "status_mix": {
+      "completed": 9
+    },
+    "track_mix": {
+      "audio": 1,
+      "caption": 1,
+      "video": 1
+    },
+    "attempts": 14,
+    "total_cost": 136.0,
+    "retry_cost": 45.0,
+    "retry_share": 0.330882,
+    "budget_remaining": 64.0,
+    "budget_use": 0.68,
+    "over_budget": false,
+    "no_budget": false,
+    "stages_over_cap": [],
+    "empty_stages": [],
+    "no_export_stage": false,
+    "failed_steps": [],
+    "failed_charged": [],
+    "failed_in_draft": [],
+    "not_editable": [],
+    "high_retries": [],
+    "zero_cost_completed": [],
+    "duplicate_orders": [],
+    "unknown_stages": [],
+    "unknown_steps": [],
+    "bad_stages": [],
+    "bad_steps": [],
+    "bad_tracks": [],
+    "duplicate_stages": [],
+    "duplicate_steps": [],
+    "duplicate_tracks": [],
+    "timeline_outside": [],
+    "unlabelled": [],
+    "duplicate_labels": {},
+    "caption_coverage": 1.0,
+    "fast_captions": [],
+    "no_stages": false,
+    "no_steps": false,
+    "no_tracks": false
+  },
+  "sha256": "5c56ceb31d0d74d973994d8f34cc978ac39c1271472923d4e36c6eb143117c46"
+}

@@ -1,0 +1,7 @@
+stage script order 1 script steps 1 cost 5.00 cap 20.00 use 25% retry 0.00 script stage
+stage character order 2 character steps 2 cost 24.00 cap 40.00 use 60% retry 8.00 character stage
+stage scene order 3 scene steps 1 cost 10.00 cap 30.00 use 33% retry 0.00 scene stage
+stage frame order 4 frame steps 2 cost 20.00 cap 60.00 use 33% retry 12.00 frame stage
+stage clip order 5 clip steps 2 cost 75.00 cap 120.00 use 62% retry 25.00 clip stage
+stage export order 6 export steps 1 cost 2.00 cap 10.00 use 20% retry 0.00 export stage
+stages 6 steps 9 tracks 3 total 136.00 retry 45.00 remaining 64.0 captions 100%

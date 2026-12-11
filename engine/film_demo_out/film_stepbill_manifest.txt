@@ -1,0 +1,20 @@
+# stepbill stepbill-demo 12.000s 6 stages 9 steps 3 tracks total 136.00 captions 100% sha 5c56ceb31d0d74d9
+stage script script order 1 cap 20.00 cost 5.00 steps s1 script stage
+stage character character order 2 cap 40.00 cost 24.00 steps c1,c2 character stage
+stage scene scene order 3 cap 30.00 cost 10.00 steps sc1 scene stage
+stage frame frame order 4 cap 60.00 cost 20.00 steps f1,f2 frame stage
+stage clip clip order 5 cap 120.00 cost 75.00 steps v1,v2 clip stage
+stage export export order 6 cap 10.00 cost 2.00 steps e1 export stage
+step s1 stage script asset script completed attempts 1 unit 5.00 cost 5.00 retry 0.00 tracks none write script
+step c1 stage character asset ana completed attempts 2 unit 8.00 cost 16.00 retry 8.00 tracks none cast ana
+step c2 stage character asset omar completed attempts 1 unit 8.00 cost 8.00 retry 0.00 tracks none cast omar
+step sc1 stage scene asset home completed attempts 1 unit 10.00 cost 10.00 retry 0.00 tracks none build home
+step f1 stage frame asset shot1 completed attempts 3 unit 4.00 cost 12.00 retry 8.00 tracks t-caption frame one
+step f2 stage frame asset shot2 completed attempts 2 unit 4.00 cost 8.00 retry 4.00 tracks t-caption frame two
+step v1 stage clip asset clip1 completed attempts 2 unit 25.00 cost 50.00 retry 25.00 tracks t-video clip one
+step v2 stage clip asset clip2 completed attempts 1 unit 25.00 cost 25.00 retry 0.00 tracks t-video clip two
+step e1 stage export asset draft completed attempts 1 unit 2.00 cost 2.00 retry 0.00 tracks t-audio export draft
+track t-video video editable True steps v1,v2 cost 75.00 video track
+track t-audio audio editable True steps e1 cost 2.00 audio track
+track t-caption caption editable True steps f1,f2 cost 20.00 caption track
+ledger over-budget False over-cap none failed-in-draft none unknown-stages none unknown-steps none

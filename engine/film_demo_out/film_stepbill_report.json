@@ -1,0 +1,289 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "stepbill_ready": true,
+    "complete": true,
+    "stepbill_verified": true,
+    "facts": {
+      "stages": 6,
+      "steps": 9,
+      "tracks": 3,
+      "total_cost": 136.0,
+      "budget_remaining": 64.0,
+      "sha256": "5c56ceb31d0d74d973994d8f34cc978ac39c1271472923d4e36c6eb143117c46"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "stages",
+        "steps",
+        "budget",
+        "retries",
+        "draft",
+        "captioned"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "production ledger, contract-only licence"
+        },
+        {
+          "stage": "stages",
+          "status": "covered",
+          "note": "kinds, orders, caps"
+        },
+        {
+          "stage": "steps",
+          "status": "covered",
+          "note": "attempts x unit cost per step"
+        },
+        {
+          "stage": "budget",
+          "status": "covered",
+          "note": "total, remainder, over-budget block"
+        },
+        {
+          "stage": "retries",
+          "status": "covered",
+          "note": "retry waste, failed-but-charged"
+        },
+        {
+          "stage": "draft",
+          "status": "covered",
+          "note": "editable tracks, failed step blocks"
+        },
+        {
+          "stage": "captioned",
+          "status": "covered",
+          "note": "coverage, reading speed, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "stepbill: 0 error(s), 0 warning(s), stepbill_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "stepbill-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (ArcReel/ArcReel, AGPL-3.0 per listing, copyleft record-only lead; house pattern keeps the host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "stepbill-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the timeline",
+        "hint": "caption at least half the timeline",
+        "guarantee": "captioned"
+      }
+    ],
+    "waived": [],
+    "stepbill_ready": false,
+    "complete": true,
+    "stepbill_verified": true,
+    "facts": {
+      "stages": 6,
+      "steps": 9,
+      "tracks": 3,
+      "total_cost": 136.0,
+      "budget_remaining": 64.0,
+      "sha256": "ea7f50a0bd18229e6cbb0a7a7f07e674f9c796123b6d71841a57ba5a2178992e"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "stages",
+        "steps",
+        "budget",
+        "retries",
+        "draft",
+        "captioned"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "production ledger, contract-only licence"
+        },
+        {
+          "stage": "stages",
+          "status": "covered",
+          "note": "kinds, orders, caps"
+        },
+        {
+          "stage": "steps",
+          "status": "covered",
+          "note": "attempts x unit cost per step"
+        },
+        {
+          "stage": "budget",
+          "status": "covered",
+          "note": "total, remainder, over-budget block"
+        },
+        {
+          "stage": "retries",
+          "status": "covered",
+          "note": "retry waste, failed-but-charged"
+        },
+        {
+          "stage": "draft",
+          "status": "covered",
+          "note": "editable tracks, failed step blocks"
+        },
+        {
+          "stage": "captioned",
+          "status": "covered",
+          "note": "coverage, reading speed, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "stepbill-licence": 1,
+      "stepbill-caption-coverage": 1
+    },
+    "text": "stepbill: 2 error(s), 0 warning(s), stepbill_ready=False — BLOCKED\n[stepbill-licence] licence 'MIT' is not contract-only (ArcReel/ArcReel, AGPL-3.0 per listing, copyleft record-only lead; house pattern keeps the host outside, no code or text copied)\n[stepbill-caption-coverage] captions cover only 0% of the timeline"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "stepbill-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled id(s) ['script', 'character', 'scene', 'frame', 'clip', 'export']",
+        "hint": "label every stage/step/track",
+        "guarantee": "stages"
+      }
+    ],
+    "waived": [],
+    "stepbill_ready": true,
+    "complete": true,
+    "stepbill_verified": true,
+    "facts": {
+      "stages": 6,
+      "steps": 9,
+      "tracks": 3,
+      "total_cost": 136.0,
+      "budget_remaining": 64.0,
+      "sha256": "097730c6acfbe2936a84352b582d133a45703e11f3146d7fdc0d29edcba2e989"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "stages",
+        "steps",
+        "budget",
+        "retries",
+        "draft",
+        "captioned"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "production ledger, contract-only licence"
+        },
+        {
+          "stage": "stages",
+          "status": "covered",
+          "note": "kinds, orders, caps"
+        },
+        {
+          "stage": "steps",
+          "status": "covered",
+          "note": "attempts x unit cost per step"
+        },
+        {
+          "stage": "budget",
+          "status": "covered",
+          "note": "total, remainder, over-budget block"
+        },
+        {
+          "stage": "retries",
+          "status": "covered",
+          "note": "retry waste, failed-but-charged"
+        },
+        {
+          "stage": "draft",
+          "status": "covered",
+          "note": "editable tracks, failed step blocks"
+        },
+        {
+          "stage": "captioned",
+          "status": "covered",
+          "note": "coverage, reading speed, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "stepbill-unlabelled": 1
+    },
+    "text": "stepbill: 0 error(s), 1 warning(s), stepbill_ready=True — SHIPS\n[stepbill-unlabelled] unlabelled id(s) ['script', 'character', 'scene', 'frame', 'clip', 'export']"
+  },
+  "at_clip": {
+    "stage": {
+      "id": "clip",
+      "label": "clip stage",
+      "kind": "clip",
+      "order": 5,
+      "cap": 120.0,
+      "steps": [
+        "v1",
+        "v2"
+      ],
+      "cost": 75.0,
+      "attempts": 3,
+      "retry_cost": 25.0,
+      "failed": 0,
+      "cap_use": 0.625,
+      "over_cap": false
+    },
+    "steps": [
+      {
+        "id": "v1",
+        "label": "clip one",
+        "stage": "clip",
+        "asset": "clip1",
+        "status": "completed",
+        "attempts": 2,
+        "unit_cost": 25.0,
+        "cost": 50.0,
+        "retry_cost": 25.0,
+        "tracks": [
+          "t-video"
+        ]
+      },
+      {
+        "id": "v2",
+        "label": "clip two",
+        "stage": "clip",
+        "asset": "clip2",
+        "status": "completed",
+        "attempts": 1,
+        "unit_cost": 25.0,
+        "cost": 25.0,
+        "retry_cost": 0.0,
+        "tracks": [
+          "t-video"
+        ]
+      }
+    ]
+  }
+}
