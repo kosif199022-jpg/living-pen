@@ -1995,6 +1995,17 @@ __all__ = [
     "blockout_report",
     "blockout_text",
     "blockout_coverage",
+    "bonedry_compile",
+    "bonedry_at",
+    "bonedry_png_bytes",
+    "bonedry_svg_text",
+    "bonedry_chapters_text",
+    "bonedry_manifest_text",
+    "bonedry_plan",
+    "bonedry_check",
+    "bonedry_report",
+    "bonedry_text",
+    "bonedry_coverage",
     "A11YTARGET_GUARANTEES",
     "CLICKBLOCK_GUARANTEES",
     "FOCUSZONE_GUARANTEES",
@@ -87920,6 +87931,1173 @@ def blockout_coverage():
          ('captioned', 'covered',
           'coverage, reading speed, renders')])
 
+
+
+BONEDRY_GUARANTEES = (
+    ("declared", "board named and licence contract-only "
+     "(wrong-nebula/bonedry MIT per listing only, "
+     "licence unverified; host stays outside, no code "
+     "copied)"),
+    ("skeleton", "every bone has one id, a label, a "
+     "known parent (or root), positive length, a rest "
+     "angle and sane joint limits; no parent cycles"),
+    ("clips", "every procedural clip keys known bones "
+     "with eased keyframes and sway/bob drivers inside "
+     "the timeline; no two clips fight over one bone"),
+    ("kinematics", "forward kinematics compiles "
+     "deterministic per-frame joint and tip positions "
+     "at the declared fps; joint-limit violations and "
+     "angular speeds are measured"),
+    ("chains", "every IK chain is a parent-linked bone "
+     "sequence whose target stays within reach; "
+     "end-effector error is measured per frame"),
+    ("contacts", "declared contact windows measure "
+     "foot-tip slide; a planted foot that slides "
+     "blocks, a floating contact warns"),
+    ("captioned", "caption coverage and reading "
+     "speed are measured; captions under half block; "
+     "sheet, SVG, chapters and manifest are compiled "
+     "deterministically and hashed"),
+)
+BONEDRY_STATUSES = ("completed", "failed")
+BONEDRY_MAX_ITEMS = 65536
+BONEDRY_EASES = ("linear", "smooth", "in", "out", "step")
+BONEDRY_DRIVERS = ("sway", "bob")
+BONEDRY_FAST_DEG_S = 360.0
+BONEDRY_SLIDE_MPS = 0.08
+BONEDRY_IK_TOL = 0.05
+
+
+def _bonedry_num(value, what):
+    out = _gate_num_strict(value)
+    if out is None or out != out or out in (
+            float("inf"), float("-inf")):
+        raise ValueError("%s must be a finite number" % what)
+    return out
+
+
+def bonedry_compile(title, bones, chains, clips,
+                    duration_s, captions=None, fps=12,
+                    root=None, contacts=None,
+                    ground_y=0.0):
+    """Compile a declared rigging/procedural contract.
+
+    Searched first: vecavatar_compile resolves avatar
+    part pivots down a parent chain (no bone lengths,
+    limits or IK), spookygroup_compile compiles
+    procedural sway/bob transforms for loose parts,
+    layerforge layers sprites, motion_tracks.clip_validate
+    checks pose names, rig.py/living_pen/science/ik.py
+    solve two-bone/FABRIK in isolation, poseguide checks
+    one static pose; nothing compiled a declared
+    skeleton (parent/length/rest/limits) plus keyframed
+    and procedural clips into per-frame forward-
+    kinematics joint positions with joint-limit, IK
+    chain reach/end-effector and foot-contact checks.
+    This gate does that deterministically. Structural
+    problems raise; contract violations are measured
+    in stats."""
+    import math as _math
+    title = str(title or "").strip()
+    if not title:
+        raise ValueError("bonedry title required")
+    duration = _bonedry_num(duration_s, "duration_s")
+    if duration <= 0:
+        raise ValueError("duration_s out of range")
+    fps = _bonedry_num(fps, "fps")
+    if fps <= 0 or fps > 240:
+        raise ValueError("fps must be in (0, 240]")
+    if duration * fps > 200000:
+        raise ValueError("frame count too large")
+    ground = _bonedry_num(ground_y, "ground_y")
+    if root is None:
+        root_pos = [0.0, 0.0]
+    elif isinstance(root, (list, tuple)) and len(root) == 2:
+        root_pos = [round(_bonedry_num(root[0], "root x"), 6),
+                    round(_bonedry_num(root[1], "root y"), 6)]
+    else:
+        raise ValueError("root must be [x, y]")
+    for name, value in (("bones", bones),
+                        ("chains", chains),
+                        ("clips", clips),
+                        ("captions", captions),
+                        ("contacts", contacts)):
+        if value is not None and (
+                not isinstance(value, (list, tuple))
+                or len(value) > BONEDRY_MAX_ITEMS):
+            raise ValueError("%s must be a list" % name)
+
+    def _dups(rows):
+        seen = {}
+        for row in rows:
+            seen[row["id"]] = seen.get(row["id"], 0) + 1
+        return sorted(k for k, v in seen.items() if v > 1)
+
+    bone_rows = []
+    for index, item in enumerate(bones or []):
+        if not isinstance(item, dict):
+            raise ValueError("bone must be a dict")
+        bid = str(item.get("id") or "").strip()
+        if not bid:
+            raise ValueError("bone needs id")
+        limits = item.get("limits")
+        if limits is None:
+            lo, hi = -180.0, 180.0
+        elif isinstance(limits, (list, tuple)) \
+                and len(limits) == 2:
+            lo = _bonedry_num(limits[0], "limit min")
+            hi = _bonedry_num(limits[1], "limit max")
+        else:
+            raise ValueError("limits must be [min, max]")
+        bone_rows.append({
+            "index": index, "id": bid,
+            "label": str(item.get("label") or "").strip(),
+            "parent": (str(item.get("parent")).strip()
+                       if item.get("parent") else None),
+            "length": round(_bonedry_num(
+                item.get("length"), "bone length"), 6),
+            "rest_angle": round(_bonedry_num(
+                item.get("rest_angle", 0.0),
+                "rest_angle"), 6),
+            "limits": [round(lo, 6), round(hi, 6)]})
+    bones_by_id = {}
+    for row in bone_rows:
+        bones_by_id.setdefault(row["id"], row)
+    unknown_parents = sorted(
+        {r["parent"] for r in bone_rows
+         if r["parent"] and r["parent"] not in bones_by_id})
+    bad_bones = [r["id"] for r in bone_rows
+                 if r["length"] <= 0
+                 or r["limits"][0] > r["limits"][1]]
+    roots = [r["id"] for r in bone_rows if not r["parent"]]
+    cyclic = []
+    depth_of = {}
+    for row in bone_rows:
+        seen, cur, depth = set(), row["id"], 0
+        while cur and cur in bones_by_id \
+                and cur not in seen:
+            seen.add(cur)
+            cur = bones_by_id[cur]["parent"]
+            depth += 1
+        if cur and cur in seen:
+            cyclic.append(row["id"])
+        depth_of[row["id"]] = depth
+    order = sorted(bones_by_id,
+                   key=lambda b: (depth_of.get(b, 0),
+                                  bones_by_id[b]["index"]))
+
+    chain_rows = []
+    unknown_refs = []
+    bad_chains = []
+    chained = set()
+    for index, item in enumerate(chains or []):
+        if not isinstance(item, dict):
+            raise ValueError("chain must be a dict")
+        cid = str(item.get("id") or "").strip()
+        if not cid:
+            raise ValueError("chain needs id")
+        members = [str(m or "").strip()
+                   for m in item.get("bones") or []]
+        target = item.get("target")
+        if isinstance(target, (list, tuple)) \
+                and len(target) == 2:
+            target = [round(_bonedry_num(target[0],
+                                         "target x"), 6),
+                      round(_bonedry_num(target[1],
+                                         "target y"), 6)]
+        else:
+            raise ValueError("chain target must be [x, y]")
+        tol = round(_bonedry_num(
+            item.get("tolerance", BONEDRY_IK_TOL),
+            "tolerance"), 6)
+        for member in members:
+            chained.add(member)
+            if member not in bones_by_id:
+                unknown_refs.append(
+                    "%s:bone:%s" % (cid, member))
+        linked = bool(members) and all(
+            m in bones_by_id for m in members) and all(
+            bones_by_id[members[i]]["parent"]
+            == members[i - 1]
+            for i in range(1, len(members)))
+        if not linked or tol < 0:
+            bad_chains.append(cid)
+        chain_rows.append({
+            "index": index, "id": cid,
+            "label": str(item.get("label") or "").strip(),
+            "bones": members, "target": target,
+            "tolerance": tol,
+            "reach": round(sum(
+                bones_by_id[m]["length"]
+                for m in members if m in bones_by_id), 6)})
+
+    clip_rows = []
+    keyed = set()
+    driven = set()
+    invalid_clips = []
+    conflicts = []
+    spans_by_bone = {}
+    for index, item in enumerate(clips or []):
+        if not isinstance(item, dict):
+            raise ValueError("clip must be a dict")
+        cid = str(item.get("id") or "").strip()
+        if not cid:
+            raise ValueError("clip needs id")
+        start = round(_bonedry_num(
+            item.get("start_s", item.get("start")),
+            "clip start_s"), 6)
+        end = round(_bonedry_num(
+            item.get("end_s", item.get("end")),
+            "clip end_s"), 6)
+        keys = {}
+        raw_keys = item.get("keys") or {}
+        if not isinstance(raw_keys, dict):
+            raise ValueError("keys must be a dict")
+        for bid in sorted(raw_keys):
+            if bid not in bones_by_id:
+                unknown_refs.append(
+                    "%s:key-bone:%s" % (cid, bid))
+            else:
+                keyed.add(bid)
+            rows = []
+            for key in raw_keys[bid] or []:
+                if isinstance(key, dict):
+                    kt = key.get("t", key.get("time_s"))
+                    angle = key.get("angle")
+                    ease = str(key.get("ease")
+                               or "linear").strip().lower()
+                elif isinstance(key, (list, tuple)) \
+                        and len(key) >= 2:
+                    kt, angle = key[0], key[1]
+                    ease = str(key[2] if len(key) > 2
+                               else "linear").strip().lower()
+                else:
+                    raise ValueError("key must be dict/list")
+                if ease not in BONEDRY_EASES:
+                    invalid_clips.append(cid)
+                    ease = "linear"
+                rows.append({
+                    "t": round(_bonedry_num(kt, "key t"), 6),
+                    "angle": round(_bonedry_num(
+                        angle, "key angle"), 6),
+                    "ease": ease})
+            rows.sort(key=lambda r: r["t"])
+            if any(r["t"] < start - 1e-9
+                   or r["t"] > end + 1e-9 for r in rows):
+                invalid_clips.append(cid)
+            keys[bid] = rows
+            for prev in spans_by_bone.get(bid, []):
+                if start < prev[1] - 1e-9 \
+                        and prev[0] < end - 1e-9:
+                    conflicts.append(
+                        "%s:%s+%s" % (bid, prev[2], cid))
+            spans_by_bone.setdefault(bid, []).append(
+                (start, end, cid))
+        drivers = []
+        for drv in item.get("drivers") or []:
+            if not isinstance(drv, dict):
+                raise ValueError("driver must be a dict")
+            bid = str(drv.get("bone") or "").strip()
+            kind = str(drv.get("kind")
+                       or "sway").strip().lower()
+            if bid not in bones_by_id:
+                unknown_refs.append(
+                    "%s:driver-bone:%s" % (cid, bid))
+            else:
+                driven.add(bid)
+            if kind not in BONEDRY_DRIVERS:
+                invalid_clips.append(cid)
+            period = _bonedry_num(
+                drv.get("period_s", 1.0), "period_s")
+            if period <= 0:
+                invalid_clips.append(cid)
+                period = 1.0
+            drivers.append({
+                "bone": bid, "kind": kind,
+                "amplitude": round(_bonedry_num(
+                    drv.get("amplitude", 0.0),
+                    "amplitude"), 6),
+                "period_s": round(period, 6),
+                "phase": round(_bonedry_num(
+                    drv.get("phase", 0.0), "phase"), 6)})
+        if start < 0 or end <= start \
+                or (not keys and not drivers):
+            invalid_clips.append(cid)
+        clip_rows.append({
+            "index": index, "id": cid,
+            "label": str(item.get("label") or "").strip(),
+            "start_s": start, "end_s": end,
+            "keys": keys, "drivers": drivers})
+    clip_rows.sort(key=lambda r: (r["start_s"], r["index"]))
+
+    contact_rows = []
+    invalid_contacts = []
+    for index, item in enumerate(contacts or []):
+        if not isinstance(item, dict):
+            raise ValueError("contact must be a dict")
+        bid = str(item.get("bone") or "").strip()
+        if bid not in bones_by_id:
+            unknown_refs.append("contact:bone:%s" % bid)
+        start = round(_bonedry_num(
+            item.get("start_s", item.get("start")),
+            "contact start_s"), 6)
+        end = round(_bonedry_num(
+            item.get("end_s", item.get("end")),
+            "contact end_s"), 6)
+        if start < 0 or end <= start or end > duration + 1e-9:
+            invalid_contacts.append(bid or str(index))
+        contact_rows.append({
+            "index": index, "bone": bid,
+            "label": str(item.get("label") or "").strip(),
+            "start_s": start, "end_s": end})
+
+    def _ease(kind, u):
+        if kind == "smooth":
+            return u * u * (3.0 - 2.0 * u)
+        if kind == "in":
+            return u * u
+        if kind == "out":
+            return 1.0 - (1.0 - u) * (1.0 - u)
+        if kind == "step":
+            return 0.0 if u < 1.0 else 1.0
+        return u
+
+    def _pose_angle(bid, t):
+        angle = 0.0
+        for clip in clip_rows:
+            if not clip["start_s"] - 1e-9 <= t \
+                    <= clip["end_s"] + 1e-9:
+                continue
+            rows = clip["keys"].get(bid)
+            if rows:
+                if t <= rows[0]["t"]:
+                    angle = rows[0]["angle"]
+                elif t >= rows[-1]["t"]:
+                    angle = rows[-1]["angle"]
+                else:
+                    for i in range(len(rows) - 1):
+                        a, b = rows[i], rows[i + 1]
+                        if a["t"] <= t <= b["t"]:
+                            span = b["t"] - a["t"]
+                            u = (t - a["t"]) / span \
+                                if span else 0.0
+                            angle = a["angle"] + _ease(
+                                a["ease"], u) * (
+                                b["angle"] - a["angle"])
+                            break
+            for drv in clip["drivers"]:
+                if drv["bone"] != bid:
+                    continue
+                wave = 2.0 * _math.pi * (
+                    (t - clip["start_s"])
+                    / drv["period_s"] + drv["phase"])
+                if drv["kind"] == "sway":
+                    angle += drv["amplitude"] \
+                        * _math.sin(wave)
+                else:
+                    angle += drv["amplitude"] * (
+                        0.5 - 0.5 * _math.cos(wave))
+        return angle
+
+    n_frames = int(round(duration * fps)) + 1
+    frames = []
+    limit_violations = []
+    fast_bones = []
+    angle_range = {}
+    prev_angles = None
+    for frame in range(n_frames):
+        t = min(duration, frame / fps)
+        angles, joints, tips, world = {}, {}, {}, {}
+        for bid in order:
+            row = bones_by_id[bid]
+            pose = _pose_angle(bid, t)
+            relative = row["rest_angle"] + pose
+            angles[bid] = round(relative, 6)
+            lo, hi = row["limits"]
+            if relative < lo - 1e-9 or relative > hi + 1e-9:
+                limit_violations.append(
+                    "%s@%.3f" % (bid, t))
+            angle_range.setdefault(bid, [relative, relative])
+            angle_range[bid][0] = min(
+                angle_range[bid][0], relative)
+            angle_range[bid][1] = max(
+                angle_range[bid][1], relative)
+            parent = row["parent"]
+            if parent and parent in tips:
+                joint = tips[parent]
+                base = world[parent]
+            else:
+                joint = list(root_pos)
+                base = 0.0
+            world_angle = base + relative
+            world[bid] = world_angle
+            rad = _math.radians(world_angle)
+            tip = [joint[0] + row["length"] * _math.cos(rad),
+                   joint[1] + row["length"] * _math.sin(rad)]
+            joints[bid] = [round(v, 6) for v in joint]
+            tips[bid] = [round(v, 6) for v in tip]
+        if prev_angles is not None and fps:
+            for bid in angles:
+                speed = abs(angles[bid]
+                            - prev_angles[bid]) * fps
+                if speed > BONEDRY_FAST_DEG_S:
+                    fast_bones.append(bid)
+        prev_angles = dict(angles)
+        frames.append({
+            "frame": frame, "t": round(t, 6),
+            "angles": angles, "joints": joints,
+            "tips": tips,
+            "world_angles": {k: round(v, 6)
+                             for k, v in world.items()}})
+
+    chain_stats = []
+    unreachable = []
+    ik_error = []
+    for chain in chain_rows:
+        members = [m for m in chain["bones"]
+                   if m in bones_by_id]
+        if not members:
+            continue
+        errors, dists = [], []
+        for fr in frames:
+            root_joint = fr["joints"][members[0]]
+            end_tip = fr["tips"][members[-1]]
+            dists.append(_math.hypot(
+                chain["target"][0] - root_joint[0],
+                chain["target"][1] - root_joint[1]))
+            errors.append(_math.hypot(
+                chain["target"][0] - end_tip[0],
+                chain["target"][1] - end_tip[1]))
+        max_dist = max(dists) if dists else 0.0
+        max_err = max(errors) if errors else 0.0
+        if max_dist > chain["reach"] + 1e-9:
+            unreachable.append(chain["id"])
+        if max_err > chain["tolerance"]:
+            ik_error.append(chain["id"])
+        chain_stats.append({
+            "id": chain["id"], "reach": chain["reach"],
+            "max_target_distance": round(max_dist, 6),
+            "max_end_error": round(max_err, 6),
+            "min_end_error": round(
+                min(errors) if errors else 0.0, 6)})
+
+    slides = []
+    floating = []
+    contact_stats = []
+    for contact in contact_rows:
+        bid = contact["bone"]
+        if bid not in bones_by_id:
+            continue
+        window = [fr for fr in frames
+                  if contact["start_s"] - 1e-9 <= fr["t"]
+                  <= contact["end_s"] + 1e-9]
+        speeds, heights = [], []
+        for i, fr in enumerate(window):
+            heights.append(fr["tips"][bid][1] - ground)
+            if i:
+                dt = fr["t"] - window[i - 1]["t"]
+                if dt > 0:
+                    speeds.append(_math.hypot(
+                        fr["tips"][bid][0]
+                        - window[i - 1]["tips"][bid][0],
+                        fr["tips"][bid][1]
+                        - window[i - 1]["tips"][bid][1]) / dt)
+        max_speed = max(speeds) if speeds else 0.0
+        min_height = min(heights) if heights else 0.0
+        if max_speed > BONEDRY_SLIDE_MPS:
+            slides.append("%s@%.3f" % (
+                bid, contact["start_s"]))
+        if min_height > 0.05:
+            floating.append(bid)
+        contact_stats.append({
+            "bone": bid,
+            "start_s": contact["start_s"],
+            "end_s": contact["end_s"],
+            "max_slide_mps": round(max_speed, 6),
+            "min_height": round(min_height, 6)})
+
+    caption_rows, cspans, fast_captions = [], [], []
+    for item in captions or []:
+        if not isinstance(item, dict):
+            raise ValueError("caption must be a dict")
+        start = _bonedry_num(item.get("start_s"),
+                             "caption start_s")
+        end = _bonedry_num(item.get("end_s"),
+                           "caption end_s")
+        if end <= start or start < 0:
+            raise ValueError("caption needs 0 <= start < end")
+        text = str(item.get("text") or "").strip()
+        wps = len(text.split()) / (end - start)
+        caption_rows.append({
+            "start_s": round(start, 6),
+            "end_s": round(end, 6), "text": text,
+            "words_per_s": round(wps, 6)})
+        cspans.append((max(0.0, start), min(duration, end)))
+        if wps > 4.0:
+            fast_captions.append(text[:24])
+    covered, cur = 0.0, None
+    for start, end in sorted(cspans):
+        if end <= start:
+            continue
+        if cur is None or start > cur[1]:
+            if cur is not None:
+                covered += cur[1] - cur[0]
+            cur = [start, end]
+        else:
+            cur[1] = max(cur[1], end)
+    if cur is not None:
+        covered += cur[1] - cur[0]
+    clip_covered, cur = 0.0, None
+    for clip in clip_rows:
+        start = max(0.0, clip["start_s"])
+        end = min(duration, clip["end_s"])
+        if end <= start:
+            continue
+        if cur is None or start > cur[1]:
+            if cur is not None:
+                clip_covered += cur[1] - cur[0]
+            cur = [start, end]
+        else:
+            cur[1] = max(cur[1], end)
+    if cur is not None:
+        clip_covered += cur[1] - cur[0]
+
+    labels = {}
+    for row in bone_rows + chain_rows + clip_rows:
+        if row["label"]:
+            labels.setdefault(
+                row["label"].lower(), []).append(row["id"])
+    animated = keyed | driven
+    out = {
+        "title": title,
+        "duration_s": round(duration, 6),
+        "fps": round(fps, 6),
+        "root": root_pos, "ground_y": round(ground, 6),
+        "bones": bone_rows, "chains": chain_rows,
+        "clips": clip_rows, "contacts": contact_rows,
+        "frames": frames, "chain_stats": chain_stats,
+        "contact_stats": contact_stats,
+        "captions": caption_rows,
+        "stats": {
+            "bones": len(bone_rows),
+            "chains": len(chain_rows),
+            "clips": len(clip_rows),
+            "contacts": len(contact_rows),
+            "frames": len(frames),
+            "roots": roots,
+            "keyframes": sum(
+                len(rows) for clip in clip_rows
+                for rows in clip["keys"].values()),
+            "drivers": sum(len(c["drivers"])
+                           for c in clip_rows),
+            "bad_bones": bad_bones,
+            "unknown_parents": unknown_parents,
+            "cyclic": sorted(set(cyclic)),
+            "duplicate_bones": _dups(bone_rows),
+            "duplicate_chains": _dups(chain_rows),
+            "duplicate_clips": _dups(clip_rows),
+            "unknown_refs": sorted(set(unknown_refs)),
+            "bad_chains": sorted(set(bad_chains)),
+            "invalid_clips": sorted(set(invalid_clips)),
+            "conflicts": sorted(set(conflicts)),
+            "invalid_contacts": invalid_contacts,
+            "limit_violations": sorted(
+                set(limit_violations)),
+            "unreachable": unreachable,
+            "ik_error": ik_error,
+            "slides": slides,
+            "floating_contacts": sorted(set(floating)),
+            "timeline_outside": any(
+                c["end_s"] > duration + 1e-9
+                for c in clip_rows),
+            "clip_coverage": round(
+                clip_covered / duration, 6),
+            "angle_range": {
+                k: [round(v[0], 6), round(v[1], 6)]
+                for k, v in sorted(angle_range.items())},
+            "static_bones": sorted(
+                b for b in bones_by_id
+                if b not in animated),
+            "unused_bones": sorted(
+                b for b in bones_by_id
+                if b not in animated and b not in chained),
+            "fast_bones": sorted(set(fast_bones)),
+            "unlabelled": [r["id"] for r in
+                           bone_rows + chain_rows
+                           + clip_rows if not r["label"]],
+            "duplicate_labels": {
+                k: v for k, v in sorted(labels.items())
+                if len(v) > 1},
+            "caption_coverage": round(
+                covered / duration, 6),
+            "fast_captions": fast_captions,
+            "no_bones": not bone_rows,
+            "no_chains": not chain_rows,
+            "no_clips": not clip_rows}}
+    import hashlib as _hashlib
+    import json as _json
+    out["sha256"] = _hashlib.sha256(_json.dumps(
+        out, sort_keys=True,
+        separators=(",", ":")).encode()).hexdigest()
+    return out
+
+
+def bonedry_at(title, bones, chains, clips, duration_s,
+               time_s, **kwargs):
+    """Interpolated pose (angles, joints, tips) at one
+    time; out-of-range refused."""
+    req = bonedry_compile(title, bones, chains, clips,
+                          duration_s, **kwargs)
+    t = _bonedry_num(time_s, "time")
+    if t < 0 or t > req["duration_s"]:
+        raise ValueError("time %ss outside 0..%ss"
+                         % (t, req["duration_s"]))
+    frames = req["frames"]
+    if t >= frames[-1]["t"]:
+        fr = frames[-1]
+        return {"t": round(t, 6), "frame": fr["frame"],
+                "angles": dict(fr["angles"]),
+                "joints": dict(fr["joints"]),
+                "tips": dict(fr["tips"])}
+    for i in range(len(frames) - 1):
+        a, b = frames[i], frames[i + 1]
+        if a["t"] <= t < b["t"]:
+            span = b["t"] - a["t"]
+            u = (t - a["t"]) / span if span else 0.0
+
+            def _lerp_map(ma, mb):
+                return {k: [round(ma[k][j] + u
+                                  * (mb[k][j] - ma[k][j]), 6)
+                            for j in range(2)]
+                        for k in ma}
+            return {"t": round(t, 6), "frame": a["frame"],
+                    "progress": round(u, 6),
+                    "angles": {
+                        k: round(a["angles"][k] + u
+                                 * (b["angles"][k]
+                                    - a["angles"][k]), 6)
+                        for k in a["angles"]},
+                    "joints": _lerp_map(a["joints"],
+                                        b["joints"]),
+                    "tips": _lerp_map(a["tips"],
+                                      b["tips"])}
+    raise ValueError("time %ss outside frames" % t)
+
+
+def bonedry_chapters_text(title, bones, chains, clips,
+                          duration_s, **kwargs):
+    """One chapter line per clip + chain/contact rows."""
+    req = bonedry_compile(title, bones, chains, clips,
+                          duration_s, **kwargs)
+    rows = []
+    for clip in req["clips"]:
+        rows.append(
+            "clip %s %.3f..%.3fs keys %s drivers %s %s"
+            % (clip["id"], clip["start_s"], clip["end_s"],
+               ",".join(sorted(clip["keys"])) or "none",
+               ",".join("%s:%s" % (d["bone"], d["kind"])
+                        for d in clip["drivers"]) or "none",
+               clip["label"]))
+    for stat in req["chain_stats"]:
+        rows.append(
+            "chain %s reach %.3f target-dist %.3f "
+            "end-error %.3f..%.3f"
+            % (stat["id"], stat["reach"],
+               stat["max_target_distance"],
+               stat["min_end_error"],
+               stat["max_end_error"]))
+    for stat in req["contact_stats"]:
+        rows.append(
+            "contact %s %.3f..%.3fs slide %.3fm/s "
+            "min-height %.3f"
+            % (stat["bone"], stat["start_s"],
+               stat["end_s"], stat["max_slide_mps"],
+               stat["min_height"]))
+    return "\n".join(rows) + "\n"
+
+
+def bonedry_manifest_text(title, bones, chains, clips,
+                          duration_s, **kwargs):
+    """Rig manifest with skeleton/kinematics counts."""
+    req = bonedry_compile(title, bones, chains, clips,
+                          duration_s, **kwargs)
+    st = req["stats"]
+    rows = ["# bonedry %s %.3fs %d bones %d chains "
+            "%d clips %d frames @%gfps captions %.0f%% "
+            "sha %s"
+            % (req["title"], req["duration_s"],
+               st["bones"], st["chains"], st["clips"],
+               st["frames"], req["fps"],
+               100 * st["caption_coverage"],
+               req["sha256"][:16])]
+    for row in req["bones"]:
+        rows.append(
+            "bone %s parent %s length %.2f rest %.1f "
+            "limits %s range %s %s"
+            % (row["id"], row["parent"] or "root",
+               row["length"], row["rest_angle"],
+               row["limits"],
+               st["angle_range"].get(row["id"]),
+               row["label"]))
+    for row in req["chains"]:
+        rows.append(
+            "chain %s bones %s target %s reach %.2f %s"
+            % (row["id"], ">".join(row["bones"]),
+               row["target"], row["reach"], row["label"]))
+    for clip in req["clips"]:
+        rows.append(
+            "clip %s %.3f..%.3fs %d keys %d drivers %s"
+            % (clip["id"], clip["start_s"], clip["end_s"],
+               sum(len(v) for v in clip["keys"].values()),
+               len(clip["drivers"]), clip["label"]))
+    rows.append(
+        "limit-violations %s unreachable %s slides %s"
+        % (st["limit_violations"] or "none",
+           st["unreachable"] or "none",
+           st["slides"] or "none"))
+    return "\n".join(rows) + "\n"
+
+
+def bonedry_png_bytes(title, bones, chains, clips,
+                      duration_s, **kwargs):
+    """Skeleton sheet: poses at start/mid/end + timeline."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = bonedry_compile(title, bones, chains, clips,
+                          duration_s, **kwargs)
+    st = req["stats"]
+    img = Image.new("RGB", (1100, 640), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    draw.text((30, 20),
+              "bonedry %s: %d bones %d chains %d clips "
+              "%d frames @%gfps"
+              % (req["title"], st["bones"], st["chains"],
+                 st["clips"], st["frames"], req["fps"]),
+              fill=(240, 240, 245))
+    palette = [(176, 48, 64), (62, 155, 79),
+               (242, 194, 48), (150, 110, 200),
+               (135, 206, 235), (244, 234, 216),
+               (240, 140, 60), (120, 220, 180)]
+    points = []
+    for fr in req["frames"]:
+        points += list(fr["joints"].values())
+        points += list(fr["tips"].values())
+    xs = [p[0] for p in points] or [0.0]
+    ys = [p[1] for p in points] or [0.0]
+    span_x = max(max(xs) - min(xs), 0.5)
+    span_y = max(max(ys) - min(ys), 0.5)
+    picks = [0, len(req["frames"]) // 2,
+             len(req["frames"]) - 1]
+    for panel, fi in enumerate(picks):
+        fr = req["frames"][fi]
+        ox = 40 + panel * 350
+        draw.rectangle([ox, 60, ox + 320, 450],
+                       outline=(200, 200, 215), width=2)
+        draw.text((ox + 10, 68),
+                  "t=%.2fs frame %d" % (fr["t"], fi),
+                  fill=(230, 230, 238))
+        scale = min(280.0 / span_x, 330.0 / span_y)
+
+        def _px(pos, ox=ox, scale=scale):
+            return (ox + 20 + (pos[0] - min(xs)) * scale,
+                    430 - (pos[1] - min(ys)) * scale)
+        gy = _px([min(xs), req["ground_y"]])[1]
+        if 60 <= gy <= 450:
+            draw.line([ox + 5, gy, ox + 315, gy],
+                      fill=(120, 120, 140), width=1)
+        for i, row in enumerate(req["bones"][:24]):
+            colour = palette[i % len(palette)]
+            x0, y0 = _px(fr["joints"][row["id"]])
+            x1, y1 = _px(fr["tips"][row["id"]])
+            draw.line([x0, y0, x1, y1], fill=colour,
+                      width=4)
+            draw.ellipse([x0 - 4, y0 - 4, x0 + 4, y0 + 4],
+                         fill=(240, 240, 245))
+            draw.text((x1 + 4, y1 - 5), row["id"][:10],
+                      fill=colour)
+        for chain in req["chains"][:4]:
+            tx, ty = _px(chain["target"])
+            draw.line([tx - 6, ty, tx + 6, ty],
+                      fill=(255, 90, 90), width=2)
+            draw.line([tx, ty - 6, tx, ty + 6],
+                      fill=(255, 90, 90), width=2)
+    total = max(req["duration_s"], 0.001)
+    draw.rectangle([30, 470, 1070, 520],
+                   fill=(40, 40, 52))
+    for i, clip in enumerate(req["clips"]):
+        tx0 = 30 + 1040 * clip["start_s"] / total
+        tx1 = 30 + 1040 * clip["end_s"] / total
+        if tx1 - tx0 < 2:
+            continue
+        draw.rectangle(
+            [tx0, 474, max(tx1 - 2, tx0 + 2), 516],
+            fill=palette[i % len(palette)])
+        if tx1 - tx0 > 52:
+            draw.text((tx0 + 4, 488), clip["id"][:12],
+                      fill=(20, 20, 28))
+    notes = [
+        "chains %s" % " | ".join(
+            "%s err %.3f" % (s["id"], s["max_end_error"])
+            for s in req["chain_stats"])[:74],
+        "limit-violations %s unreachable %s slides %s "
+        "captions %.0f%%"
+        % (st["limit_violations"] or "none",
+           st["unreachable"] or "none",
+           st["slides"] or "none",
+           100 * st["caption_coverage"]),
+        "bonedry sha %s" % req["sha256"][:16]]
+    y = 540
+    for note in notes:
+        draw.text((30, y), note[:78],
+                  fill=(180, 240, 200))
+        y += 24
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def bonedry_svg_text(title, bones, chains, clips,
+                     duration_s, **kwargs):
+    """Skeleton poses + clips as SVG."""
+    req = bonedry_compile(title, bones, chains, clips,
+                          duration_s, **kwargs)
+    st = req["stats"]
+    palette = ["#b03040", "#3e9b4f", "#f2c230",
+               "#966ec8", "#87ceeb", "#f4ead8",
+               "#f08c3c", "#78dcb4"]
+    points = []
+    for fr in req["frames"]:
+        points += list(fr["joints"].values())
+        points += list(fr["tips"].values())
+    xs = [p[0] for p in points] or [0.0]
+    ys = [p[1] for p in points] or [0.0]
+    span_x = max(max(xs) - min(xs), 0.5)
+    span_y = max(max(ys) - min(ys), 0.5)
+    picks = [0, len(req["frames"]) // 2,
+             len(req["frames"]) - 1]
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'width="1100" height="520">',
+           '<rect width="1100" height="520" '
+           'fill="#181820"/>']
+    for panel, fi in enumerate(picks):
+        fr = req["frames"][fi]
+        ox = 40 + panel * 350
+        scale = min(280.0 / span_x, 330.0 / span_y)
+
+        def _px(pos, ox=ox, scale=scale):
+            return (ox + 20 + (pos[0] - min(xs)) * scale,
+                    430 - (pos[1] - min(ys)) * scale)
+        out.append(
+            '<rect id="panel-%d" x="%d" y="40" '
+            'width="320" height="410" fill="none" '
+            'stroke="#c8c8d7"/>' % (panel, ox))
+        for i, row in enumerate(req["bones"][:24]):
+            x0, y0 = _px(fr["joints"][row["id"]])
+            x1, y1 = _px(fr["tips"][row["id"]])
+            out.append(
+                '<line id="bone-%s-%d" x1="%.1f" '
+                'y1="%.1f" x2="%.1f" y2="%.1f" '
+                'stroke="%s" stroke-width="4"/>'
+                % (row["id"], panel, x0, y0, x1, y1,
+                   palette[i % len(palette)]))
+            out.append(
+                '<text x="%.1f" y="%.1f" fill="#e6e6ee" '
+                'font-size="11">%s</text>'
+                % (x1 + 4, y1 + 4, row["id"]))
+    out.append(
+        '<text x="30" y="490" fill="#b4f0c8" '
+        'font-size="13">bonedry %s: %d bones, %d '
+        'chains, %d clips, %d frames</text>'
+        % (req["title"], st["bones"], st["chains"],
+           st["clips"], st["frames"]))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def _bonedry_kwargs(d):
+    return {"captions": d.get("captions"),
+            "fps": d.get("fps", 12),
+            "root": d.get("root"),
+            "contacts": d.get("contacts"),
+            "ground_y": d.get("ground_y", 0.0)}
+
+
+def _bonedry_raw_findings(d):
+    findings = []
+    add = _gate_finding_adder_declared(findings)
+    board = d.get("board") if isinstance(d, dict) else None
+    if not isinstance(board, dict) \
+            or not str(board.get("name") or "").strip():
+        add("bonedry-board-undeclared", "error",
+            "board name not declared", "declare board {name}")
+    licence = str(d.get("licence") or "").strip().lower()
+    if licence != "contract-only":
+        add("bonedry-licence", "error",
+            "licence %r is not contract-only "
+            "(wrong-nebula/bonedry MIT per listing only, "
+            "licence unverified; host outside, no code "
+            "copied)"
+            % (d.get("licence"),),
+            "declare contract-only; no code copied")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = bonedry_compile(
+            d.get("title"), d.get("bones"),
+            d.get("chains"), d.get("clips"),
+            d.get("duration_s"), **_bonedry_kwargs(d))
+    except (ValueError, TypeError) as exc:
+        add("bonedry-invalid-input", "error", str(exc),
+            "declare a rig the compiler can hold",
+            "skeleton")
+        proof = None
+    if proof is not None:
+        st = proof["stats"]
+        facts = {"bones": st["bones"],
+                 "chains": st["chains"],
+                 "clips": st["clips"],
+                 "frames": st["frames"],
+                 "sha256": proof["sha256"]}
+        if st["no_bones"] or st["no_chains"] \
+                or st["no_clips"]:
+            add("bonedry-empty-rig", "error",
+                "bones %d chains %d clips %d declared"
+                % (st["bones"], st["chains"], st["clips"]),
+                "declare bones, chains and clips",
+                "skeleton")
+        if st["duplicate_bones"] or st["duplicate_chains"] \
+                or st["duplicate_clips"]:
+            add("bonedry-duplicate-id", "error",
+                "duplicate bone(s) %s chain(s) %s "
+                "clip(s) %s"
+                % (st["duplicate_bones"],
+                   st["duplicate_chains"],
+                   st["duplicate_clips"]),
+                "one id per rig item", "skeleton")
+        if st["bad_bones"]:
+            add("bonedry-bad-bone", "error",
+                "bone(s) with non-positive length or "
+                "inverted limits: %s" % (st["bad_bones"],),
+                "positive lengths, sane limits",
+                "skeleton")
+        if st["unknown_parents"]:
+            add("bonedry-unknown-parent", "error",
+                "parent(s) not declared: %s"
+                % (st["unknown_parents"],),
+                "parent every bone on a declared bone",
+                "skeleton")
+        if st["cyclic"]:
+            add("bonedry-parent-cycle", "error",
+                "parent cycle through %s" % (st["cyclic"],),
+                "break the parent cycle", "skeleton")
+        if st["unknown_refs"]:
+            add("bonedry-unknown-ref", "error",
+                "reference(s) to undeclared bones: %s"
+                % (st["unknown_refs"],),
+                "point chains/keys/drivers/contacts at "
+                "declared bones", "clips")
+        if st["bad_chains"]:
+            add("bonedry-bad-chain", "error",
+                "chain(s) not a parent-linked sequence "
+                "or bad tolerance: %s" % (st["bad_chains"],),
+                "chain bones parent-to-child in order",
+                "chains")
+        if st["invalid_clips"] or st["conflicts"]:
+            add("bonedry-invalid-clip", "error",
+                "clip(s) invalid %s bone conflicts %s"
+                % (st["invalid_clips"], st["conflicts"]),
+                "clips need keys/drivers inside their "
+                "window, one clip per bone at a time",
+                "clips")
+        if st["invalid_contacts"]:
+            add("bonedry-invalid-contact", "error",
+                "contact window(s) invalid: %s"
+                % (st["invalid_contacts"],),
+                "contacts inside the duration",
+                "contacts")
+        if st["limit_violations"]:
+            add("bonedry-limit-violation", "error",
+                "joint limit violated at %s"
+                % (st["limit_violations"][:8],),
+                "keep relative angles inside limits",
+                "kinematics")
+        if st["unreachable"]:
+            add("bonedry-unreachable", "error",
+                "IK target beyond chain reach: %s"
+                % (st["unreachable"],),
+                "move the target inside reach", "chains")
+        if st["slides"]:
+            add("bonedry-foot-slide", "error",
+                "planted foot slides in %s"
+                % (st["slides"],),
+                "pin the contact foot or shorten the "
+                "contact window", "contacts")
+        if st["timeline_outside"]:
+            add("bonedry-timeline-outside", "error",
+                "clips run outside the %.3fs piece"
+                % (proof["duration_s"],),
+                "keep clips inside the duration", "clips")
+        if st["caption_coverage"] < 0.5:
+            add("bonedry-caption-coverage", "error",
+                "captions cover only %.0f%% of the "
+                "timeline"
+                % (100 * st["caption_coverage"]),
+                "caption at least half the timeline",
+                "captioned")
+        if st["unlabelled"]:
+            add("bonedry-unlabelled", "warning",
+                "unlabelled id(s) %s" % (st["unlabelled"],),
+                "label every rig item", "skeleton")
+        if st["static_bones"]:
+            add("bonedry-static-bone", "warning",
+                "bone(s) never keyed or driven: %s"
+                % (st["static_bones"],),
+                "animate or accept stillness", "clips")
+        if st["unused_bones"]:
+            add("bonedry-unused", "warning",
+                "bone(s) in no chain and unanimated: %s"
+                % (st["unused_bones"],),
+                "use or drop declared bones", "skeleton")
+        if st["fast_bones"]:
+            add("bonedry-fast-motion", "warning",
+                "bone(s) over 360 deg/s: %s"
+                % (st["fast_bones"],),
+                "slow the keys or raise fps",
+                "kinematics")
+        if st["ik_error"]:
+            add("bonedry-ik-error", "warning",
+                "end effector misses target tolerance "
+                "in %s" % (st["ik_error"],),
+                "pose the chain onto its target",
+                "chains")
+        if st["floating_contacts"]:
+            add("bonedry-floating-contact", "warning",
+                "contact foot never reaches ground: %s"
+                % (st["floating_contacts"],),
+                "plant the foot or drop the contact",
+                "contacts")
+        if st["duplicate_labels"]:
+            add("bonedry-duplicate-label", "warning",
+                "label(s) shared: %s"
+                % (st["duplicate_labels"],),
+                "one label per rig item", "skeleton")
+        if st["clips"] and not st["timeline_outside"] \
+                and st["clip_coverage"] < 0.99:
+            add("bonedry-clip-gap", "warning",
+                "clips cover only %.0f%% of the piece"
+                % (100 * st["clip_coverage"]),
+                "fill the duration or accept stillness",
+                "clips")
+        if st["fast_captions"]:
+            add("bonedry-fast-caption", "warning",
+                "caption(s) over 4 words/s: %s"
+                % (st["fast_captions"],),
+                "slow captions to reading speed",
+                "captioned")
+        if complete:
+            if rendered != proof:
+                add("bonedry-rendered-mismatch",
+                    "error",
+                    "rendered bonedry compile "
+                    "differs from bonedry_compile "
+                    "output",
+                    "ship bonedry_compile(...) "
+                    "verbatim", "rendered")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in BONEDRY_STATUSES:
+        add("bonedry-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed", "declared")
+    elif status == "failed":
+        add("bonedry-output-failed", "error",
+            "bonedry marked failed",
+            "recompile the rig; do not ship",
+            "declared")
+    return findings, complete, verified, facts
+
+
+def _bonedry_apply_accepted(raw, accepted):
+    return _gate_apply_accepted(
+        'bonedry', raw, accepted, errors_first=True)
+
+
+def _bonedry_evaluate(d):
+    return _gate_evaluate(_bonedry_raw_findings,
+                          _bonedry_apply_accepted, d)
+
+
+def _bonedry_normalise(d):
+    return _gate_normalise(
+        d, 'bonedry',
+        ('board', 'licence', 'title', 'bones',
+         'chains', 'clips', 'duration_s'),
+        _bonedry_kwargs)
+
+
+def bonedry_plan(d):
+    """Plan the bonedry gate. ``d`` is {"board":
+    {"name"}, "licence": "contract-only", "title",
+    "bones", "chains", "clips", "duration_s",
+    "captions", "fps", "root", "contacts",
+    "ground_y", "rendered": <bonedry_compile output>,
+    "status", "accepted": [...]}. Ready needs zero
+    errors AND completeness AND verification."""
+    return _gate_plan("bonedry",
+                      _bonedry_normalise,
+                      _bonedry_evaluate, d)
+
+
+def bonedry_check(plan):
+    """Validate a :func:`bonedry_plan` dict;
+    findings are re-derived, never trusted."""
+    return _gate_check("bonedry", "a",
+                       _bonedry_evaluate,
+                       bonedry_coverage, plan)
+
+
+def bonedry_report(plan):
+    """Gate result + per-code counts for one rig."""
+    return _gate_report(bonedry_check,
+                        bonedry_text, plan)
+
+
+def bonedry_text(plan):
+    """One-line summary + one line per finding."""
+    return _gate_text("bonedry",
+                      bonedry_check, plan)
+
+
+def bonedry_coverage():
+    """The seven bonedry guarantees, all enforced,
+    plus honest pipeline coverage: the Pen compiles
+    the declared skeleton itself (eased keys, sway/bob
+    drivers, per-frame forward kinematics, joint
+    limits, IK reach/end-error, foot-contact slide,
+    caption coverage); the rigging host
+    (wrong-nebula/bonedry MIT per listing only,
+    licence unverified, contract only), skinning,
+    rendering and host file write stay outside."""
+    return _gate_coverage(
+        BONEDRY_GUARANTEES,
+        [('declared', 'covered',
+          'board, contract-only licence'),
+         ('skeleton', 'covered',
+          'parents, lengths, rest, limits, cycles'),
+         ('clips', 'covered',
+          'eased keys, sway/bob drivers, conflicts'),
+         ('kinematics', 'covered',
+          'per-frame FK joints, limit violations'),
+         ('chains', 'covered',
+          'parent-linked IK reach, end error'),
+         ('contacts', 'covered',
+          'planted-foot slide, floating contact'),
+         ('captioned', 'covered',
+          'coverage, reading speed, renders')])
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -88047,7 +89225,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      spookygroup=None,
                      onianvil=None,
                      lensblock=None,
-                     blockout=None):
+                     blockout=None,
+                     bonedry=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -90628,6 +91807,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if bonedry is not None:
+        bundle = bonedry
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "bonedry must be a dict with a plan")
+        for finding in bonedry_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "bonedry", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -90761,7 +91953,8 @@ def check_report(board, layers=(), shot_tests=None,
                  spookygroup=None,
                  onianvil=None,
                  lensblock=None,
-                 blockout=None) -> dict:
+                 blockout=None,
+                 bonedry=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -90926,7 +92119,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 spookygroup=spookygroup,
                                 onianvil=onianvil,
                                 lensblock=lensblock,
-                                blockout=blockout)
+                                blockout=blockout,
+                                bonedry=bonedry)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

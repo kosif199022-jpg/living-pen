@@ -1187,6 +1187,17 @@ from film_check import (
     blockout_report,
     blockout_text,
     BLOCKOUT_GUARANTEES,
+    bonedry_compile,
+    bonedry_at,
+    bonedry_png_bytes,
+    bonedry_svg_text,
+    bonedry_chapters_text,
+    bonedry_manifest_text,
+    bonedry_plan,
+    bonedry_check,
+    bonedry_report,
+    bonedry_text,
+    BONEDRY_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -22010,6 +22021,157 @@ def _draw_blockout_sheet(good):
     return img
 
 
+def _bonedry_bones_demo():
+    return [
+        {"id": "pelvis", "label": "pelvis bone",
+         "parent": None, "length": 0.3,
+         "rest_angle": 90, "limits": [60, 120]},
+        {"id": "spine", "label": "spine bone",
+         "parent": "pelvis", "length": 0.4,
+         "rest_angle": 0, "limits": [-30, 30]},
+        {"id": "chest", "label": "chest bone",
+         "parent": "spine", "length": 0.35,
+         "rest_angle": 0, "limits": [-30, 30]},
+        {"id": "head", "label": "head bone",
+         "parent": "chest", "length": 0.3,
+         "rest_angle": 0, "limits": [-40, 40]},
+        {"id": "upper_arm", "label": "upper arm bone",
+         "parent": "chest", "length": 0.3,
+         "rest_angle": -70, "limits": [-120, -20]},
+        {"id": "forearm", "label": "forearm bone",
+         "parent": "upper_arm", "length": 0.28,
+         "rest_angle": -20, "limits": [-90, 10]},
+        {"id": "thigh", "label": "thigh bone",
+         "parent": "pelvis", "length": 0.45,
+         "rest_angle": 170, "limits": [120, 210]},
+        {"id": "shin", "label": "shin bone",
+         "parent": "thigh", "length": 0.45,
+         "rest_angle": 10, "limits": [-10, 60]},
+        {"id": "foot", "label": "foot bone",
+         "parent": "shin", "length": 0.18,
+         "rest_angle": 80, "limits": [40, 120]}]
+
+
+def _bonedry_keys_demo(*pairs):
+    return [{"t": t, "angle": a, "ease": "smooth"}
+            for t, a in pairs]
+
+
+def _bonedry_chains_demo():
+    return [
+        {"id": "arm", "label": "arm chain",
+         "bones": ["upper_arm", "forearm"],
+         "target": [0.45, 1.83], "tolerance": 0.15},
+        {"id": "leg", "label": "leg chain",
+         "bones": ["thigh", "shin", "foot"],
+         "target": [0.1, 0.0], "tolerance": 0.15}]
+
+
+def _bonedry_clips_demo():
+    k = _bonedry_keys_demo
+    return [{"id": "step", "label": "step clip",
+             "start_s": 0, "end_s": 4,
+             "keys": {
+                 "pelvis": k((0, 0), (2, 0), (4, 5)),
+                 "spine": k((0, 0), (2, 6), (4, 0)),
+                 "chest": k((0, 0), (2, -4), (4, 0)),
+                 "head": k((0, 0), (2, 8), (4, 0)),
+                 "upper_arm": k((0, 0), (2, 25), (4, 0)),
+                 "forearm": k((0, 0), (2, -30), (4, 0)),
+                 "thigh": k((0, 0), (2, 0), (4, 15)),
+                 "shin": k((0, 0), (2, 0), (4, -20)),
+                 "foot": k((0, 0), (2, 0), (4, 10))},
+             "drivers": [
+                 {"bone": "chest", "kind": "sway",
+                  "amplitude": 3, "period_s": 2,
+                  "phase": 0},
+                 {"bone": "head", "kind": "bob",
+                  "amplitude": 2, "period_s": 1,
+                  "phase": 0}]}]
+
+
+def _bonedry_captions_demo():
+    return [{"start_s": 0, "end_s": 2,
+             "text": "hero plants one foot"},
+            {"start_s": 2, "end_s": 4,
+             "text": "then steps forward softly"}]
+
+
+def _bonedry_kwargs_demo(bundle):
+    return {"captions": bundle["captions"],
+            "fps": bundle["fps"],
+            "root": bundle["root"],
+            "contacts": bundle["contacts"],
+            "ground_y": bundle["ground_y"]}
+
+
+def _bonedry_bundle(**over):
+    bundle = {"board": {"name": "bone-demo"},
+              "licence": "contract-only",
+              "title": "bone-demo",
+              "bones": _bonedry_bones_demo(),
+              "chains": _bonedry_chains_demo(),
+              "clips": _bonedry_clips_demo(),
+              "duration_s": 4.0,
+              "captions": _bonedry_captions_demo(),
+              "fps": 6, "root": [0, 0.625],
+              "contacts": [
+                  {"bone": "foot",
+                   "label": "foot contact",
+                   "start_s": 0, "end_s": 2}],
+              "ground_y": 0.0,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = bonedry_compile(
+            bundle["title"], bundle["bones"],
+            bundle["chains"], bundle["clips"],
+            bundle["duration_s"],
+            **_bonedry_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_bonedry():
+    return {"plan": bonedry_plan(_bonedry_bundle())}
+
+
+def bad_bonedry():
+    return {"plan": bonedry_plan(
+        _bonedry_bundle(licence="MIT", captions=[]))}
+
+
+def warn_bonedry():
+    bones = _bonedry_bones_demo()
+    for bone in bones:
+        bone["label"] = ""
+    return {"plan": bonedry_plan(
+        _bonedry_bundle(bones=bones))}
+
+
+def _draw_bonedry_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _bonedry_bundle()
+    strip = Image.open(io.BytesIO(
+        bonedry_png_bytes(
+            "bone-demo", _bonedry_bones_demo(),
+            _bonedry_chains_demo(),
+            _bonedry_clips_demo(), 4.0,
+            **_bonedry_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in BONEDRY_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -29364,7 +29526,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 135
+    assert _fc_src.count("return _gate_report(") == 136
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -29624,7 +29786,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 126
+    assert _gt_src.count("return _gate_text(") == 127
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -29912,7 +30074,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 114
+    assert _gp_src.count("return _gate_plan(") == 115
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -30314,7 +30476,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 114
+    assert _gc_src.count("return _gate_check(") == 115
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -30726,8 +30888,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 132
-    assert _ga_src.count("errors_first=True") == 68
+    assert _ga_src.count("return _gate_apply_accepted(") == 133
+    assert _ga_src.count("errors_first=True") == 69
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -31178,7 +31340,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 114
+    assert _ge_src.count("return _gate_evaluate(") == 115
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -31641,7 +31803,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 134
+    assert _gcov_src.count("return _gate_coverage(") == 135
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -31673,7 +31835,8 @@ def main():
                           "spookygroup_coverage",
                           "onianvil_coverage",
                           "lensblock_coverage",
-                          "blockout_coverage")
+                          "blockout_coverage",
+                          "bonedry_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -32170,8 +32333,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 67
-    assert _gfn_src.count("return _gate_normalise(") == 58
+        "add = _gate_finding_adder_declared(findings)") == 68
+    assert _gfn_src.count("return _gate_normalise(") == 59
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -33153,7 +33316,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 132
+        "return _gate_apply_accepted(") == 133
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -34200,6 +34363,102 @@ def main():
         OUT_DIR, "film_blockout_sheet.png")
     bo_sheet_img.save(bo_sheet_path)
     print("blockout sheet:", bo_sheet_path)
+    # 179. Bonedry rigging/procedural-animation gate
+    # (wrong-nebula/bonedry MIT per listing only,
+    # licence unverified, contract only): declared
+    # skeleton/chains/clips compiled into per-frame
+    # forward kinematics, joint limits, IK reach and
+    # foot-contact slide.
+    bd_good = good_bonedry()
+    bd_bad = bad_bonedry()
+    bd_warn = warn_bonedry()
+    for label, bundle in (("good", bd_good),
+                          ("bad", bd_bad),
+                          ("warn", bd_warn)):
+        print("bonedry", label,
+              bonedry_text(
+                  bundle["plan"]).splitlines()[0])
+    assert bonedry_check(bd_good["plan"])["ok"]
+    assert bonedry_check(
+        bd_good["plan"])["warnings"] == 0
+    assert bonedry_check(bd_bad["plan"])["errors"] == 2
+    assert bonedry_check(bd_warn["plan"])["ok"]
+    bd_rendered = bd_good["plan"]["rendered"]
+    assert bd_rendered["stats"]["bones"] == 9
+    assert bd_rendered["stats"]["chains"] == 2
+    assert bd_rendered["stats"]["clips"] == 1
+    assert bd_rendered["stats"]["frames"] == 25
+    assert bd_rendered["stats"]["keyframes"] == 27
+    assert bd_rendered["stats"]["drivers"] == 2
+    assert bd_rendered["stats"]["limit_violations"] == []
+    assert bd_rendered["stats"]["unreachable"] == []
+    assert bd_rendered["stats"]["slides"] == []
+    assert bd_rendered["stats"][
+        "caption_coverage"] == 1.0
+    assert bd_rendered["contact_stats"][0][
+        "max_slide_mps"] == 0.0
+    bd_bundle = _bonedry_bundle()
+    bd_at = bonedry_at(
+        "bone-demo", _bonedry_bones_demo(),
+        _bonedry_chains_demo(), _bonedry_clips_demo(),
+        4.0, 1.0, **_bonedry_kwargs_demo(bd_bundle))
+    assert bd_at["frame"] == 6
+    assert bd_at["angles"]["upper_arm"] == -57.5
+    assert bd_at["tips"]["foot"] == [0.099123, 0.00058]
+    bd_reports = {
+        "good": bonedry_report(bd_good["plan"]),
+        "bad": bonedry_report(bd_bad["plan"]),
+        "warn": bonedry_report(bd_warn["plan"]),
+        "at_1s": bd_at}
+    bd_report_path = os.path.join(
+        OUT_DIR, "film_bonedry_report.json")
+    with open(bd_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(bd_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("bonedry report:", bd_report_path)
+    bd_demo_path = os.path.join(
+        OUT_DIR, "film_bonedry_demo.json")
+    with open(bd_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(bd_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("bonedry demo:", bd_demo_path)
+    bd_svg_path = os.path.join(
+        OUT_DIR, "film_bonedry_skeleton.svg")
+    with open(bd_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(bonedry_svg_text(
+            "bone-demo", _bonedry_bones_demo(),
+            _bonedry_chains_demo(),
+            _bonedry_clips_demo(), 4.0,
+            **_bonedry_kwargs_demo(bd_bundle)))
+    print("bonedry svg:", bd_svg_path)
+    bd_chapters_path = os.path.join(
+        OUT_DIR, "film_bonedry_chapters.txt")
+    with open(bd_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(bonedry_chapters_text(
+            "bone-demo", _bonedry_bones_demo(),
+            _bonedry_chains_demo(),
+            _bonedry_clips_demo(), 4.0,
+            **_bonedry_kwargs_demo(bd_bundle)))
+    print("bonedry chapters:", bd_chapters_path)
+    bd_manifest_path = os.path.join(
+        OUT_DIR, "film_bonedry_manifest.txt")
+    with open(bd_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(bonedry_manifest_text(
+            "bone-demo", _bonedry_bones_demo(),
+            _bonedry_chains_demo(),
+            _bonedry_clips_demo(), 4.0,
+            **_bonedry_kwargs_demo(bd_bundle)))
+    print("bonedry manifest:", bd_manifest_path)
+    bd_sheet_img = _draw_bonedry_sheet(bd_good)
+    bd_sheet_path = os.path.join(
+        OUT_DIR, "film_bonedry_sheet.png")
+    bd_sheet_img.save(bd_sheet_path)
+    print("bonedry sheet:", bd_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -34518,7 +34777,10 @@ def main():
                  lb_manifest_path, lb_sheet_path,
                  bo_report_path, bo_demo_path,
                  bo_svg_path, bo_chapters_path,
-                 bo_manifest_path, bo_sheet_path):
+                 bo_manifest_path, bo_sheet_path,
+                 bd_report_path, bd_demo_path,
+                 bd_svg_path, bd_chapters_path,
+                 bd_manifest_path, bd_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
