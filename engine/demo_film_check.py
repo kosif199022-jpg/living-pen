@@ -1547,6 +1547,19 @@ from film_check import (
     toontime_report,
     toontime_text,
     TOONTIME_GUARANTEES,
+    scrubqa_compile,
+    scrubqa_at,
+    scrubqa_png_bytes,
+    scrubqa_svg_text,
+    scrubqa_chapters_text,
+    scrubqa_manifest_text,
+    scrubqa_export_json_text,
+    scrubqa_export_csv_text,
+    scrubqa_plan,
+    scrubqa_check,
+    scrubqa_report,
+    scrubqa_text,
+    SCRUBQA_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -26059,6 +26072,101 @@ def _draw_toontime_sheet(good):
     return img
 
 
+def _scrubqa_samples_demo():
+    return [{"id": "s%d" % i, "label": "Frame %d" % i,
+             "t_s": i * 1.5, "seed": 100 + i,
+             "hash": "hash%02d" % i,
+             "repeat_hash": "hash%02d" % i,
+             "verdict": "pass", "cell": i}
+            for i in range(9)]
+
+
+def _scrubqa_probes_demo():
+    return [{"t_s": 0.2, "expect_sample": "s0"},
+            {"t_s": 6.0, "expect_sample": "s4"},
+            {"t_s": 11.8, "expect_sample": "s8"}]
+
+
+def _scrubqa_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "the harbour wakes at dawn"},
+            {"start_s": 6, "end_s": 12,
+             "text": "every line tells a story"}]
+
+
+def _scrubqa_kwargs_demo(bundle):
+    return {"probes": bundle["probes"],
+            "captions": bundle["captions"],
+            "rows": bundle["rows"],
+            "cols": bundle["cols"],
+            "fps": bundle["fps"],
+            "width": bundle["width"],
+            "height": bundle["height"],
+            "supersample": bundle["supersample"],
+            "colour_space": bundle["colour_space"],
+            "seed": bundle["seed"]}
+
+
+def _scrubqa_bundle(**over):
+    bundle = {"board": {"name": "scrubqa-demo"},
+              "licence": "contract-only",
+              "title": "scrubqa-demo",
+              "samples": _scrubqa_samples_demo(),
+              "duration_s": 12.0,
+              "probes": _scrubqa_probes_demo(),
+              "captions": _scrubqa_captions_demo(),
+              "rows": 3, "cols": 3,
+              "fps": 60, "width": 1080,
+              "height": 1920, "supersample": 2,
+              "colour_space": "bt709", "seed": 100,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = scrubqa_compile(
+            bundle["title"], bundle["samples"],
+            bundle["duration_s"],
+            **_scrubqa_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_scrubqa():
+    return {"plan": scrubqa_plan(_scrubqa_bundle())}
+
+
+def bad_scrubqa():
+    return {"plan": scrubqa_plan(
+        _scrubqa_bundle(licence="MIT", captions=[]))}
+
+
+def warn_scrubqa():
+    samples = _scrubqa_samples_demo()
+    samples[-1]["label"] = ""
+    return {"plan": scrubqa_plan(
+        _scrubqa_bundle(samples=samples))}
+
+
+def _draw_scrubqa_sheet(good):
+    """Scrubqa sheet + guarantees."""
+    import io
+    bundle = _scrubqa_bundle()
+    strip = Image.open(io.BytesIO(
+        scrubqa_png_bytes(
+            "scrubqa-demo", _scrubqa_samples_demo(),
+            12.0, **_scrubqa_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in SCRUBQA_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 
 def main():
@@ -33414,7 +33522,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 163
+    assert _fc_src.count("return _gate_report(") == 164
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -33674,7 +33782,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 154
+    assert _gt_src.count("return _gate_text(") == 155
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -33962,7 +34070,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 142
+    assert _gp_src.count("return _gate_plan(") == 143
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -34364,7 +34472,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 142
+    assert _gc_src.count("return _gate_check(") == 143
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -34776,8 +34884,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 160
-    assert _ga_src.count("errors_first=True") ==96
+    assert _ga_src.count("return _gate_apply_accepted(") == 161
+    assert _ga_src.count("errors_first=True") ==97
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -35228,7 +35336,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 142
+    assert _ge_src.count("return _gate_evaluate(") == 143
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -35691,7 +35799,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 162
+    assert _gcov_src.count("return _gate_coverage(") == 163
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -35751,7 +35859,8 @@ def main():
                             "codeframe_coverage",
                             "frameeval_coverage",
                             "rigbridge_coverage",
-                            "toontime_coverage")
+                            "toontime_coverage",
+                            "scrubqa_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -36248,8 +36357,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 95
-    assert _gfn_src.count("return _gate_normalise(") ==86
+        "add = _gate_finding_adder_declared(findings)") == 96
+    assert _gfn_src.count("return _gate_normalise(") ==87
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -37231,7 +37340,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 160
+        "return _gate_apply_accepted(") == 161
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -41553,6 +41662,123 @@ def main():
         OUT_DIR, "film_toontime_sheet.png")
     tt_sheet_img.save(tt_sheet_path)
     print("toontime sheet:", tt_sheet_path)
+    # 207. Scrubqa deterministic scrub-QA contract
+    # gate (r1vak/motion-harness, MIT per aicrier
+    # listing; deterministic render-at-time contract,
+    # seeded PRNG, 3x3 contact-sheet visual QA loop,
+    # supersampled 60fps BT.709 MP4; house pattern
+    # contract only, host outside, no code or text
+    # copied): sampled render-at times with repeat-
+    # hash identity, wall-clock/unseeded flags block,
+    # contact-sheet grid coverage with per-cell
+    # verdicts, probes verified against the computed
+    # nearest sample, supersample/colour export.
+    sq_good = good_scrubqa()
+    sq_bad = bad_scrubqa()
+    sq_warn = warn_scrubqa()
+    for label, bundle in (("good", sq_good),
+                          ("bad", sq_bad),
+                          ("warn", sq_warn)):
+        print("scrubqa", label,
+              scrubqa_text(
+                  bundle["plan"]).splitlines()[0])
+    assert scrubqa_check(sq_good["plan"])["ok"]
+    assert scrubqa_check(
+        sq_good["plan"])["warnings"] == 0
+    assert scrubqa_check(sq_bad["plan"])["errors"] == 2
+    assert scrubqa_check(sq_warn["plan"])["ok"]
+    assert scrubqa_check(
+        sq_warn["plan"])["warnings"] == 1
+    sq_rendered = sq_good["plan"]["rendered"]
+    assert sq_rendered["stats"]["samples"] == 9
+    assert sq_rendered["stats"]["cells_covered"] == 9
+    assert sq_rendered["stats"]["cells_total"] == 9
+    assert sq_rendered["stats"]["verdict_mix"] == {
+        "pass": 9, "fail": 0, "pending": 0}
+    assert sq_rendered["stats"]["repeat_matches"] == 9
+    assert sq_rendered["render_width"] == 2160
+    assert sq_rendered["render_height"] == 3840
+    assert sq_rendered["total_frames"] == 720
+    assert sq_rendered["stats"]["probes_passed"] == 3
+    assert sq_rendered["stats"]["ship_ready"]
+    assert sq_rendered["stats"][
+        "caption_coverage"] == 1.0
+    sq_bundle = _scrubqa_bundle()
+    sq_at = scrubqa_at(
+        "scrubqa-demo", _scrubqa_samples_demo(),
+        12.0, 6.0, **_scrubqa_kwargs_demo(sq_bundle))
+    assert sq_at["active"] == "s4"
+    assert sq_at["nearest"] == "s4"
+    assert sq_at["cell"] == 4
+    assert sq_at["seed"] == 104
+    sq_again = scrubqa_at(
+        "scrubqa-demo", _scrubqa_samples_demo(),
+        12.0, 6.0, **_scrubqa_kwargs_demo(sq_bundle))
+    assert sq_again["sha256"] == sq_at["sha256"]
+    sq_reports = {
+        "good": scrubqa_report(sq_good["plan"]),
+        "bad": scrubqa_report(sq_bad["plan"]),
+        "warn": scrubqa_report(sq_warn["plan"]),
+        "at_6": sq_at}
+    sq_report_path = os.path.join(
+        OUT_DIR, "film_scrubqa_report.json")
+    with open(sq_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(sq_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("scrubqa report:", sq_report_path)
+    sq_demo_path = os.path.join(
+        OUT_DIR, "film_scrubqa_demo.json")
+    with open(sq_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(sq_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("scrubqa demo:", sq_demo_path)
+    sq_svg_path = os.path.join(
+        OUT_DIR, "film_scrubqa_sheet.svg")
+    with open(sq_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(scrubqa_svg_text(
+            "scrubqa-demo", _scrubqa_samples_demo(),
+            12.0, **_scrubqa_kwargs_demo(sq_bundle)))
+    print("scrubqa svg:", sq_svg_path)
+    sq_chapters_path = os.path.join(
+        OUT_DIR, "film_scrubqa_chapters.txt")
+    with open(sq_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(scrubqa_chapters_text(
+            "scrubqa-demo", _scrubqa_samples_demo(),
+            12.0, **_scrubqa_kwargs_demo(sq_bundle)))
+    print("scrubqa chapters:", sq_chapters_path)
+    sq_manifest_path = os.path.join(
+        OUT_DIR, "film_scrubqa_manifest.txt")
+    with open(sq_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(scrubqa_manifest_text(
+            "scrubqa-demo", _scrubqa_samples_demo(),
+            12.0, **_scrubqa_kwargs_demo(sq_bundle)))
+    print("scrubqa manifest:", sq_manifest_path)
+    sq_export_path = os.path.join(
+        OUT_DIR, "film_scrubqa_export.json")
+    with open(sq_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(scrubqa_export_json_text(
+            "scrubqa-demo", _scrubqa_samples_demo(),
+            12.0, **_scrubqa_kwargs_demo(sq_bundle)))
+    print("scrubqa export:", sq_export_path)
+    sq_csv_path = os.path.join(
+        OUT_DIR, "film_scrubqa_export.csv")
+    with open(sq_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(scrubqa_export_csv_text(
+            "scrubqa-demo", _scrubqa_samples_demo(),
+            12.0, **_scrubqa_kwargs_demo(sq_bundle)))
+    print("scrubqa export csv:", sq_csv_path)
+    sq_sheet_img = _draw_scrubqa_sheet(sq_good)
+    sq_sheet_path = os.path.join(
+        OUT_DIR, "film_scrubqa_sheet.png")
+    sq_sheet_img.save(sq_sheet_path)
+    print("scrubqa sheet:", sq_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -41973,7 +42199,11 @@ def main():
                  tt_report_path, tt_demo_path,
                  tt_svg_path, tt_chapters_path,
                  tt_manifest_path, tt_export_path,
-                 tt_csv_path, tt_sheet_path):
+                 tt_csv_path, tt_sheet_path,
+                 sq_report_path, sq_demo_path,
+                 sq_svg_path, sq_chapters_path,
+                 sq_manifest_path, sq_export_path,
+                 sq_csv_path, sq_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
