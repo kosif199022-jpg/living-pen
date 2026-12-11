@@ -4414,3 +4414,17 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 
 - **Upload:** @@UPLOAD@@
+
+## Mathtrack math-lesson timeline contract gate (dev-10min run 172, 2026-12-12 ~02:30 +03)
+
+- **Source:** AniMathIO/AniMathIO, MIT per listing, 13 stars — desktop editor for math animation videos: media, editable LaTeX, graphs and shapes on a multi-track timeline, clip speed edits maintaining pitch. House pattern contract only, host outside, no code or text copied; claimed non-contract licence blocks. Grep-verified 0 hits for animath/mathtrack in discovery log + engine before run.
+
+- **Capability:** `mathtrack_compile`/`mathtrack_at` — media/latex/graph/shape/audio/caption tracks, clips bind to same-kind declared tracks and never overlap on one track; LaTeX balanced braces/dollars; graph f(x) sampled at 41 points by a whitelisted AST evaluator (numbers, x, pi/e, arithmetic, sin/cos/tan/sqrt/exp/log/abs) with computed y-range and singularity count; speed honesty source=(end-start)*speed within 2%, speed!=1 without pitch_preserve warns; probes {t_s,expect_clip} verified; `mathtrack_at` deterministic active set with LaTeX reveal chars and graph point at playhead, hashed, out-of-range refused; png/svg/chapters/manifest/export-json/export-csv + MATHTRACK_GUARANTEES (7) + plan/check/report/text/coverage via collapsed `_gate_*`; wired opt-in `mathtrack` into check_storyboard (one bundle table line)/check_report. Demo section 212: 4 tracks, 4 clips, 480 frames, graph 41 samples y 0..4, probes 3/3, at 13s voice+curve point [0,0], captions 100% SHIPS 0/0; bad MIT+no captions 2 BLOCKED; warn unlabelled 1 warning SHIPS; sheet visually checked clean.
+
+- **Proof:** `film_mathtrack_report.json` sha256 `8a6d4d06…` + demo `275f8774…` + svg `6998f4c3…` + chapters `49db0cde…` + manifest `f4c2a04b…` + export json `55907752…` + csv `d84e5da1…` + sheet `e89ad7c4…` + regenerated audit/deadcode proofs; all 21 proofs byte-identical build==skill==program (verified by hash).
+
+- **Tests:** check_v2 **2462/2462** (was 2441, 21 new; gate-plan 147->148, gate-report 168->169, gate-text 159->160, gate-check 147->148, gate-apply 165->166, gate-evaluate 147->148, errors_first 101->102, gate-coverage 167->168, gate-normalise 91->92, adder_declared 100->101; top_level_defs 2683->2706; film_check.py 126,714 lines, budget 126000->127000, deadcode chars 5,155,529 < 5.2M; dead 0/dup 0). py_compile clean; demo exit 0 build tree.
+
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+
+- **Upload:** @@UPLOAD@@
