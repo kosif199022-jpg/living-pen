@@ -1016,6 +1016,17 @@ from film_check import (
     bisub_report,
     bisub_text,
     BISUB_GUARANTEES,
+    narrsync_compile,
+    narrsync_at,
+    narrsync_png_bytes,
+    narrsync_svg_text,
+    narrsync_chapters_text,
+    narrsync_manifest_text,
+    narrsync_plan,
+    narrsync_check,
+    narrsync_report,
+    narrsync_text,
+    NARRSYNC_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -20099,6 +20110,101 @@ def _draw_bisub_sheet(good):
     return img
 
 
+def _narrsync_lines_demo():
+    return [{"id": "l1", "label": "greet",
+             "text": "Good morning friend",
+             "scene": "sc1", "voice": "narrator",
+             "slot_start_s": 0, "slot_end_s": 3,
+             "take_s": 2.8, "job_s": 4},
+            {"id": "l2", "label": "steps",
+             "text": "Learn three steps",
+             "scene": "sc1", "voice": "narrator",
+             "slot_start_s": 3, "slot_end_s": 5.5,
+             "take_s": 2.4, "job_s": 6},
+            {"id": "l3", "label": "close",
+             "text": "See you tomorrow",
+             "scene": "sc2", "voice": "narrator",
+             "slot_start_s": 5.5, "slot_end_s": 8,
+             "take_s": 2.3, "job_s": 2}]
+
+
+def _narrsync_scenes_demo():
+    return [{"id": "sc1", "start_s": 0,
+             "end_s": 5.5, "label": "desk"},
+            {"id": "sc2", "start_s": 5.5,
+             "end_s": 8, "label": "door"}]
+
+
+def _narrsync_captions_demo():
+    return [{"start_s": 0, "end_s": 4,
+             "text": "good morning friend"},
+            {"start_s": 4, "end_s": 8,
+             "text": "learn steps see you"}]
+
+
+def _narrsync_kwargs_demo(bundle):
+    return {"captions": bundle["captions"]}
+
+
+def _narrsync_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "lines": _narrsync_lines_demo(),
+              "scenes": _narrsync_scenes_demo(),
+              "duration_s": 8.0,
+              "captions": _narrsync_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = narrsync_compile(
+            bundle["title"], bundle["lines"],
+            bundle["scenes"], bundle["duration_s"],
+            **_narrsync_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_narrsync():
+    return {"plan": narrsync_plan(_narrsync_bundle())}
+
+
+def bad_narrsync():
+    lines = _narrsync_lines_demo()
+    lines[-1] = dict(lines[-1], slot_end_s=9.5)
+    return {"plan": narrsync_plan(
+        _narrsync_bundle(licence="MIT", lines=lines))}
+
+
+def warn_narrsync():
+    lines = _narrsync_lines_demo()
+    for item in lines:
+        item["label"] = ""
+    return {"plan": narrsync_plan(
+        _narrsync_bundle(lines=lines))}
+
+
+def _draw_narrsync_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _narrsync_bundle()
+    strip = Image.open(io.BytesIO(narrsync_png_bytes(
+        "dawn-demo", _narrsync_lines_demo(),
+        _narrsync_scenes_demo(), 8.0,
+        **_narrsync_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in NARRSYNC_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -27452,7 +27558,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 120
+    assert _fc_src.count("return _gate_report(") == 121
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -27712,7 +27818,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 111
+    assert _gt_src.count("return _gate_text(") == 112
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -28000,7 +28106,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 99
+    assert _gp_src.count("return _gate_plan(") == 100
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -28402,7 +28508,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 99
+    assert _gc_src.count("return _gate_check(") == 100
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -28814,8 +28920,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 91
-    assert _ga_src.count("errors_first=True") == 51
+    assert _ga_src.count("return _gate_apply_accepted(") == 92
+    assert _ga_src.count("errors_first=True") == 52
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -29266,7 +29372,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 99
+    assert _ge_src.count("return _gate_evaluate(") == 100
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -29729,7 +29835,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 119
+    assert _gcov_src.count("return _gate_coverage(") == 120
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -29746,7 +29852,8 @@ def main():
                           "inkstudio_coverage",
                           "tooncraft_coverage",
                           "subdub_coverage",
-                          "bisub_coverage")
+                          "bisub_coverage",
+                          "narrsync_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -30243,8 +30350,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 52
-    assert _gfn_src.count("return _gate_normalise(") == 43
+        "add = _gate_finding_adder_declared(findings)") == 53
+    assert _gfn_src.count("return _gate_normalise(") == 44
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -30853,6 +30960,94 @@ def main():
         OUT_DIR, "film_bisub_sheet.png")
     bs_sheet_img.save(bs_sheet_path)
     print("bisub sheet:", bs_sheet_path)
+    # 163. Narrsync narration-sync gate
+    # (GaryLee1314/narrator-studio licence
+    # unverified, MIT per article only, contract
+    # only): script lines with measured synthesis
+    # takes placed against picture slots/scenes,
+    # cumulative drift, retime, scene overflow and
+    # parallel-worker makespan measured.
+    ns_good = good_narrsync()
+    ns_bad = bad_narrsync()
+    ns_warn = warn_narrsync()
+    for label, bundle in (("good", ns_good),
+                          ("bad", ns_bad),
+                          ("warn", ns_warn)):
+        print("narrsync", label,
+              narrsync_text(
+                  bundle["plan"]).splitlines()[0])
+    assert narrsync_check(ns_good["plan"])["ok"]
+    assert narrsync_check(
+        ns_good["plan"])["warnings"] == 0
+    assert narrsync_check(ns_bad["plan"])["errors"] == 2
+    assert narrsync_check(ns_warn["plan"])["ok"]
+    ns_rendered = ns_good["plan"]["rendered"]
+    assert ns_rendered["stats"]["lines"] == 3
+    assert ns_rendered["stats"]["scenes"] == 2
+    assert ns_rendered["stats"]["max_drift_s"] == 0.0
+    assert ns_rendered["stats"]["makespan_s"] == 6.0
+    assert ns_rendered["stats"]["speedup"] == 2.0
+    assert ns_rendered["stats"][
+        "caption_coverage"] == 1.0
+    assert ns_rendered["lines"][1]["fit_ratio"] == 0.96
+    ns_bundle = _narrsync_bundle()
+    ns_at = narrsync_at(
+        "dawn-demo", _narrsync_lines_demo(),
+        _narrsync_scenes_demo(), 8.0, 4.0,
+        **_narrsync_kwargs_demo(ns_bundle))
+    assert ns_at["line"] == "l2"
+    assert ns_at["scene"] == "sc1"
+    ns_reports = {
+        "good": narrsync_report(ns_good["plan"]),
+        "bad": narrsync_report(ns_bad["plan"]),
+        "warn": narrsync_report(ns_warn["plan"]),
+        "at_4s": ns_at}
+    ns_report_path = os.path.join(
+        OUT_DIR, "film_narrsync_report.json")
+    with open(ns_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(ns_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("narrsync report:", ns_report_path)
+    ns_demo_path = os.path.join(
+        OUT_DIR, "film_narrsync_demo.json")
+    with open(ns_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(ns_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("narrsync demo:", ns_demo_path)
+    ns_svg_path = os.path.join(
+        OUT_DIR, "film_narrsync_dawn.svg")
+    with open(ns_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(narrsync_svg_text(
+            "dawn-demo", _narrsync_lines_demo(),
+            _narrsync_scenes_demo(), 8.0,
+            **_narrsync_kwargs_demo(ns_bundle)))
+    print("narrsync svg:", ns_svg_path)
+    ns_chapters_path = os.path.join(
+        OUT_DIR, "film_narrsync_chapters.txt")
+    with open(ns_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(narrsync_chapters_text(
+            "dawn-demo", _narrsync_lines_demo(),
+            _narrsync_scenes_demo(), 8.0,
+            **_narrsync_kwargs_demo(ns_bundle)))
+    print("narrsync chapters:", ns_chapters_path)
+    ns_manifest_path = os.path.join(
+        OUT_DIR, "film_narrsync_manifest.txt")
+    with open(ns_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(narrsync_manifest_text(
+            "dawn-demo", _narrsync_lines_demo(),
+            _narrsync_scenes_demo(), 8.0,
+            **_narrsync_kwargs_demo(ns_bundle)))
+    print("narrsync manifest:", ns_manifest_path)
+    ns_sheet_img = _draw_narrsync_sheet(ns_good)
+    ns_sheet_path = os.path.join(
+        OUT_DIR, "film_narrsync_sheet.png")
+    ns_sheet_img.save(ns_sheet_path)
+    print("narrsync sheet:", ns_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -31125,7 +31320,10 @@ def main():
                  ga_audit_path,
                  bs_report_path, bs_demo_path,
                  bs_svg_path, bs_chapters_path,
-                 bs_manifest_path, bs_sheet_path):
+                 bs_manifest_path, bs_sheet_path,
+                 ns_report_path, ns_demo_path,
+                 ns_svg_path, ns_chapters_path,
+                 ns_manifest_path, ns_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
