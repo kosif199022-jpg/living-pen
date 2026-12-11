@@ -1027,6 +1027,17 @@ from film_check import (
     narrsync_report,
     narrsync_text,
     NARRSYNC_GUARANTEES,
+    voiceprof_compile,
+    voiceprof_at,
+    voiceprof_png_bytes,
+    voiceprof_svg_text,
+    voiceprof_chapters_text,
+    voiceprof_manifest_text,
+    voiceprof_plan,
+    voiceprof_check,
+    voiceprof_report,
+    voiceprof_text,
+    VOICEPROF_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -20205,6 +20216,118 @@ def _draw_narrsync_sheet(good):
     return img
 
 
+def _voiceprof_profiles_demo():
+    return [{"id": "narrator", "label": "main voice",
+             "language": "en",
+             "target_pitch_hz": 120,
+             "target_rate_wpm": 150,
+             "target_loudness_lufs": -16},
+            {"id": "guest", "label": "guest voice",
+             "language": "en",
+             "target_pitch_hz": 200,
+             "target_rate_wpm": 160,
+             "target_loudness_lufs": -16}]
+
+
+def _voiceprof_lines_demo():
+    return [{"id": "l1", "label": "greet",
+             "text": "Good morning friend",
+             "profile": "narrator", "language": "en",
+             "start_s": 0, "end_s": 2,
+             "pitch_hz": 121, "rate_wpm": 152,
+             "loudness_lufs": -15.8},
+            {"id": "l2", "label": "steps",
+             "text": "Learn three steps",
+             "profile": "narrator", "language": "en",
+             "start_s": 2, "end_s": 4,
+             "pitch_hz": 119, "rate_wpm": 148,
+             "loudness_lufs": -16.2},
+            {"id": "l3", "label": "guest",
+             "text": "A guest adds one tip",
+             "profile": "guest", "language": "en",
+             "start_s": 4, "end_s": 6,
+             "pitch_hz": 202, "rate_wpm": 158,
+             "loudness_lufs": -16.1},
+            {"id": "l4", "label": "close",
+             "text": "See you tomorrow",
+             "profile": "narrator", "language": "en",
+             "start_s": 6, "end_s": 8,
+             "pitch_hz": 120, "rate_wpm": 150,
+             "loudness_lufs": -16}]
+
+
+def _voiceprof_captions_demo():
+    return [{"start_s": 0, "end_s": 4,
+             "text": "good morning friend"},
+            {"start_s": 4, "end_s": 8,
+             "text": "guest tip see you"}]
+
+
+def _voiceprof_kwargs_demo(bundle):
+    return {"captions": bundle["captions"]}
+
+
+def _voiceprof_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "profiles": _voiceprof_profiles_demo(),
+              "lines": _voiceprof_lines_demo(),
+              "duration_s": 8.0,
+              "captions": _voiceprof_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = voiceprof_compile(
+            bundle["title"], bundle["profiles"],
+            bundle["lines"], bundle["duration_s"],
+            **_voiceprof_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_voiceprof():
+    return {"plan": voiceprof_plan(_voiceprof_bundle())}
+
+
+def bad_voiceprof():
+    lines = _voiceprof_lines_demo()
+    lines[-1] = dict(lines[-1], end_s=9.5)
+    return {"plan": voiceprof_plan(
+        _voiceprof_bundle(licence="MIT", lines=lines))}
+
+
+def warn_voiceprof():
+    profiles = _voiceprof_profiles_demo()
+    lines = _voiceprof_lines_demo()
+    for item in profiles + lines:
+        item["label"] = ""
+    return {"plan": voiceprof_plan(
+        _voiceprof_bundle(profiles=profiles,
+                          lines=lines))}
+
+
+def _draw_voiceprof_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _voiceprof_bundle()
+    strip = Image.open(io.BytesIO(voiceprof_png_bytes(
+        "dawn-demo", _voiceprof_profiles_demo(),
+        _voiceprof_lines_demo(), 8.0,
+        **_voiceprof_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in VOICEPROF_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -27558,7 +27681,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 121
+    assert _fc_src.count("return _gate_report(") == 122
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -27818,7 +27941,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 112
+    assert _gt_src.count("return _gate_text(") == 113
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -28106,7 +28229,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 100
+    assert _gp_src.count("return _gate_plan(") == 101
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -28508,7 +28631,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 100
+    assert _gc_src.count("return _gate_check(") == 101
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -28920,8 +29043,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 92
-    assert _ga_src.count("errors_first=True") == 52
+    assert _ga_src.count("return _gate_apply_accepted(") == 93
+    assert _ga_src.count("errors_first=True") == 53
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -29372,7 +29495,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 100
+    assert _ge_src.count("return _gate_evaluate(") == 101
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -29835,7 +29958,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 120
+    assert _gcov_src.count("return _gate_coverage(") == 121
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -29853,7 +29976,8 @@ def main():
                           "tooncraft_coverage",
                           "subdub_coverage",
                           "bisub_coverage",
-                          "narrsync_coverage")
+                          "narrsync_coverage",
+                          "voiceprof_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -30350,8 +30474,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 53
-    assert _gfn_src.count("return _gate_normalise(") == 44
+        "add = _gate_finding_adder_declared(findings)") == 54
+    assert _gfn_src.count("return _gate_normalise(") == 45
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -31048,6 +31172,97 @@ def main():
         OUT_DIR, "film_narrsync_sheet.png")
     ns_sheet_img.save(ns_sheet_path)
     print("narrsync sheet:", ns_sheet_path)
+    # 164. Voiceprof voice-profile consistency gate
+    # (s1dashu/animated-voiceover licence
+    # unverified, contract only): declared voice
+    # profiles (target pitch/rate/loudness/language
+    # + tolerances) checked against measured
+    # per-line voice stats; deviations, consistency,
+    # half drift, switches and dominant share.
+    vp_good = good_voiceprof()
+    vp_bad = bad_voiceprof()
+    vp_warn = warn_voiceprof()
+    for label, bundle in (("good", vp_good),
+                          ("bad", vp_bad),
+                          ("warn", vp_warn)):
+        print("voiceprof", label,
+              voiceprof_text(
+                  bundle["plan"]).splitlines()[0])
+    assert voiceprof_check(vp_good["plan"])["ok"]
+    assert voiceprof_check(
+        vp_good["plan"])["warnings"] == 0
+    assert voiceprof_check(vp_bad["plan"])["errors"] == 2
+    assert voiceprof_check(vp_warn["plan"])["ok"]
+    vp_rendered = vp_good["plan"]["rendered"]
+    assert vp_rendered["stats"]["profiles"] == 2
+    assert vp_rendered["stats"]["lines"] == 4
+    assert vp_rendered["stats"]["switches"] == 2
+    assert vp_rendered["stats"][
+        "dominant_profile"] == "narrator"
+    assert vp_rendered["stats"][
+        "dominant_share"] == 0.75
+    assert vp_rendered["stats"][
+        "min_consistency"] == 1.0
+    assert vp_rendered["stats"][
+        "caption_coverage"] == 1.0
+    vp_bundle = _voiceprof_bundle()
+    vp_at = voiceprof_at(
+        "dawn-demo", _voiceprof_profiles_demo(),
+        _voiceprof_lines_demo(), 8.0, 5.0,
+        **_voiceprof_kwargs_demo(vp_bundle))
+    assert vp_at["line"] == "l3"
+    assert vp_at["profile"] == "guest"
+    vp_reports = {
+        "good": voiceprof_report(vp_good["plan"]),
+        "bad": voiceprof_report(vp_bad["plan"]),
+        "warn": voiceprof_report(vp_warn["plan"]),
+        "at_5s": vp_at}
+    vp_report_path = os.path.join(
+        OUT_DIR, "film_voiceprof_report.json")
+    with open(vp_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(vp_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("voiceprof report:", vp_report_path)
+    vp_demo_path = os.path.join(
+        OUT_DIR, "film_voiceprof_demo.json")
+    with open(vp_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(vp_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("voiceprof demo:", vp_demo_path)
+    vp_svg_path = os.path.join(
+        OUT_DIR, "film_voiceprof_dawn.svg")
+    with open(vp_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(voiceprof_svg_text(
+            "dawn-demo", _voiceprof_profiles_demo(),
+            _voiceprof_lines_demo(), 8.0,
+            **_voiceprof_kwargs_demo(vp_bundle)))
+    print("voiceprof svg:", vp_svg_path)
+    vp_chapters_path = os.path.join(
+        OUT_DIR, "film_voiceprof_chapters.txt")
+    with open(vp_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(voiceprof_chapters_text(
+            "dawn-demo", _voiceprof_profiles_demo(),
+            _voiceprof_lines_demo(), 8.0,
+            **_voiceprof_kwargs_demo(vp_bundle)))
+    print("voiceprof chapters:", vp_chapters_path)
+    vp_manifest_path = os.path.join(
+        OUT_DIR, "film_voiceprof_manifest.txt")
+    with open(vp_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(voiceprof_manifest_text(
+            "dawn-demo", _voiceprof_profiles_demo(),
+            _voiceprof_lines_demo(), 8.0,
+            **_voiceprof_kwargs_demo(vp_bundle)))
+    print("voiceprof manifest:", vp_manifest_path)
+    vp_sheet_img = _draw_voiceprof_sheet(vp_good)
+    vp_sheet_path = os.path.join(
+        OUT_DIR, "film_voiceprof_sheet.png")
+    vp_sheet_img.save(vp_sheet_path)
+    print("voiceprof sheet:", vp_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -31323,7 +31538,10 @@ def main():
                  bs_manifest_path, bs_sheet_path,
                  ns_report_path, ns_demo_path,
                  ns_svg_path, ns_chapters_path,
-                 ns_manifest_path, ns_sheet_path):
+                 ns_manifest_path, ns_sheet_path,
+                 vp_report_path, vp_demo_path,
+                 vp_svg_path, vp_chapters_path,
+                 vp_manifest_path, vp_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
