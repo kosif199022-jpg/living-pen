@@ -1469,6 +1469,19 @@ from film_check import (
     assetgrid_report,
     assetgrid_text,
     ASSETGRID_GUARANTEES,
+    beatweave_compile,
+    beatweave_at,
+    beatweave_png_bytes,
+    beatweave_svg_text,
+    beatweave_chapters_text,
+    beatweave_manifest_text,
+    beatweave_export_json_text,
+    beatweave_export_csv_text,
+    beatweave_plan,
+    beatweave_check,
+    beatweave_report,
+    beatweave_text,
+    BEATWEAVE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -25124,6 +25137,139 @@ def _draw_assetgrid_sheet(good):
 
 
 
+def _beatweave_beats_demo():
+    rows = [
+        ("b1", "dawn harbour",
+         "Dawn light spills over the harbour "
+         "and the brass lantern swings."),
+        ("b2", "wet stones",
+         "She crosses the wet stones in a "
+         "burgundy coat, braid over one "
+         "shoulder."),
+        ("b3", "gull and bell",
+         "A gull cries overhead while the "
+         "boat bell rings twice."),
+        ("b4", "wide settle",
+         "The camera settles wide as harbour "
+         "lamps fade into morning.")]
+    return [{"id": bid, "label": label,
+             "text": text}
+            for bid, label, text in rows]
+
+
+def _beatweave_checks_demo():
+    rows = [
+        ("c1", "b1", "lighting", "done", "high",
+         "sara", "Dawn light spills"),
+        ("c2", "b1", "props", "done", "high",
+         "mina", "brass lantern"),
+        ("c3", "b2", "wardrobe", "accepted",
+         "medium", "mina", "burgundy coat"),
+        ("c4", "b2", "blocking", "done",
+         "medium", "omar", "crosses the wet stones"),
+        ("c5", "b3", "sound", "done", "high",
+         "sara", "boat bell rings twice"),
+        ("c6", "b3", "props", "accepted", "low",
+         "omar", "boat bell"),
+        ("c7", "b4", "camera", "done", "medium",
+         "omar", "camera settles wide"),
+        ("c8", "b4", "lighting", "accepted",
+         "low", "sara", "harbour lamps fade"),
+        ("c9", "b1", "camera", "accepted", "low",
+         "omar", "over the harbour"),
+        ("c10", "b3", "blocking", "accepted",
+         "low", "mina", "gull cries overhead")]
+    return [{"id": cid, "beat": beat,
+             "department": dept, "status": status,
+             "severity": severity, "owner": owner,
+             "evidence": evidence}
+            for cid, beat, dept, status, severity,
+            owner, evidence in rows]
+
+
+def _beatweave_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "the harbour wakes at dawn"},
+            {"start_s": 6, "end_s": 12,
+             "text": "every line tells a story"}]
+
+
+def _beatweave_kwargs_demo(bundle):
+    return {"departments": bundle["departments"],
+            "required_departments":
+                bundle["required_departments"],
+            "captions": bundle["captions"]}
+
+
+
+def _beatweave_bundle(**over):
+    bundle = {"board": {"name": "beatweave-demo"},
+              "licence": "contract-only",
+              "title": "beatweave-demo",
+              "beats": _beatweave_beats_demo(),
+              "checks": _beatweave_checks_demo(),
+              "duration_s": 12.0,
+              "departments": ["props", "lighting",
+                              "blocking",
+                              "wardrobe", "sound",
+                              "camera"],
+              "required_departments": ["props",
+                                       "lighting",
+                                       "sound"],
+              "captions": _beatweave_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = beatweave_compile(
+            bundle["title"], bundle["beats"],
+            bundle["checks"], bundle["duration_s"],
+            **_beatweave_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_beatweave():
+    return {"plan": beatweave_plan(
+        _beatweave_bundle())}
+
+
+def bad_beatweave():
+    return {"plan": beatweave_plan(
+        _beatweave_bundle(licence="Apache-2.0",
+                          captions=[]))}
+
+
+def warn_beatweave():
+    checks = _beatweave_checks_demo()
+    checks[-1]["status"] = "rejected"
+    return {"plan": beatweave_plan(
+        _beatweave_bundle(checks=checks))}
+
+
+def _draw_beatweave_sheet(good):
+    """Beat weave sheet + guarantees."""
+    import io
+    bundle = _beatweave_bundle()
+    strip = Image.open(io.BytesIO(
+        beatweave_png_bytes(
+            "beatweave-demo",
+            _beatweave_beats_demo(),
+            _beatweave_checks_demo(), 12.0,
+            **_beatweave_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in BEATWEAVE_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -32477,7 +32623,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 157
+    assert _fc_src.count("return _gate_report(") == 158
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -32737,7 +32883,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 148
+    assert _gt_src.count("return _gate_text(") == 149
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -33025,7 +33171,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 136
+    assert _gp_src.count("return _gate_plan(") == 137
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -33427,7 +33573,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 136
+    assert _gc_src.count("return _gate_check(") == 137
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -33839,8 +33985,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 154
-    assert _ga_src.count("errors_first=True") == 90
+    assert _ga_src.count("return _gate_apply_accepted(") == 155
+    assert _ga_src.count("errors_first=True") == 91
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -34291,7 +34437,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 136
+    assert _ge_src.count("return _gate_evaluate(") == 137
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -34754,7 +34900,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 156
+    assert _gcov_src.count("return _gate_coverage(") == 157
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -34808,7 +34954,8 @@ def main():
                             "boardclock_coverage",
                             "axisline_coverage",
                             "boardtable_coverage",
-                            "assetgrid_coverage")
+                            "assetgrid_coverage",
+                            "beatweave_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -35305,8 +35452,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 89
-    assert _gfn_src.count("return _gate_normalise(") == 80
+        "add = _gate_finding_adder_declared(findings)") == 90
+    assert _gfn_src.count("return _gate_normalise(") == 81
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -36288,7 +36435,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 154
+        "return _gate_apply_accepted(") == 155
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -39849,6 +39996,129 @@ def main():
         OUT_DIR, "film_assetgrid_sheet.png")
     agr_sheet_img.save(agr_sheet_path)
     print("assetgrid sheet:", agr_sheet_path)
+    # 201. Beatweave beat continuity weave gate
+    # (Shotweave, Devpost listing published
+    # 2026-11-24, Apache-2.0 per listing; house
+    # pattern contract only, host and AI
+    # outside, no code or text copied): 2-8
+    # scene beats, continuity checks per
+    # department, every check quoting evidence
+    # that actually appears in its beat.
+    # Missing evidence, unchecked beats, a
+    # required department without coverage and
+    # open high-severity checks block;
+    # uncovered departments and rejected
+    # checks warn.
+    bwv_good = good_beatweave()
+    bwv_bad = bad_beatweave()
+    bwv_warn = warn_beatweave()
+    for label, bundle in (("good", bwv_good),
+                          ("bad", bwv_bad),
+                          ("warn", bwv_warn)):
+        print("beatweave", label,
+              beatweave_text(
+                  bundle["plan"]).splitlines()[0])
+    assert beatweave_check(bwv_good["plan"])["ok"]
+    assert beatweave_check(
+        bwv_good["plan"])["warnings"] == 0
+    assert beatweave_check(bwv_bad["plan"])["errors"] == 2
+    assert beatweave_check(bwv_warn["plan"])["ok"]
+    bwv_rendered = bwv_good["plan"]["rendered"]
+    assert bwv_rendered["stats"]["beats"] == 4
+    assert bwv_rendered["stats"]["checks"] == 10
+    assert bwv_rendered["stats"]["departments"] == 6
+    assert bwv_rendered["stats"][
+        "covered_departments"] == 6
+    assert bwv_rendered["stats"]["done_checks"] == 5
+    assert bwv_rendered["stats"][
+        "accepted_checks"] == 5
+    assert bwv_rendered["stats"]["open_high"] == []
+    assert bwv_rendered["stats"][
+        "evidence_missing"] == []
+    assert bwv_rendered["stats"]["ship_ready"]
+    assert bwv_rendered["stats"][
+        "caption_coverage"] == 1.0
+    bwv_bundle = _beatweave_bundle()
+    bwv_at = beatweave_at(
+        "beatweave-demo", _beatweave_beats_demo(),
+        _beatweave_checks_demo(), 12.0, "b1",
+        **_beatweave_kwargs_demo(bwv_bundle))
+    assert bwv_at["beat"]["label"] == "dawn harbour"
+    assert bwv_at["rollup"]["checks"] == 3
+    bwv_reports = {
+        "good": beatweave_report(bwv_good["plan"]),
+        "bad": beatweave_report(bwv_bad["plan"]),
+        "warn": beatweave_report(bwv_warn["plan"]),
+        "at_b1": bwv_at}
+    bwv_report_path = os.path.join(
+        OUT_DIR, "film_beatweave_report.json")
+    with open(bwv_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(bwv_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("beatweave report:", bwv_report_path)
+    bwv_demo_path = os.path.join(
+        OUT_DIR, "film_beatweave_demo.json")
+    with open(bwv_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(bwv_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("beatweave demo:", bwv_demo_path)
+    bwv_svg_path = os.path.join(
+        OUT_DIR, "film_beatweave_sheet.svg")
+    with open(bwv_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(beatweave_svg_text(
+            "beatweave-demo",
+            _beatweave_beats_demo(),
+            _beatweave_checks_demo(), 12.0,
+            **_beatweave_kwargs_demo(bwv_bundle)))
+    print("beatweave svg:", bwv_svg_path)
+    bwv_chapters_path = os.path.join(
+        OUT_DIR, "film_beatweave_chapters.txt")
+    with open(bwv_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(beatweave_chapters_text(
+            "beatweave-demo",
+            _beatweave_beats_demo(),
+            _beatweave_checks_demo(), 12.0,
+            **_beatweave_kwargs_demo(bwv_bundle)))
+    print("beatweave chapters:", bwv_chapters_path)
+    bwv_manifest_path = os.path.join(
+        OUT_DIR, "film_beatweave_manifest.txt")
+    with open(bwv_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(beatweave_manifest_text(
+            "beatweave-demo",
+            _beatweave_beats_demo(),
+            _beatweave_checks_demo(), 12.0,
+            **_beatweave_kwargs_demo(bwv_bundle)))
+    print("beatweave manifest:", bwv_manifest_path)
+    bwv_export_path = os.path.join(
+        OUT_DIR, "film_beatweave_export.json")
+    with open(bwv_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(beatweave_export_json_text(
+            "beatweave-demo",
+            _beatweave_beats_demo(),
+            _beatweave_checks_demo(), 12.0,
+            **_beatweave_kwargs_demo(bwv_bundle)))
+    print("beatweave export:", bwv_export_path)
+    bwv_csv_path = os.path.join(
+        OUT_DIR, "film_beatweave_export.csv")
+    with open(bwv_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(beatweave_export_csv_text(
+            "beatweave-demo",
+            _beatweave_beats_demo(),
+            _beatweave_checks_demo(), 12.0,
+            **_beatweave_kwargs_demo(bwv_bundle)))
+    print("beatweave export csv:", bwv_csv_path)
+    bwv_sheet_img = _draw_beatweave_sheet(bwv_good)
+    bwv_sheet_path = os.path.join(
+        OUT_DIR, "film_beatweave_sheet.png")
+    bwv_sheet_img.save(bwv_sheet_path)
+    print("beatweave sheet:", bwv_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -40245,7 +40515,11 @@ def main():
                  agr_report_path, agr_demo_path,
                  agr_svg_path, agr_chapters_path,
                  agr_manifest_path, agr_export_path,
-                 agr_csv_path, agr_sheet_path):
+                 agr_csv_path, agr_sheet_path,
+                 bwv_report_path, bwv_demo_path,
+                 bwv_svg_path, bwv_chapters_path,
+                 bwv_manifest_path, bwv_export_path,
+                 bwv_csv_path, bwv_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
