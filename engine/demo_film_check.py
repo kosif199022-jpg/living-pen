@@ -983,6 +983,17 @@ from film_check import (
     inkstudio_report,
     inkstudio_text,
     INKSTUDIO_GUARANTEES,
+    tooncraft_compile,
+    tooncraft_at,
+    tooncraft_png_bytes,
+    tooncraft_svg_text,
+    tooncraft_chapters_text,
+    tooncraft_manifest_text,
+    tooncraft_plan,
+    tooncraft_check,
+    tooncraft_report,
+    tooncraft_text,
+    TOONCRAFT_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -19742,6 +19753,109 @@ def _draw_inkstudio_sheet(good):
     return img
 
 
+def _tooncraft_symbols_demo():
+    return [{"id": "torso", "label": "torso",
+             "width": 200, "height": 300},
+            {"id": "arm", "label": "arm", "width": 60,
+             "height": 180, "pivot_x": 0.5,
+             "pivot_y": 0.1}]
+
+
+def _tooncraft_bones_demo():
+    return [{"id": "spine", "parent": None,
+             "length": 200, "rest_angle_deg": -90,
+             "symbol": "torso", "min_deg": -120,
+             "max_deg": -60},
+            {"id": "upper", "parent": "spine",
+             "length": 150, "rest_angle_deg": 60,
+             "symbol": "arm", "min_deg": 0,
+             "max_deg": 120},
+            {"id": "fore", "parent": "upper",
+             "length": 130, "rest_angle_deg": 20,
+             "symbol": "arm", "min_deg": -10,
+             "max_deg": 90}]
+
+
+def _tooncraft_poses_demo():
+    return [{"t": 0, "label": "rest",
+             "angles": {"spine": -90, "upper": 60,
+                        "fore": 20}},
+            {"t": 2, "label": "wave",
+             "angles": {"spine": -80, "upper": 30,
+                        "fore": 60}},
+            {"t": 4, "label": "rest",
+             "angles": {"spine": -90, "upper": 60,
+                        "fore": 20}}]
+
+
+def _tooncraft_captions_demo():
+    return [{"start_s": i * 2, "end_s": i * 2 + 2,
+             "text": "wave the arm"}
+            for i in range(2)]
+
+
+def _tooncraft_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "Apache-2.0",
+              "title": "dawn-demo",
+              "symbols": _tooncraft_symbols_demo(),
+              "bones": _tooncraft_bones_demo(),
+              "poses": _tooncraft_poses_demo(),
+              "duration_s": 4.0, "fps": 12,
+              "captions": _tooncraft_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = tooncraft_compile(
+            bundle["title"], bundle["symbols"],
+            bundle["bones"], bundle["poses"],
+            bundle["duration_s"], fps=bundle["fps"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_tooncraft():
+    return {"plan": tooncraft_plan(_tooncraft_bundle())}
+
+
+def bad_tooncraft():
+    poses = _tooncraft_poses_demo()
+    poses[-1] = dict(poses[-1], t=9)
+    return {"plan": tooncraft_plan(
+        _tooncraft_bundle(licence="GPL-3.0",
+                          poses=poses))}
+
+
+def warn_tooncraft():
+    symbols = _tooncraft_symbols_demo()
+    for item in symbols:
+        item["label"] = ""
+    return {"plan": tooncraft_plan(
+        _tooncraft_bundle(symbols=symbols))}
+
+
+def _draw_tooncraft_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(tooncraft_png_bytes(
+        "dawn-demo", _tooncraft_symbols_demo(),
+        _tooncraft_bones_demo(),
+        _tooncraft_poses_demo(), 4.0,
+        fps=12, captions=_tooncraft_captions_demo())))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in TOONCRAFT_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -27095,7 +27209,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 117
+    assert _fc_src.count("return _gate_report(") == 118
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -27355,7 +27469,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 108
+    assert _gt_src.count("return _gate_text(") == 109
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -27643,7 +27757,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 96
+    assert _gp_src.count("return _gate_plan(") == 97
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -28045,7 +28159,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 96
+    assert _gc_src.count("return _gate_check(") == 97
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -28457,8 +28571,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 88
-    assert _ga_src.count("errors_first=True") == 48
+    assert _ga_src.count("return _gate_apply_accepted(") == 89
+    assert _ga_src.count("errors_first=True") == 49
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -28909,7 +29023,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 96
+    assert _ge_src.count("return _gate_evaluate(") == 97
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -29372,7 +29486,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 116
+    assert _gcov_src.count("return _gate_coverage(") == 117
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -29386,7 +29500,8 @@ def main():
                           "undostack_coverage",
                           "cursorloop_coverage",
                           "textzoom_coverage",
-                          "inkstudio_coverage")
+                          "inkstudio_coverage",
+                          "tooncraft_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -29883,8 +29998,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 49
-    assert _gfn_src.count("return _gate_normalise(") == 40
+        "add = _gate_finding_adder_declared(findings)") == 50
+    assert _gfn_src.count("return _gate_normalise(") == 41
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -30169,6 +30284,98 @@ def main():
         OUT_DIR, "film_inkstudio_sheet.png")
     ink_sheet_img.save(ink_sheet_path)
     print("inkstudio sheet:", ink_sheet_path)
+    # 159. Tooncraft symbol/bone cel gate
+    # (tooncraft Apache-2.0 per listing, contract
+    # only): declared symbols/bones/poses compiled
+    # per frame by forward kinematics.
+    tc_good = good_tooncraft()
+    tc_bad = bad_tooncraft()
+    tc_warn = warn_tooncraft()
+    for label, bundle in (("good", tc_good),
+                          ("bad", tc_bad),
+                          ("warn", tc_warn)):
+        print("tooncraft", label,
+              tooncraft_text(
+                  bundle["plan"]).splitlines()[0])
+    assert tooncraft_check(tc_good["plan"])["ok"]
+    assert tooncraft_check(
+        tc_good["plan"])["warnings"] == 0
+    assert tooncraft_check(tc_bad["plan"])["errors"] == 2
+    assert tooncraft_check(tc_warn["plan"])["ok"]
+    tc_rendered = tc_good["plan"]["rendered"]
+    assert tc_rendered["stats"]["symbols"] == 2
+    assert tc_rendered["stats"]["bones"] == 3
+    assert tc_rendered["stats"]["poses"] == 3
+    assert tc_rendered["stats"]["frames"] == 48
+    assert tc_rendered["stats"]["max_depth"] == 2
+    assert tc_rendered["stats"]["end_effectors"] == \
+        ["fore"]
+    assert tc_rendered["stats"]["symbol_reuse"] == \
+        {"torso": 1, "arm": 2}
+    assert tc_rendered["stats"][
+        "joint_violation_count"] == 0
+    assert tc_rendered["stats"][
+        "caption_coverage"] == 1.0
+    tc_at = tooncraft_at(
+        "dawn-demo", _tooncraft_symbols_demo(),
+        _tooncraft_bones_demo(),
+        _tooncraft_poses_demo(), 4.0, 1.0, fps=12,
+        captions=_tooncraft_captions_demo())
+    assert tc_at["frame"] == 12
+    assert tc_at["end_effectors"]["fore"] == \
+        [1222.337815, 244.342919]
+    tc_reports = {
+        "good": tooncraft_report(tc_good["plan"]),
+        "bad": tooncraft_report(tc_bad["plan"]),
+        "warn": tooncraft_report(tc_warn["plan"]),
+        "at_1_0": tc_at,
+    }
+    tc_report_path = os.path.join(
+        OUT_DIR, "film_tooncraft_report.json")
+    with open(tc_report_path, "w", encoding="utf-8") as fh:
+        json.dump(tc_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("tooncraft report:", tc_report_path)
+    tc_demo_path = os.path.join(
+        OUT_DIR, "film_tooncraft_demo.json")
+    with open(tc_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(tc_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("tooncraft demo:", tc_demo_path)
+    tc_svg_path = os.path.join(
+        OUT_DIR, "film_tooncraft_dawn.svg")
+    with open(tc_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(tooncraft_svg_text(
+            "dawn-demo", _tooncraft_symbols_demo(),
+            _tooncraft_bones_demo(),
+            _tooncraft_poses_demo(), 4.0,
+            fps=12, captions=_tooncraft_captions_demo()))
+    print("tooncraft svg:", tc_svg_path)
+    tc_chapters_path = os.path.join(
+        OUT_DIR, "film_tooncraft_chapters.txt")
+    with open(tc_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(tooncraft_chapters_text(
+            "dawn-demo", _tooncraft_symbols_demo(),
+            _tooncraft_bones_demo(),
+            _tooncraft_poses_demo(), 4.0,
+            fps=12, captions=_tooncraft_captions_demo()))
+    print("tooncraft chapters:", tc_chapters_path)
+    tc_manifest_path = os.path.join(
+        OUT_DIR, "film_tooncraft_manifest.txt")
+    with open(tc_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(tooncraft_manifest_text(
+            "dawn-demo", _tooncraft_symbols_demo(),
+            _tooncraft_bones_demo(),
+            _tooncraft_poses_demo(), 4.0,
+            fps=12, captions=_tooncraft_captions_demo()))
+    print("tooncraft manifest:", tc_manifest_path)
+    tc_sheet_img = _draw_tooncraft_sheet(tc_good)
+    tc_sheet_path = os.path.join(
+        OUT_DIR, "film_tooncraft_sheet.png")
+    tc_sheet_img.save(tc_sheet_path)
+    print("tooncraft sheet:", tc_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -30431,7 +30638,10 @@ def main():
                  tz_manifest_path, tz_sheet_path,
                  ink_report_path, ink_demo_path,
                  ink_svg_path, ink_chapters_path,
-                 ink_manifest_path, ink_sheet_path):
+                 ink_manifest_path, ink_sheet_path,
+                 tc_report_path, tc_demo_path,
+                 tc_svg_path, tc_chapters_path,
+                 tc_manifest_path, tc_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
