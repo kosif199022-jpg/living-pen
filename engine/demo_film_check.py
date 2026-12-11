@@ -1599,6 +1599,19 @@ from film_check import (
     actlock_report,
     actlock_text,
     ACTLOCK_GUARANTEES,
+    isostory_compile,
+    isostory_at,
+    isostory_png_bytes,
+    isostory_svg_text,
+    isostory_chapters_text,
+    isostory_manifest_text,
+    isostory_export_json_text,
+    isostory_export_csv_text,
+    isostory_plan,
+    isostory_check,
+    isostory_report,
+    isostory_text,
+    ISOSTORY_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -26562,6 +26575,120 @@ def _draw_actlock_sheet(good):
         y += 26
     return img
 
+
+def _isostory_actors_demo():
+    return [
+        {"id": "user", "label": "User", "kind": "user",
+         "gx": 0, "gy": 1, "height": 0},
+        {"id": "api", "label": "API", "kind": "service",
+         "gx": 2, "gy": 1, "height": 1},
+        {"id": "db", "label": "Store", "kind": "store",
+         "gx": 4, "gy": 1, "height": 0},
+        {"id": "jobs", "label": "Queue", "kind": "queue",
+         "gx": 2, "gy": 3, "height": 0}]
+
+
+def _isostory_steps_demo():
+    rows = [
+        ("s1", 1, 0, 3, "user", "api", "request"),
+        ("s2", 2, 3, 6, "api", "db", "query"),
+        ("s3", 3, 6, 9, "api", "jobs", "enqueue"),
+        ("s4", 4, 9, 12, "jobs", "api", "done")]
+    return [{"id": sid, "label": msg, "order": order,
+             "start_s": start, "end_s": end,
+             "from": src, "to": dst, "message": msg,
+             "narration": "the " + msg + " travels",
+             "metric": "12ms",
+             "metric_source": "demo trace",
+             "motion": "animated"}
+            for sid, order, start, end, src, dst, msg
+            in rows]
+
+
+def _isostory_probes_demo():
+    return [{"t_s": 1.5, "expect_step": "s1"},
+            {"t_s": 7.5, "expect_step": "s3"},
+            {"t_s": 12.0, "expect_step": "s4"}]
+
+
+def _isostory_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "a request travels to the store"},
+            {"start_s": 6, "end_s": 12,
+             "text": "the queue answers when done"}]
+
+
+def _isostory_kwargs_demo(bundle):
+    return {"diagram": bundle["diagram"],
+            "view": bundle["view"],
+            "layout": bundle["layout"],
+            "reduced_motion": bundle["reduced_motion"],
+            "flows": bundle["flows"],
+            "probes": bundle["probes"],
+            "captions": bundle["captions"]}
+
+
+def _isostory_bundle(**over):
+    bundle = {"board": {"name": "isostory-demo"},
+              "licence": "contract-only",
+              "title": "isostory-demo",
+              "actors": _isostory_actors_demo(),
+              "steps": _isostory_steps_demo(),
+              "duration_s": 12.0,
+              "diagram": "flowchart", "view": "iso",
+              "layout": "phone",
+              "reduced_motion": False, "flows": [],
+              "probes": _isostory_probes_demo(),
+              "captions": _isostory_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = isostory_compile(
+            bundle["title"], bundle["actors"],
+            bundle["steps"], bundle["duration_s"],
+            **_isostory_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_isostory():
+    return {"plan": isostory_plan(_isostory_bundle())}
+
+
+def bad_isostory():
+    return {"plan": isostory_plan(
+        _isostory_bundle(licence="MIT", captions=[]))}
+
+
+def warn_isostory():
+    actors = _isostory_actors_demo()
+    actors[-1]["label"] = ""
+    return {"plan": isostory_plan(
+        _isostory_bundle(actors=actors))}
+
+
+def _draw_isostory_sheet(good):
+    """Isostory sheet + guarantees."""
+    import io
+    bundle = _isostory_bundle()
+    strip = Image.open(io.BytesIO(
+        isostory_png_bytes(
+            "isostory-demo", _isostory_actors_demo(),
+            _isostory_steps_demo(), 12.0,
+            **_isostory_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in ISOSTORY_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -33915,7 +34042,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 167
+    assert _fc_src.count("return _gate_report(") == 168
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -34175,7 +34302,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 158
+    assert _gt_src.count("return _gate_text(") == 159
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -34463,7 +34590,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 146
+    assert _gp_src.count("return _gate_plan(") == 147
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -34865,7 +34992,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 146
+    assert _gc_src.count("return _gate_check(") == 147
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -35277,8 +35404,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 164
-    assert _ga_src.count("errors_first=True") == 100
+    assert _ga_src.count("return _gate_apply_accepted(") == 165
+    assert _ga_src.count("errors_first=True") == 101
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -35729,7 +35856,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 146
+    assert _ge_src.count("return _gate_evaluate(") == 147
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -36192,7 +36319,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 166
+    assert _gcov_src.count("return _gate_coverage(") == 167
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -36256,7 +36383,8 @@ def main():
                             "scrubqa_coverage",
                             "liveface_coverage",
                             "keeplist_coverage",
-                            "actlock_coverage")
+                            "actlock_coverage",
+                            "isostory_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -36753,8 +36881,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 99
-    assert _gfn_src.count("return _gate_normalise(") == 90
+        "add = _gate_finding_adder_declared(findings)") == 100
+    assert _gfn_src.count("return _gate_normalise(") == 91
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -37736,7 +37864,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 164
+        "return _gate_apply_accepted(") == 165
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -42526,6 +42654,123 @@ def main():
         OUT_DIR, "film_actlock_sheet.png")
     al_sheet_img.save(al_sheet_path)
     print("actlock sheet:", al_sheet_path)
+    # 211. Isostory isometric diagram-story contract
+    # gate (Felix140/tritone, MIT per listing, 6 stars;
+    # text in, animated isometric diagrams out: actors
+    # on an isometric floor, steps and travelling
+    # messages, narration, metrics, Mermaid flowchart/
+    # architecture/sankey in 3D or flat, reduced
+    # motion, phone/chat layout, SVG SMIL embed; house
+    # pattern contract only, host outside, no code or
+    # text copied): computed projection, reachability
+    # and sankey-conservation checks.
+    iso_good = good_isostory()
+    iso_bad = bad_isostory()
+    iso_warn = warn_isostory()
+    for label, bundle in (("good", iso_good),
+                          ("bad", iso_bad),
+                          ("warn", iso_warn)):
+        print("isostory", label,
+              isostory_text(
+                  bundle["plan"]).splitlines()[0])
+    assert isostory_check(iso_good["plan"])["ok"]
+    assert isostory_check(
+        iso_good["plan"])["warnings"] == 0
+    assert isostory_check(iso_bad["plan"])["errors"] == 2
+    assert isostory_check(iso_warn["plan"])["ok"]
+    assert isostory_check(
+        iso_warn["plan"])["warnings"] == 1
+    iso_rendered = iso_good["plan"]["rendered"]
+    assert iso_rendered["stats"]["actors"] == 4
+    assert iso_rendered["stats"]["steps"] == 4
+    assert iso_rendered["stats"]["reachable"] == 4
+    assert iso_rendered["stats"]["coverage"] == 1.0
+    assert iso_rendered["stats"]["ship_ready"]
+    assert iso_rendered["stats"][
+        "caption_coverage"] == 1.0
+    iso_bundle = _isostory_bundle()
+    iso_at = isostory_at(
+        "isostory-demo", _isostory_actors_demo(),
+        _isostory_steps_demo(), 12.0, 7.5,
+        **_isostory_kwargs_demo(iso_bundle))
+    assert iso_at["step"] == "s3"
+    assert iso_at["from"] == "api"
+    assert iso_at["to"] == "jobs"
+    assert iso_at["progress"] == 0.5
+    iso_again = isostory_at(
+        "isostory-demo", _isostory_actors_demo(),
+        _isostory_steps_demo(), 12.0, 7.5,
+        **_isostory_kwargs_demo(iso_bundle))
+    assert iso_again["sha256"] == iso_at["sha256"]
+    iso_reports = {
+        "good": isostory_report(iso_good["plan"]),
+        "bad": isostory_report(iso_bad["plan"]),
+        "warn": isostory_report(iso_warn["plan"]),
+        "at_7_5": iso_at}
+    iso_report_path = os.path.join(
+        OUT_DIR, "film_isostory_report.json")
+    with open(iso_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(iso_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("isostory report:", iso_report_path)
+    iso_demo_path = os.path.join(
+        OUT_DIR, "film_isostory_demo.json")
+    with open(iso_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(iso_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("isostory demo:", iso_demo_path)
+    iso_svg_path = os.path.join(
+        OUT_DIR, "film_isostory_sheet.svg")
+    with open(iso_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(isostory_svg_text(
+            "isostory-demo", _isostory_actors_demo(),
+            _isostory_steps_demo(), 12.0,
+            **_isostory_kwargs_demo(iso_bundle)))
+    print("isostory svg:", iso_svg_path)
+    iso_chapters_path = os.path.join(
+        OUT_DIR, "film_isostory_chapters.txt")
+    with open(iso_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(isostory_chapters_text(
+            "isostory-demo", _isostory_actors_demo(),
+            _isostory_steps_demo(), 12.0,
+            **_isostory_kwargs_demo(iso_bundle)))
+    print("isostory chapters:", iso_chapters_path)
+    iso_manifest_path = os.path.join(
+        OUT_DIR, "film_isostory_manifest.txt")
+    with open(iso_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(isostory_manifest_text(
+            "isostory-demo", _isostory_actors_demo(),
+            _isostory_steps_demo(), 12.0,
+            **_isostory_kwargs_demo(iso_bundle)))
+    print("isostory manifest:", iso_manifest_path)
+    iso_export_path = os.path.join(
+        OUT_DIR, "film_isostory_export.json")
+    with open(iso_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(isostory_export_json_text(
+            "isostory-demo", _isostory_actors_demo(),
+            _isostory_steps_demo(), 12.0,
+            **_isostory_kwargs_demo(iso_bundle)))
+    print("isostory export:", iso_export_path)
+    iso_csv_path = os.path.join(
+        OUT_DIR, "film_isostory_export.csv")
+    with open(iso_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(isostory_export_csv_text(
+            "isostory-demo", _isostory_actors_demo(),
+            _isostory_steps_demo(), 12.0,
+            **_isostory_kwargs_demo(iso_bundle)))
+    print("isostory export csv:", iso_csv_path)
+    iso_sheet_img = _draw_isostory_sheet(iso_good)
+    iso_sheet_path = os.path.join(
+        OUT_DIR, "film_isostory_sheet.png")
+    iso_sheet_img.save(iso_sheet_path)
+    print("isostory sheet:", iso_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
