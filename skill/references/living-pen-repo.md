@@ -4336,3 +4336,17 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 
 - **Upload:** @@UPLOAD@@
+
+## Scrubqa deterministic scrub-QA contract gate (dev-10min run 166, 2026-12-11 ~23:35 +03)
+
+- **Slice:** r1vak/motion-harness (MIT per aicrier listing — deterministic window.renderAt(t) time contract, seeded PRNG, 3x3 contact-sheet visual QA loop, 2x supersampled 60fps BT.709 MP4); house pattern contract-only, host outside, no code/text copied, claimed non-contract licence blocks. Grep-verified 0 hits for scrubqa/motion-harness in discovery log + engine before run; searched first — frameeval = pure frame evaluation, determinism/seek_t_contract adjacent, studio_review contact-sheet notes, none compiles the deterministic scrub-QA contract.
+
+- **Capability:** `scrubqa_compile`/`scrubqa_at` — sampled render-at times (id/label/t_s/seed/hash/repeat_hash/verdict/cell), repeat-hash identity (repeat must equal hash; wall_clock/random_unseeded block), rows x cols contact-sheet grid coverage exact (duplicate/uncovered/overflow block), per-cell pass/fail/pending verdicts (fail and pending block shipping), duplicate ids/times block, unsorted/sparse/unlabelled warn, probes {t_s,expect_sample} verified against computed nearest sample, export declaration fps/width/height/supersample>=1/colour_space bt709|srgb|bt2020 with computed render size + total frames; `scrubqa_at` deterministic active/nearest/cell/seed+t pseudo state, hashed, out-of-range refused; png/svg/chapters/manifest/export-json/export-csv + SCRUBQA_GUARANTEES (7) + plan/check/report/text/coverage via collapsed `_gate_*`; wired opt-in `scrubqa` into check_storyboard/check_report. Demo section 207: 9 samples, cells 9/9, pass 9, repeat matches 9, render 2160x3840 x2.0 bt709, 720 frames @60fps, probes 3/3, at 6.0s s4 cell 4 seed 104, captions 100% SHIPS 0/0; bad MIT+no captions 2 BLOCKED; warn unlabelled 1 warning SHIPS; sheet visually checked, no clipping/overlap.
+
+- **Proof:** `film_scrubqa_report.json` sha256 `9fbb4ced…` + demo `e631ac2f…` + svg `2fa9816c…` + chapters `bf8ffdf0…` + manifest `c2529122…` + export json `d50bd0df…` + csv `8661bab7…` + sheet `42a77651…` + 14 regenerated audit/deadcode proofs; all 22 proofs byte-identical build==skill==program (+program skill copy, verified by hash after demo runs in each tree).
+
+- **Tests:** check_v2 **2346/2346** all three trees (was 2323, 23 new; gate-plan 142->143, gate-report 163->164, gate-text 154->155, gate-check 142->143, gate-apply 160->161, gate-evaluate 142->143, errors_first 96->97, gate-coverage 162->163, gate-normalise 86->87, adder_declared 95->96; top_level_defs 2579->2601; film_check.py 123,381 lines, budget 124000 unchanged; deadcode source 5,019,099 chars < 5.1M budget (raised from 5.0M), dead 0/dup 0). py_compile clean; demo exit 0 all three trees.
+
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+
+- **Upload:** @@UPLOAD@@
