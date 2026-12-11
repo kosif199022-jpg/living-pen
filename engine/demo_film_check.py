@@ -1417,6 +1417,19 @@ from film_check import (
     revdeck_report,
     revdeck_text,
     REVDECK_GUARANTEES,
+    boardclock_compile,
+    boardclock_at,
+    boardclock_png_bytes,
+    boardclock_svg_text,
+    boardclock_chapters_text,
+    boardclock_manifest_text,
+    boardclock_export_json_text,
+    boardclock_export_csv_text,
+    boardclock_plan,
+    boardclock_check,
+    boardclock_report,
+    boardclock_text,
+    BOARDCLOCK_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -24551,6 +24564,137 @@ def _draw_revdeck_sheet(good):
 
 
 
+def _boardclock_shots_demo():
+    rows = [
+        ("s-open", "open the case", "teardown",
+         "open", "teardown"),
+        ("s-orbit", "orbit the shell", "orbit",
+         "open", "product"),
+        ("s-push", "push to the gear", "push_in",
+         "inside", "product"),
+        ("s-explode", "explode the stack", "explode",
+         "inside", "teardown"),
+        ("s-assemble", "assemble it back", "assemble",
+         "close", "teardown"),
+        ("s-recap", "recap the parts", "recap",
+         "close", "product")]
+    return [{"id": sid, "label": label, "kind": kind,
+             "order": index + 1,
+             "start_s": index * 2, "end_s": index * 2 + 2,
+             "chapter": chapter, "template": template}
+            for index, (sid, label, kind, chapter,
+                        template) in enumerate(rows)]
+
+
+def _boardclock_labels_demo():
+    return [{"id": "l-%s" % row["id"][2:],
+             "shot": row["id"],
+             "text": row["label"], "part": "part-%s"
+             % row["id"][2:], "anchor": "pin",
+             "start_s": row["start_s"] + 0.25,
+             "end_s": row["end_s"] - 0.25}
+            for row in _boardclock_shots_demo()]
+
+
+def _boardclock_narration_demo():
+    return [{"id": "n-%s" % row["id"][2:],
+             "shot": row["id"], "take": "take-1",
+             "text": row["label"],
+             "start_s": row["start_s"] + 0.1,
+             "end_s": row["end_s"] - 0.1}
+            for row in _boardclock_shots_demo()]
+
+
+def _boardclock_renders_demo():
+    return [{"id": "r-%s" % row["id"][2:],
+             "shot": row["id"],
+             "board_revision": "b7c1",
+             "status": "rendered"}
+            for row in _boardclock_shots_demo()]
+
+
+def _boardclock_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "the board is the film clock"},
+            {"start_s": 6, "end_s": 12,
+             "text": "nothing renders before approval"}]
+
+
+def _boardclock_kwargs_demo(bundle):
+    return {"captions": bundle["captions"],
+            "approved_revision":
+                bundle["approved_revision"]}
+
+
+
+def _boardclock_bundle(**over):
+    bundle = {"board": {"name": "boardclock-demo"},
+              "licence": "contract-only",
+              "title": "boardclock-demo",
+              "shots": _boardclock_shots_demo(),
+              "labels": _boardclock_labels_demo(),
+              "narration": _boardclock_narration_demo(),
+              "renders": _boardclock_renders_demo(),
+              "duration_s": 12.0,
+              "approved_revision": "b7c1",
+              "captions": _boardclock_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = boardclock_compile(
+            bundle["title"], bundle["shots"],
+            bundle["labels"], bundle["narration"],
+            bundle["renders"], bundle["duration_s"],
+            **_boardclock_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_boardclock():
+    return {"plan": boardclock_plan(
+        _boardclock_bundle())}
+
+
+def bad_boardclock():
+    return {"plan": boardclock_plan(
+        _boardclock_bundle(licence="MIT",
+                           captions=[]))}
+
+
+def warn_boardclock():
+    shots = _boardclock_shots_demo()
+    for row in shots:
+        row["label"] = ""
+    return {"plan": boardclock_plan(
+        _boardclock_bundle(shots=shots))}
+
+
+def _draw_boardclock_sheet(good):
+    """Shot columns + render lanes + guarantees."""
+    import io
+    bundle = _boardclock_bundle()
+    strip = Image.open(io.BytesIO(
+        boardclock_png_bytes(
+            "boardclock-demo",
+            _boardclock_shots_demo(),
+            _boardclock_labels_demo(),
+            _boardclock_narration_demo(),
+            _boardclock_renders_demo(), 12.0,
+            **_boardclock_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in BOARDCLOCK_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -31904,7 +32048,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 153
+    assert _fc_src.count("return _gate_report(") == 154
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -32164,7 +32308,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 144
+    assert _gt_src.count("return _gate_text(") == 145
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -32452,7 +32596,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 132
+    assert _gp_src.count("return _gate_plan(") == 133
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -32854,7 +32998,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 132
+    assert _gc_src.count("return _gate_check(") == 133
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -33266,8 +33410,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 150
-    assert _ga_src.count("errors_first=True") == 86
+    assert _ga_src.count("return _gate_apply_accepted(") == 151
+    assert _ga_src.count("errors_first=True") == 87
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -33718,7 +33862,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 132
+    assert _ge_src.count("return _gate_evaluate(") == 133
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -34181,7 +34325,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 152
+    assert _gcov_src.count("return _gate_coverage(") == 153
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -34231,7 +34375,8 @@ def main():
                             "slatelog_coverage",
                             "contmem_coverage",
                             "stepbill_coverage",
-                            "revdeck_coverage")
+                            "revdeck_coverage",
+                            "boardclock_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -34728,8 +34873,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 85
-    assert _gfn_src.count("return _gate_normalise(") == 76
+        "add = _gate_finding_adder_declared(findings)") == 86
+    assert _gfn_src.count("return _gate_normalise(") == 77
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -35711,7 +35856,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 150
+        "return _gate_apply_accepted(") == 151
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -38765,6 +38910,135 @@ def main():
         OUT_DIR, "film_revdeck_sheet.png")
     rd_sheet_img.save(rd_sheet_path)
     print("revdeck sheet:", rd_sheet_path)
+    # 197. Boardclock storyboard-as-clock teardown
+    # explainer gate (zeative/motion-educator, MIT
+    # per listing; house pattern keeps contract
+    # only, host outside, no code or text copied):
+    # the drawn board is the film clock, pinned
+    # labels inside their shot, one-take narration
+    # cut to the board, renders bound to the
+    # approved board revision, chapter rail read
+    # from the board. Gaps, stale renders and
+    # unrendered shots block; extra takes warn.
+    bc_good = good_boardclock()
+    bc_bad = bad_boardclock()
+    bc_warn = warn_boardclock()
+    for label, bundle in (("good", bc_good),
+                          ("bad", bc_bad),
+                          ("warn", bc_warn)):
+        print("boardclock", label,
+              boardclock_text(
+                  bundle["plan"]).splitlines()[0])
+    assert boardclock_check(bc_good["plan"])["ok"]
+    assert boardclock_check(
+        bc_good["plan"])["warnings"] == 0
+    assert boardclock_check(bc_bad["plan"])["errors"] == 2
+    assert boardclock_check(bc_warn["plan"])["ok"]
+    bc_rendered = bc_good["plan"]["rendered"]
+    assert bc_rendered["stats"]["shots"] == 6
+    assert bc_rendered["stats"]["labels"] == 6
+    assert bc_rendered["stats"]["narration"] == 6
+    assert bc_rendered["stats"]["renders"] == 6
+    assert bc_rendered["stats"]["chapter_count"] == 3
+    assert bc_rendered["stats"]["board_coverage"] == 1.0
+    assert bc_rendered["stats"]["one_take"]
+    assert bc_rendered["stats"]["export_ready"] == 6
+    assert bc_rendered["stats"]["ship_ready"]
+    assert bc_rendered["stats"][
+        "caption_coverage"] == 1.0
+    bc_bundle = _boardclock_bundle()
+    bc_at = boardclock_at(
+        "boardclock-demo", _boardclock_shots_demo(),
+        _boardclock_labels_demo(),
+        _boardclock_narration_demo(),
+        _boardclock_renders_demo(), 12.0, "s-explode",
+        **_boardclock_kwargs_demo(bc_bundle))
+    assert bc_at["shot"]["chapter"] == "inside"
+    assert bc_at["shot"]["bound"]
+    bc_reports = {
+        "good": boardclock_report(bc_good["plan"]),
+        "bad": boardclock_report(bc_bad["plan"]),
+        "warn": boardclock_report(bc_warn["plan"]),
+        "at_s_explode": bc_at}
+    bc_report_path = os.path.join(
+        OUT_DIR, "film_boardclock_report.json")
+    with open(bc_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(bc_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("boardclock report:", bc_report_path)
+    bc_demo_path = os.path.join(
+        OUT_DIR, "film_boardclock_demo.json")
+    with open(bc_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(bc_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("boardclock demo:", bc_demo_path)
+    bc_svg_path = os.path.join(
+        OUT_DIR, "film_boardclock_sheet.svg")
+    with open(bc_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(boardclock_svg_text(
+            "boardclock-demo",
+            _boardclock_shots_demo(),
+            _boardclock_labels_demo(),
+            _boardclock_narration_demo(),
+            _boardclock_renders_demo(), 12.0,
+            **_boardclock_kwargs_demo(bc_bundle)))
+    print("boardclock svg:", bc_svg_path)
+    bc_chapters_path = os.path.join(
+        OUT_DIR, "film_boardclock_chapters.txt")
+    with open(bc_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(boardclock_chapters_text(
+            "boardclock-demo",
+            _boardclock_shots_demo(),
+            _boardclock_labels_demo(),
+            _boardclock_narration_demo(),
+            _boardclock_renders_demo(), 12.0,
+            **_boardclock_kwargs_demo(bc_bundle)))
+    print("boardclock chapters:", bc_chapters_path)
+    bc_manifest_path = os.path.join(
+        OUT_DIR, "film_boardclock_manifest.txt")
+    with open(bc_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(boardclock_manifest_text(
+            "boardclock-demo",
+            _boardclock_shots_demo(),
+            _boardclock_labels_demo(),
+            _boardclock_narration_demo(),
+            _boardclock_renders_demo(), 12.0,
+            **_boardclock_kwargs_demo(bc_bundle)))
+    print("boardclock manifest:", bc_manifest_path)
+    bc_export_path = os.path.join(
+        OUT_DIR, "film_boardclock_export.json")
+    with open(bc_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(boardclock_export_json_text(
+            "boardclock-demo",
+            _boardclock_shots_demo(),
+            _boardclock_labels_demo(),
+            _boardclock_narration_demo(),
+            _boardclock_renders_demo(), 12.0,
+            **_boardclock_kwargs_demo(bc_bundle)))
+    print("boardclock export:", bc_export_path)
+    bc_csv_path = os.path.join(
+        OUT_DIR, "film_boardclock_export.csv")
+    with open(bc_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(boardclock_export_csv_text(
+            "boardclock-demo",
+            _boardclock_shots_demo(),
+            _boardclock_labels_demo(),
+            _boardclock_narration_demo(),
+            _boardclock_renders_demo(), 12.0,
+            **_boardclock_kwargs_demo(bc_bundle)))
+    print("boardclock export csv:", bc_csv_path)
+    bc_sheet_img = _draw_boardclock_sheet(bc_good)
+    bc_sheet_path = os.path.join(
+        OUT_DIR, "film_boardclock_sheet.png")
+    bc_sheet_img.save(bc_sheet_path)
+    print("boardclock sheet:", bc_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -39149,7 +39423,11 @@ def main():
                  rd_report_path, rd_demo_path,
                  rd_svg_path, rd_chapters_path,
                  rd_manifest_path, rd_export_path,
-                 rd_csv_path, rd_sheet_path):
+                 rd_csv_path, rd_sheet_path,
+                 bc_report_path, bc_demo_path,
+                 bc_svg_path, bc_chapters_path,
+                 bc_manifest_path, bc_export_path,
+                 bc_csv_path, bc_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
