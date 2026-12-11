@@ -29296,8 +29296,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 95
-    assert _ga_src.count("errors_first=True") == 55
+    assert _ga_src.count("return _gate_apply_accepted(") == 121
+    assert _ga_src.count("errors_first=True") == 57
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -31696,6 +31696,68 @@ def main():
         OUT_DIR, "film_vecavatar_sheet.png")
     va_sheet_img.save(va_sheet_path)
     print("vecavatar sheet:", va_sheet_path)
+    # 167. Audit run 126: the last 26 copied
+    # *_apply_accepted waiver-filter bodies (24 legacy
+    # noun-wording gates + deadcode/tinyvoca
+    # errors-first) collapsed into _gate_apply_accepted
+    # via its new noun parameter; prove one
+    # implementation, zero dead/duplicates, and all 26
+    # functions byte-identical over 5 cases each to
+    # before the collapse (battery hash captured
+    # pre-collapse).
+    import film_check as _gl_fc
+    _gl_src = open(os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "film_check.py"), encoding="utf-8").read()
+    _gl_audit = dead_code_audit(
+        _gl_src, module="film_check")
+    assert _gl_src.count(
+        "return _gate_apply_accepted(") == 121
+    assert _gl_src.count("accepted, noun=") == 24
+    assert _gl_src.count("def _gate_apply_accepted(") == 1
+    assert _gl_audit["dead_count"] == 0
+    assert _gl_audit["duplicate_count"] == 0
+    _gl_raw = [
+        {"code": "b-code", "severity": "error",
+         "message": "m1", "hint": "h", "guarantee": "g"},
+        {"code": "a-code", "severity": "warning",
+         "message": "m2", "hint": "h", "guarantee": "g"},
+        {"code": "c-code", "severity": "error",
+         "message": "m3", "hint": "h", "guarantee": "g"}]
+    _gl_final, _gl_waived = \
+        _gl_fc._ship_gate_apply_accepted(
+            _gl_raw,
+            [{"code": "b-code", "reason": "ok"},
+             {"code": "zz", "reason": "ok"},
+             {"code": "c-code"}])
+    assert _gl_waived == ["b-code"]
+    assert _gl_final[2]["message"] == (
+        "accepted code 'zz' matches no finding on "
+        "this delivery")
+    gl_audit_path = os.path.join(
+        OUT_DIR,
+        "film_gate_apply_accepted_legacy_audit_"
+        "report.json")
+    with open(gl_audit_path, "w", encoding="utf-8") as fh:
+        json.dump({
+            "legacy_delegates": 26,
+            "noun_gates": 24,
+            "errors_first_gates": 2,
+            "implementations": 1,
+            "lines_before": 81715,
+            "lines_after": _gl_src.count("\n"),
+            "lines_saved": 81715 - _gl_src.count("\n"),
+            "dead_count": _gl_audit["dead_count"],
+            "duplicate_count":
+                _gl_audit["duplicate_count"],
+            "top_level_defs": _gl_audit["top_level_defs"],
+            "battery_cases": 5,
+            "battery_sha256": (
+                "a7071aacdd980a935e74e61f731b192e169bd50eb"
+                "33118e38f29b49bcac9ff67"),
+        }, fh, indent=2, ensure_ascii=False)
+    print("gate apply_accepted legacy audit:",
+          gl_audit_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -31980,7 +32042,8 @@ def main():
                  ws_manifest_path, ws_sheet_path,
                  va_report_path, va_demo_path,
                  va_svg_path, va_chapters_path,
-                 va_manifest_path, va_sheet_path):
+                 va_manifest_path, va_sheet_path,
+                 gl_audit_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

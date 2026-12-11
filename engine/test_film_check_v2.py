@@ -27213,8 +27213,8 @@ def _gate_apply_raw_t():
 def test_gate_apply_accepted_delegate_counts():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_apply_accepted(") == 95
-    assert src.count("errors_first=True") == 55
+    assert src.count("return _gate_apply_accepted(") == 121
+    assert src.count("errors_first=True") == 57
 
 
 def test_gate_apply_accepted_default_shape_exact():
@@ -27284,7 +27284,7 @@ def test_gate_apply_accepted_audit_clean():
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
     assert audit["top_level_defs"] == 1857
-    assert src.count("\n") == 81715
+    assert src.count("\n") == 81060
 
 
 def test_gate_evaluate_delegate_counts():
@@ -27343,7 +27343,7 @@ def test_gate_evaluate_audit_clean():
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
     assert audit["top_level_defs"] == 1857
-    assert src.count("\n") == 81715
+    assert src.count("\n") == 81060
 
 
 def test_gate_coverage_delegate_counts():
@@ -27426,7 +27426,7 @@ def test_gate_coverage_audit_clean():
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
     assert audit["top_level_defs"] == 1857
-    assert src.count("\n") == 81715
+    assert src.count("\n") == 81060
 
 
 from film_check import (suggestzoom_compile,
@@ -30667,7 +30667,113 @@ def test_gate_findings_normalise_audit_clean():
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
     assert audit["top_level_defs"] == 1857
-    assert src.count("\n") == 81715
+    assert src.count("\n") == 81060
+
+
+def test_gate_apply_accepted_legacy_delegate_counts():
+    # Audit run 126: the last 26 copied *_apply_accepted
+    # bodies (24 legacy noun gates + deadcode/tinyvoca
+    # errors-first) now delegate to _gate_apply_accepted.
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert src.count("return _gate_apply_accepted(") == 121
+    assert src.count("accepted, noun=") == 24
+    assert src.count("def _gate_apply_accepted(") == 1
+
+
+def test_gate_apply_accepted_legacy_wording_exact():
+    import film_check as fc
+    final, waived = fc._ship_gate_apply_accepted(
+        _gate_apply_raw_t(),
+        [{"code": "b-code", "reason": "ok"},
+         {"code": "zz", "reason": "ok"},
+         {"code": "c-code"}])
+    assert waived == ["b-code"]
+    assert [f["code"] for f in final] == [
+        "a-code", "c-code",
+        "ship-accept-unknown-code",
+        "ship-accept-no-reason"]
+    assert final[2]["message"] == (
+        "accepted code 'zz' matches no finding on "
+        "this delivery")
+    assert final[2]["hint"] == (
+        "accept only a finding this gate actually "
+        "raised, with its exact code")
+    assert final[3]["hint"] == (
+        "accept a finding only with its exact code "
+        "and a reason")
+    final, waived = fc._deadcode_apply_accepted(
+        _gate_apply_raw_t(),
+        [{"code": "b-code", "reason": "ok"},
+         {"code": "a-code", "reason": "ok"},
+         {"code": "zz", "reason": "ok"}])
+    assert waived == ["a-code", "b-code"]
+    assert [f["code"] for f in final] == [
+        "deadcode-accept-unknown-code", "c-code"]
+
+
+def test_gate_apply_accepted_legacy_battery_identical():
+    # 26 collapsed *_apply_accepted functions x 5 cases,
+    # byte-identical to the pre-collapse battery
+    # captured in audit run 126.
+    import copy
+    import hashlib
+    import json
+    import film_check as fc
+    names = [
+        "_ship_gate_apply_accepted",
+        "_export_check_apply_accepted",
+        "_two_view_apply_accepted",
+        "_style_kit_apply_accepted",
+        "_determinism_apply_accepted",
+        "_segment_sync_apply_accepted",
+        "_two_gate_apply_accepted",
+        "_seek_t_apply_accepted",
+        "_cartoon_timing_apply_accepted",
+        "_lip_sync_apply_accepted",
+        "_expression_sheet_apply_accepted",
+        "_avatar_package_apply_accepted",
+        "_viseme_track_apply_accepted",
+        "_project_bible_apply_accepted",
+        "_audio_health_apply_accepted",
+        "_word_alignment_apply_accepted",
+        "_loudnorm_job_apply_accepted",
+        "_tiled_upscale_apply_accepted",
+        "_palette_apply_accepted",
+        "_stitch_apply_accepted",
+        "_svg_export_apply_accepted",
+        "_texture_atlas_apply_accepted",
+        "_arap_apply_accepted",
+        "_morph_apply_accepted",
+        "_deadcode_apply_accepted",
+        "_tinyvoca_apply_accepted"]
+    cases = [None, [],
+             [{"code": "b-code", "reason": "ok"},
+              {"code": "a-code", "reason": "ok"},
+              {"code": "b-code", "reason": "dup"},
+              {"code": "zz", "reason": "ok"},
+              {"code": "c-code"}, "junk", None],
+             [{"code": "zz"},
+              {"code": None, "reason": "  "},
+              {"reason": "ok"}, 123],
+             [{"code": "c-code", "reason": " yes "}]]
+    blob = {}
+    for n in names:
+        res = []
+        for c in cases:
+            try:
+                res.append(repr(getattr(fc, n)(
+                    _gate_apply_raw_t(),
+                    copy.deepcopy(c))))
+            except Exception as exc:
+                res.append(type(exc).__name__
+                           + ":" + str(exc))
+        blob[n] = res
+    data = json.dumps(blob, sort_keys=True,
+                      ensure_ascii=False).encode("utf-8")
+    assert hashlib.sha256(data).hexdigest() == (
+        "a7071aacdd980a935e74e61f731b192e169bd50eb"
+        "33118e38f29b49bcac9ff67")
 
 
 
