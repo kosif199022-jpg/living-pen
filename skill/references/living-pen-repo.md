@@ -4002,3 +4002,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1500/1500** (was 1487, 13 new; gate-plan 97->98, gate-report 118->119, gate-text 109->110, gate-check 97->98, gate-apply 89->90, gate-evaluate 97->98, errors_first 49->50, gate-coverage 117->118, top_level_defs 1752->1770; film_check.py 77,050 lines, line budget 77000->78000, dead 0/dup 0), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Audit run 120 — gate accepted-waiver collapse (2026-12-11 ~05:35 +03)
+- **Slice:** every-6th audit/refactor: 65 copied font-QA-shape accepted-waiver loops in `*_normalise` (61 from the bundle, 4 from a declared sub-dict delivery/export/motion/kit) collapsed into one `_gate_accepted(source)`; names/sources/semantics preserved, film_check.py 77,050->76,805 lines (-245), top_level_defs 1770->1771, dead 0/dup 0, demo section 161.
+- **Proof:** `film_gate_accepted_audit_report.json` sha256 `f6191f69…` + 11 regenerated audit/deadcode proofs byte-identical build==skill==program; behaviour identity 65 functions x 5 cases byte-identical before/after, battery sha256 `708181e4…`.
+- **Tests:** check_v2 **1503/1503** (was 1500, 3 new), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
