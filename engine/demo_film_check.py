@@ -1222,6 +1222,19 @@ from film_check import (
     blockingroom_report,
     blockingroom_text,
     BLOCKINGROOM_GUARANTEES,
+    camdirector_compile,
+    camdirector_at,
+    camdirector_png_bytes,
+    camdirector_svg_text,
+    camdirector_chapters_text,
+    camdirector_manifest_text,
+    camdirector_track_json_text,
+    camdirector_track_csv_text,
+    camdirector_plan,
+    camdirector_check,
+    camdirector_report,
+    camdirector_text,
+    CAMDIRECTOR_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -22428,6 +22441,132 @@ def _draw_blockingroom_sheet(good):
     return img
 
 
+def _camdirector_stage_demo():
+    return [
+        {"id": "hero", "label": "hero on stage",
+         "position": [-1, 0, 0], "height": 1.7,
+         "radius": 0.35},
+        {"id": "partner", "label": "partner on stage",
+         "position": [1, 0, -0.5], "height": 1.65,
+         "radius": 0.35},
+        {"id": "table", "label": "table prop",
+         "position": [0, 0, -1], "height": 0.9,
+         "radius": 0.5}]
+
+
+def _camdirector_masks_demo():
+    return [
+        {"id": "wide", "label": "2.39 wide mask",
+         "aspect": "2.39:1", "inset": 0.05},
+        {"id": "vertical", "label": "9:16 vertical mask",
+         "aspect": "9:16", "inset": 0.05},
+        {"id": "square", "label": "1:1 square mask",
+         "aspect": 1.0, "inset": 0.05}]
+
+
+def _camdirector_shots_demo():
+    return [
+        {"id": "s1", "label": "wide push in",
+         "subjects": ["hero", "partner", "table"],
+         "masks": ["wide", "vertical"],
+         "duration_s": 3, "camera_keyframes": [
+             {"t": 0, "position": [0, 1.6, 9],
+              "look_at": [0, 0.9, 0], "focal_mm": 24,
+              "easing": "smooth"},
+             {"t": 3, "position": [0.5, 1.6, 7.5],
+              "look_at": [0, 0.9, 0],
+              "focal_mm": 28}]},
+        {"id": "s2", "label": "hero close move",
+         "subjects": ["hero"],
+         "masks": ["wide", "square"],
+         "duration_s": 3, "camera_keyframes": [
+             {"t": 0, "position": [2.2, 1.6, 6.5],
+              "look_at": [-1, 0.9, 0], "focal_mm": 32,
+              "easing": "ease_out"},
+             {"t": 1.5, "position": [1.9, 1.55, 6.2],
+              "look_at": [-1, 0.9, 0], "focal_mm": 36,
+              "easing": "smooth"},
+             {"t": 3, "position": [1.6, 1.6, 6],
+              "look_at": [-1, 0.9, 0],
+              "focal_mm": 40}]}]
+
+
+def _camdirector_captions_demo():
+    return [{"start_s": 0, "end_s": 3,
+             "text": "they meet on stage"},
+            {"start_s": 3, "end_s": 6,
+             "text": "camera moves closer now"}]
+
+
+def _camdirector_kwargs_demo(bundle):
+    return {"fps": bundle["fps"],
+            "captions": bundle["captions"]}
+
+
+def _camdirector_bundle(**over):
+    bundle = {"board": {"name": "director-demo"},
+              "licence": "contract-only",
+              "title": "director-demo",
+              "stage": _camdirector_stage_demo(),
+              "masks": _camdirector_masks_demo(),
+              "shots": _camdirector_shots_demo(),
+              "duration_s": 6.0, "fps": 24,
+              "captions": _camdirector_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = camdirector_compile(
+            bundle["title"], bundle["stage"],
+            bundle["masks"], bundle["shots"],
+            bundle["duration_s"],
+            **_camdirector_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_camdirector():
+    return {"plan": camdirector_plan(
+        _camdirector_bundle())}
+
+
+def bad_camdirector():
+    return {"plan": camdirector_plan(
+        _camdirector_bundle(licence="MIT",
+                            captions=[]))}
+
+
+def warn_camdirector():
+    stage = _camdirector_stage_demo()
+    for row in stage:
+        row["label"] = ""
+    return {"plan": camdirector_plan(
+        _camdirector_bundle(stage=stage))}
+
+
+def _draw_camdirector_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _camdirector_bundle()
+    strip = Image.open(io.BytesIO(
+        camdirector_png_bytes(
+            "director-demo", _camdirector_stage_demo(),
+            _camdirector_masks_demo(),
+            _camdirector_shots_demo(), 6.0,
+            **_camdirector_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in CAMDIRECTOR_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -29782,7 +29921,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 138
+    assert _fc_src.count("return _gate_report(") == 139
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -30042,7 +30181,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 129
+    assert _gt_src.count("return _gate_text(") == 130
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -30330,7 +30469,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 117
+    assert _gp_src.count("return _gate_plan(") == 118
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -30732,7 +30871,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 117
+    assert _gc_src.count("return _gate_check(") == 118
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -31144,8 +31283,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 135
-    assert _ga_src.count("errors_first=True") == 71
+    assert _ga_src.count("return _gate_apply_accepted(") == 136
+    assert _ga_src.count("errors_first=True") == 72
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -31596,7 +31735,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 117
+    assert _ge_src.count("return _gate_evaluate(") == 118
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -32059,7 +32198,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 137
+    assert _gcov_src.count("return _gate_coverage(") == 138
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -32094,7 +32233,8 @@ def main():
                           "blockout_coverage",
                           "bonedry_coverage",
                           "claudepxl_coverage",
-                          "blockingroom_coverage")
+                          "blockingroom_coverage",
+                            "camdirector_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -32591,8 +32731,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 70
-    assert _gfn_src.count("return _gate_normalise(") == 61
+        "add = _gate_finding_adder_declared(findings)") == 71
+    assert _gfn_src.count("return _gate_normalise(") == 62
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -33574,7 +33714,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 135
+        "return _gate_apply_accepted(") == 136
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -34922,6 +35062,120 @@ def main():
         OUT_DIR, "film_blockingroom_sheet.png")
     br_sheet_img.save(br_sheet_path)
     print("blockingroom sheet:", br_sheet_path)
+    # 182. Camdirector 3d-previs camera-director gate
+    # (ideasglow/ideasglow-studio licence unverified,
+    # contract only): stage coordinates, eased camera
+    # keyframes with focal_mm, multi-aspect framing
+    # masks with subject containment and a per-frame
+    # camera-track JSON/CSV export.
+    cd_good = good_camdirector()
+    cd_bad = bad_camdirector()
+    cd_warn = warn_camdirector()
+    for label, bundle in (("good", cd_good),
+                          ("bad", cd_bad),
+                          ("warn", cd_warn)):
+        print("camdirector", label,
+              camdirector_text(
+                  bundle["plan"]).splitlines()[0])
+    assert camdirector_check(cd_good["plan"])["ok"]
+    assert camdirector_check(
+        cd_good["plan"])["warnings"] == 0
+    assert camdirector_check(cd_bad["plan"])["errors"] == 2
+    assert camdirector_check(cd_warn["plan"])["ok"]
+    cd_rendered = cd_good["plan"]["rendered"]
+    assert cd_rendered["stats"]["stage"] == 3
+    assert cd_rendered["stats"]["masks"] == 3
+    assert cd_rendered["stats"]["shots"] == 2
+    assert cd_rendered["stats"]["keyframes"] == 5
+    assert cd_rendered["stats"]["total_frames"] == 144
+    assert cd_rendered["stats"]["out_of_mask"] == []
+    assert cd_rendered["stats"]["out_of_frame"] == []
+    assert cd_rendered["stats"][
+        "caption_coverage"] == 1.0
+    assert cd_rendered["stats"][
+        "min_mask_margin"] == 0.02631
+    cd_bundle = _camdirector_bundle()
+    cd_at = camdirector_at(
+        "director-demo", _camdirector_stage_demo(),
+        _camdirector_masks_demo(),
+        _camdirector_shots_demo(), 6.0, 4.0,
+        **_camdirector_kwargs_demo(cd_bundle))
+    assert cd_at["shot"] == "s2"
+    assert cd_at["focal_mm"] == 35.555556
+    cd_reports = {
+        "good": camdirector_report(cd_good["plan"]),
+        "bad": camdirector_report(cd_bad["plan"]),
+        "warn": camdirector_report(cd_warn["plan"]),
+        "at_4s": cd_at}
+    cd_report_path = os.path.join(
+        OUT_DIR, "film_camdirector_report.json")
+    with open(cd_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(cd_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("camdirector report:", cd_report_path)
+    cd_demo_path = os.path.join(
+        OUT_DIR, "film_camdirector_demo.json")
+    with open(cd_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(cd_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("camdirector demo:", cd_demo_path)
+    cd_svg_path = os.path.join(
+        OUT_DIR, "film_camdirector_stage.svg")
+    with open(cd_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(camdirector_svg_text(
+            "director-demo", _camdirector_stage_demo(),
+            _camdirector_masks_demo(),
+            _camdirector_shots_demo(), 6.0,
+            **_camdirector_kwargs_demo(cd_bundle)))
+    print("camdirector svg:", cd_svg_path)
+    cd_chapters_path = os.path.join(
+        OUT_DIR, "film_camdirector_chapters.txt")
+    with open(cd_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(camdirector_chapters_text(
+            "director-demo", _camdirector_stage_demo(),
+            _camdirector_masks_demo(),
+            _camdirector_shots_demo(), 6.0,
+            **_camdirector_kwargs_demo(cd_bundle)))
+    print("camdirector chapters:", cd_chapters_path)
+    cd_manifest_path = os.path.join(
+        OUT_DIR, "film_camdirector_manifest.txt")
+    with open(cd_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(camdirector_manifest_text(
+            "director-demo", _camdirector_stage_demo(),
+            _camdirector_masks_demo(),
+            _camdirector_shots_demo(), 6.0,
+            **_camdirector_kwargs_demo(cd_bundle)))
+    print("camdirector manifest:", cd_manifest_path)
+    cd_track_path = os.path.join(
+        OUT_DIR, "film_camdirector_track.json")
+    with open(cd_track_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(camdirector_track_json_text(
+            "director-demo", _camdirector_stage_demo(),
+            _camdirector_masks_demo(),
+            _camdirector_shots_demo(), 6.0,
+            **_camdirector_kwargs_demo(cd_bundle)))
+    print("camdirector track:", cd_track_path)
+    cd_csv_path = os.path.join(
+        OUT_DIR, "film_camdirector_track.csv")
+    with open(cd_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(camdirector_track_csv_text(
+            "director-demo", _camdirector_stage_demo(),
+            _camdirector_masks_demo(),
+            _camdirector_shots_demo(), 6.0,
+            **_camdirector_kwargs_demo(cd_bundle)))
+    print("camdirector track csv:", cd_csv_path)
+    cd_sheet_img = _draw_camdirector_sheet(cd_good)
+    cd_sheet_path = os.path.join(
+        OUT_DIR, "film_camdirector_sheet.png")
+    cd_sheet_img.save(cd_sheet_path)
+    print("camdirector sheet:", cd_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -35250,7 +35504,11 @@ def main():
                  br_report_path, br_demo_path,
                  br_svg_path, br_chapters_path,
                  br_manifest_path, br_shotlist_path,
-                 br_csv_path, br_sheet_path):
+                 br_csv_path, br_sheet_path,
+                 cd_report_path, cd_demo_path,
+                 cd_svg_path, cd_chapters_path,
+                 cd_manifest_path, cd_track_path,
+                 cd_csv_path, cd_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
