@@ -1313,6 +1313,19 @@ from film_check import (
     gitboard_report,
     gitboard_text,
     GITBOARD_GUARANTEES,
+    xsheet_compile,
+    xsheet_at,
+    xsheet_png_bytes,
+    xsheet_svg_text,
+    xsheet_chapters_text,
+    xsheet_manifest_text,
+    xsheet_frames_json_text,
+    xsheet_frames_csv_text,
+    xsheet_plan,
+    xsheet_check,
+    xsheet_report,
+    xsheet_text,
+    XSHEET_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -23362,6 +23375,130 @@ def _draw_gitboard_sheet(good):
     return img
 
 
+def _xsheet_layers_demo():
+    return [
+        {"id": "hero", "label": "hero layer",
+         "drawings": ["h1", "h2", "h3", "h4", "h5", "h6"]},
+        {"id": "bg", "label": "background layer",
+         "drawings": ["b1", "b2", "b3"]},
+        {"id": "fx", "label": "effects layer",
+         "drawings": ["f1", "f2", "f3"]}]
+
+
+def _xsheet_segments_demo():
+    return [
+        {"id": "s1", "label": "hero walk in",
+         "layer": "hero", "kind": "sequence",
+         "spacing": "thirds", "start_s": 0, "end_s": 4,
+         "step": 2, "drawings": ["h1", "h2", "h3", "h4"]},
+        {"id": "s2", "label": "hero swing cycle",
+         "layer": "hero", "kind": "cycle",
+         "mode": "swing", "start_s": 4, "end_s": 8,
+         "step": 2, "drawings": ["h3", "h4", "h5", "h6"]},
+        {"id": "s3", "label": "hero boil settle",
+         "layer": "hero", "kind": "boil", "seed": 7,
+         "start_s": 8, "end_s": 12, "step": 3,
+         "drawings": ["h1", "h2", "h3"]},
+        {"id": "s4", "label": "bg pan in", "layer": "bg",
+         "kind": "sequence", "start_s": 0, "end_s": 6,
+         "step": 3, "drawings": ["b1", "b2", "b3"],
+         "modifiers": {"pegbar": [12, 0]}},
+        {"id": "s5", "label": "bg swing drift",
+         "layer": "bg", "kind": "cycle", "mode": "swing",
+         "start_s": 6, "end_s": 12, "step": 3,
+         "drawings": ["b1", "b2", "b3"],
+         "modifiers": {"pegbar": [-6, 2]}},
+        {"id": "s6", "label": "fx tween in", "layer": "fx",
+         "kind": "tween", "spacing": "halves",
+         "start_s": 0, "end_s": 4, "step": 1,
+         "drawings": ["f1", "f2"]},
+        {"id": "s7", "label": "fx loop stretched",
+         "layer": "fx", "kind": "cycle", "mode": "loop",
+         "start_s": 4, "end_s": 8, "step": 2,
+         "drawings": ["f1", "f2", "f3"],
+         "modifiers": {"repeat": 2, "reverse": True,
+                       "time_stretch": 1.5}},
+        {"id": "s8", "label": "fx hold out", "layer": "fx",
+         "kind": "hold", "start_s": 8, "end_s": 10,
+         "step": 1, "drawings": ["f3"]},
+        {"id": "s9", "label": "fx mirror tail",
+         "layer": "fx", "kind": "sequence",
+         "start_s": 10, "end_s": 12, "step": 2,
+         "drawings": ["f1", "f2", "f3"],
+         "modifiers": {"mirror": True}}]
+
+
+def _xsheet_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "hero crosses the quiet square"},
+            {"start_s": 6, "end_s": 12,
+             "text": "lantern light follows them home"}]
+
+
+def _xsheet_kwargs_demo(bundle):
+    return {"fps": bundle["fps"],
+            "captions": bundle["captions"],
+            "max_hold_frames": bundle["max_hold_frames"]}
+
+
+def _xsheet_bundle(**over):
+    bundle = {"sheet": {"name": "sheet-demo"},
+              "licence": "contract-only",
+              "title": "sheet-demo",
+              "layers": _xsheet_layers_demo(),
+              "segments": _xsheet_segments_demo(),
+              "duration_s": 12.0, "fps": 24,
+              "captions": _xsheet_captions_demo(),
+              "max_hold_frames": 48,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = xsheet_compile(
+            bundle["title"], bundle["layers"],
+            bundle["segments"], bundle["duration_s"],
+            **_xsheet_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_xsheet():
+    return {"plan": xsheet_plan(_xsheet_bundle())}
+
+
+def bad_xsheet():
+    return {"plan": xsheet_plan(
+        _xsheet_bundle(licence="MIT", captions=[]))}
+
+
+def warn_xsheet():
+    layers = _xsheet_layers_demo()
+    for row in layers:
+        row["label"] = ""
+    return {"plan": xsheet_plan(
+        _xsheet_bundle(layers=layers))}
+
+
+def _draw_xsheet_sheet(good):
+    """Exposure sheet + guarantees."""
+    import io
+    bundle = _xsheet_bundle()
+    strip = Image.open(io.BytesIO(
+        xsheet_png_bytes(
+            "sheet-demo", _xsheet_layers_demo(),
+            _xsheet_segments_demo(), 12.0,
+            **_xsheet_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in XSHEET_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
 
 
 def main():
@@ -30717,7 +30854,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 145
+    assert _fc_src.count("return _gate_report(") == 146
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -30977,7 +31114,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 136
+    assert _gt_src.count("return _gate_text(") == 137
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -31265,7 +31402,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 124
+    assert _gp_src.count("return _gate_plan(") == 125
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -31667,7 +31804,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 124
+    assert _gc_src.count("return _gate_check(") == 125
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -32079,8 +32216,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 142
-    assert _ga_src.count("errors_first=True") == 78
+    assert _ga_src.count("return _gate_apply_accepted(") == 143
+    assert _ga_src.count("errors_first=True") == 79
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -32531,7 +32668,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 124
+    assert _ge_src.count("return _gate_evaluate(") == 125
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -32994,7 +33131,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 144
+    assert _gcov_src.count("return _gate_coverage(") == 145
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -33036,7 +33173,8 @@ def main():
                             "reelcue_coverage",
                             "eventsfx_coverage",
                             "motionenergy_coverage",
-                            "gitboard_coverage")
+                            "gitboard_coverage",
+                            "xsheet_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -33533,8 +33671,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 77
-    assert _gfn_src.count("return _gate_normalise(") == 68
+        "add = _gate_finding_adder_declared(findings)") == 78
+    assert _gfn_src.count("return _gate_normalise(") == 69
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -34516,7 +34654,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 142
+        "return _gate_apply_accepted(") == 143
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -36631,6 +36769,114 @@ def main():
         OUT_DIR, "film_gitboard_sheet.png")
     gb_sheet_img.save(gb_sheet_path)
     print("gitboard sheet:", gb_sheet_path)
+    # 189. Xsheet exposure-sheet gate
+    # (bestrroi.media xsheet MIT per project post
+    # 2026-12-08, licence not LICENSE-audited; house
+    # pattern keeps contract only, host outside, no
+    # code copied): compact multi-layer timing expands
+    # into a concrete per-frame drawing map — holds,
+    # ones/twos/threes, cycle loop/swing, seeded boil,
+    # tween spacing charts, modifiers, pegbar moves.
+    xs_good = good_xsheet()
+    xs_bad = bad_xsheet()
+    xs_warn = warn_xsheet()
+    for label, bundle in (("good", xs_good),
+                          ("bad", xs_bad),
+                          ("warn", xs_warn)):
+        print("xsheet", label,
+              xsheet_text(
+                  bundle["plan"]).splitlines()[0])
+    assert xsheet_check(xs_good["plan"])["ok"]
+    assert xsheet_check(
+        xs_good["plan"])["warnings"] == 0
+    assert xsheet_check(xs_bad["plan"])["errors"] == 2
+    assert xsheet_check(xs_warn["plan"])["ok"]
+    xs_rendered = xs_good["plan"]["rendered"]
+    assert xs_rendered["stats"]["layers"] == 3
+    assert xs_rendered["stats"]["segments"] == 9
+    assert xs_rendered["stats"]["total_frames"] == 288
+    assert len(xs_rendered["stats"][
+        "drawings_used"]) == 12
+    assert xs_rendered["stats"]["longest_hold"] == 48
+    assert xs_rendered["stats"][
+        "caption_coverage"] == 1.0
+    xs_bundle = _xsheet_bundle()
+    xs_at = xsheet_at(
+        "sheet-demo", _xsheet_layers_demo(),
+        _xsheet_segments_demo(), 12.0, 5.0,
+        **_xsheet_kwargs_demo(xs_bundle))
+    assert xs_at["frame"] == 120
+    assert xs_at["layers"]["hero"] == "h3"
+    assert xs_at["layers"]["bg"] == "b3"
+    xs_reports = {
+        "good": xsheet_report(xs_good["plan"]),
+        "bad": xsheet_report(xs_bad["plan"]),
+        "warn": xsheet_report(xs_warn["plan"]),
+        "at_5s": xs_at}
+    xs_report_path = os.path.join(
+        OUT_DIR, "film_xsheet_report.json")
+    with open(xs_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(xs_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("xsheet report:", xs_report_path)
+    xs_demo_path = os.path.join(
+        OUT_DIR, "film_xsheet_demo.json")
+    with open(xs_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(xs_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("xsheet demo:", xs_demo_path)
+    xs_svg_path = os.path.join(
+        OUT_DIR, "film_xsheet_sheet.svg")
+    with open(xs_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(xsheet_svg_text(
+            "sheet-demo", _xsheet_layers_demo(),
+            _xsheet_segments_demo(), 12.0,
+            **_xsheet_kwargs_demo(xs_bundle)))
+    print("xsheet svg:", xs_svg_path)
+    xs_chapters_path = os.path.join(
+        OUT_DIR, "film_xsheet_chapters.txt")
+    with open(xs_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(xsheet_chapters_text(
+            "sheet-demo", _xsheet_layers_demo(),
+            _xsheet_segments_demo(), 12.0,
+            **_xsheet_kwargs_demo(xs_bundle)))
+    print("xsheet chapters:", xs_chapters_path)
+    xs_manifest_path = os.path.join(
+        OUT_DIR, "film_xsheet_manifest.txt")
+    with open(xs_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(xsheet_manifest_text(
+            "sheet-demo", _xsheet_layers_demo(),
+            _xsheet_segments_demo(), 12.0,
+            **_xsheet_kwargs_demo(xs_bundle)))
+    print("xsheet manifest:", xs_manifest_path)
+    xs_frames_path = os.path.join(
+        OUT_DIR, "film_xsheet_frames.json")
+    with open(xs_frames_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(xsheet_frames_json_text(
+            "sheet-demo", _xsheet_layers_demo(),
+            _xsheet_segments_demo(), 12.0,
+            **_xsheet_kwargs_demo(xs_bundle)))
+    print("xsheet frames:", xs_frames_path)
+    xs_csv_path = os.path.join(
+        OUT_DIR, "film_xsheet_frames.csv")
+    with open(xs_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(xsheet_frames_csv_text(
+            "sheet-demo", _xsheet_layers_demo(),
+            _xsheet_segments_demo(), 12.0,
+            **_xsheet_kwargs_demo(xs_bundle)))
+    print("xsheet frames csv:", xs_csv_path)
+    xs_sheet_img = _draw_xsheet_sheet(xs_good)
+    xs_sheet_path = os.path.join(
+        OUT_DIR, "film_xsheet_sheet.png")
+    xs_sheet_img.save(xs_sheet_path)
+    print("xsheet sheet:", xs_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -36987,7 +37233,11 @@ def main():
                  gb_report_path, gb_demo_path,
                  gb_svg_path, gb_chapters_path,
                  gb_manifest_path, gb_ledger_path,
-                 gb_csv_path, gb_sheet_path):
+                 gb_csv_path, gb_sheet_path,
+                 xs_report_path, xs_demo_path,
+                 xs_svg_path, xs_chapters_path,
+                 xs_manifest_path, xs_frames_path,
+                 xs_csv_path, xs_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
