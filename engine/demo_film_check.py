@@ -1521,6 +1521,19 @@ from film_check import (
     frameeval_report,
     frameeval_text,
     FRAMEEVAL_GUARANTEES,
+    rigbridge_compile,
+    rigbridge_at,
+    rigbridge_png_bytes,
+    rigbridge_svg_text,
+    rigbridge_chapters_text,
+    rigbridge_manifest_text,
+    rigbridge_export_json_text,
+    rigbridge_export_csv_text,
+    rigbridge_plan,
+    rigbridge_check,
+    rigbridge_report,
+    rigbridge_text,
+    RIGBRIDGE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -25717,6 +25730,200 @@ def _draw_frameeval_sheet(good):
     return img
 
 
+def _rigbridge_bones_demo():
+    def bone(iid, label, parent, length,
+             rotation=0):
+        return {"id": iid, "label": label,
+                "parent": parent,
+                "length": length,
+                "rotation": rotation}
+    return [
+        bone("root", "root", None, 0),
+        bone("hips", "hips", "root", 40),
+        bone("spine", "spine", "hips", 60),
+        bone("chest", "chest", "spine", 50),
+        bone("head", "head", "chest", 30),
+        bone("arm_l", "left arm", "chest", 45, -20),
+        bone("hand_l", "left hand", "arm_l", 35),
+        bone("arm_r", "right arm", "chest", 45, 20),
+        bone("hand_r", "right hand", "arm_r", 35),
+        bone("leg_l", "left leg", "hips", 70, 5),
+        bone("foot_l", "left foot", "leg_l", 40),
+        bone("leg_r", "right leg", "hips", 70, -5),
+        bone("foot_r", "right foot", "leg_r", 40)]
+
+
+def _rigbridge_slots_demo():
+    def slot(iid, label, bone_ref, attachment,
+             draw_order):
+        return {"id": iid, "label": label,
+                "bone": bone_ref,
+                "attachment": attachment,
+                "draw_order": draw_order}
+    return [
+        slot("torso", "torso slot", "chest",
+             "shirt", 0),
+        slot("head_slot", "head slot", "head",
+             "face", 1),
+        slot("hand_l_slot", "left hand slot",
+             "hand_l", "glove_l", 2),
+        slot("hand_r_slot", "right hand slot",
+             "hand_r", "glove_r", 3),
+        slot("foot_l_slot", "left foot slot",
+             "foot_l", "boot_l", 4),
+        slot("foot_r_slot", "right foot slot",
+             "foot_r", "boot_r", 5)]
+
+
+def _rigbridge_skins_demo():
+    slots = ["torso", "head_slot", "hand_l_slot",
+             "hand_r_slot", "foot_l_slot",
+             "foot_r_slot"]
+    return [
+        {"id": "default", "label": "default skin",
+         "attachments": {
+             "torso": "shirt", "head_slot": "face",
+             "hand_l_slot": "glove_l",
+             "hand_r_slot": "glove_r",
+             "foot_l_slot": "boot_l",
+             "foot_r_slot": "boot_r"}},
+        {"id": "alt", "label": "alt skin",
+         "attachments": {
+             slot: slot + "_alt" for slot in slots}}]
+
+
+def _rigbridge_animations_demo():
+    def key(bone_ref, time_s, rotation=0, x=0, y=0):
+        return {"bone": bone_ref, "time_s": time_s,
+                "rotation": rotation, "x": x, "y": y}
+    return [
+        {"id": "walk", "label": "walk cycle",
+         "duration_s": 4.0, "keys": [
+             key("hips", 0), key("hips", 2, x=10, y=-4),
+             key("hips", 4, x=20),
+             key("leg_l", 0, 25),
+             key("leg_l", 2, -25),
+             key("leg_l", 4, 25),
+             key("leg_r", 0, -25),
+             key("leg_r", 2, 25),
+             key("leg_r", 4, -25),
+             key("arm_l", 0, -10),
+             key("arm_l", 4, 10)]},
+        {"id": "wave", "label": "wave",
+         "duration_s": 3.0, "skin": "alt",
+         "keys": [
+             key("arm_r", 0, 20),
+             key("arm_r", 1.5, -140),
+             key("arm_r", 3, 20),
+             key("head", 0), key("head", 3, 8)]}]
+
+
+def _rigbridge_probes_demo():
+    return [
+        {"animation": "walk", "time_s": 1.0,
+         "expect_bones": {
+             "leg_l": {"rotation": 0.0},
+             "hips": {"x": 5.0, "y": -2.0}}},
+        {"animation": "wave", "time_s": 1.5,
+         "expect_bones": {
+             "arm_r": {"rotation": -140.0}}},
+        {"animation": "walk", "frame": 60,
+         "expect_bones": {
+             "leg_l": {"rotation": -25.0}}}]
+
+
+def _rigbridge_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "the harbour wakes at dawn"},
+            {"start_s": 6, "end_s": 12,
+             "text": "every line tells a story"}]
+
+
+def _rigbridge_kwargs_demo(bundle):
+    return {"format": bundle["format"],
+            "project_format": bundle["project_format"],
+            "atlas": bundle["atlas"],
+            "probes": bundle["probes"],
+            "captions": bundle["captions"],
+            "fps": bundle["fps"],
+            "width": bundle["width"],
+            "height": bundle["height"]}
+
+
+
+def _rigbridge_bundle(**over):
+    bundle = {"board": {"name": "rigbridge-demo"},
+              "licence": "contract-only",
+              "title": "rigbridge-demo",
+              "bones": _rigbridge_bones_demo(),
+              "slots": _rigbridge_slots_demo(),
+              "skins": _rigbridge_skins_demo(),
+              "animations":
+                  _rigbridge_animations_demo(),
+              "duration_s": 12.0,
+              "format": "spine_json",
+              "project_format": "bone-2d",
+              "atlas": "hero.atlas",
+              "probes": _rigbridge_probes_demo(),
+              "captions": _rigbridge_captions_demo(),
+              "fps": 30, "width": 1080,
+              "height": 1920,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = rigbridge_compile(
+            bundle["title"], bundle["bones"],
+            bundle["slots"], bundle["skins"],
+            bundle["animations"],
+            bundle["duration_s"],
+            **_rigbridge_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_rigbridge():
+    return {"plan": rigbridge_plan(
+        _rigbridge_bundle())}
+
+
+def bad_rigbridge():
+    return {"plan": rigbridge_plan(
+        _rigbridge_bundle(licence="MIT",
+                          captions=[]))}
+
+
+def warn_rigbridge():
+    bones = _rigbridge_bones_demo()
+    bones[-1]["label"] = ""
+    return {"plan": rigbridge_plan(
+        _rigbridge_bundle(bones=bones))}
+
+
+def _draw_rigbridge_sheet(good):
+    """Rigbridge sheet + guarantees."""
+    import io
+    bundle = _rigbridge_bundle()
+    strip = Image.open(io.BytesIO(
+        rigbridge_png_bytes(
+            "rigbridge-demo",
+            _rigbridge_bones_demo(),
+            _rigbridge_slots_demo(),
+            _rigbridge_skins_demo(),
+            _rigbridge_animations_demo(), 12.0,
+            **_rigbridge_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in RIGBRIDGE_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -33071,7 +33278,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 161
+    assert _fc_src.count("return _gate_report(") == 162
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -33331,7 +33538,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 152
+    assert _gt_src.count("return _gate_text(") == 153
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -33619,7 +33826,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 140
+    assert _gp_src.count("return _gate_plan(") == 141
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -34021,7 +34228,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 140
+    assert _gc_src.count("return _gate_check(") == 141
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -34433,8 +34640,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 158
-    assert _ga_src.count("errors_first=True") ==94
+    assert _ga_src.count("return _gate_apply_accepted(") == 159
+    assert _ga_src.count("errors_first=True") ==95
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -34885,7 +35092,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 140
+    assert _ge_src.count("return _gate_evaluate(") == 141
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -35348,7 +35555,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 160
+    assert _gcov_src.count("return _gate_coverage(") == 161
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -35406,7 +35613,8 @@ def main():
                             "beatweave_coverage",
                             "flabridge_coverage",
                             "codeframe_coverage",
-                            "frameeval_coverage")
+                            "frameeval_coverage",
+                            "rigbridge_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -35903,8 +36111,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 93
-    assert _gfn_src.count("return _gate_normalise(") ==84
+        "add = _gate_finding_adder_declared(findings)") == 94
+    assert _gfn_src.count("return _gate_normalise(") ==85
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -36886,7 +37094,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 158
+        "return _gate_apply_accepted(") == 159
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -40942,6 +41150,155 @@ def main():
         OUT_DIR, "film_frameeval_sheet.png")
     fe_sheet_img.save(fe_sheet_path)
     print("frameeval sheet:", fe_sheet_path)
+    # 205. Rigbridge skeletal interchange
+    # contract gate (iamgatz/Bone-2D, MIT;
+    # browser 2D skeletal editor, Spine export
+    # checked against the runtime, DragonBones
+    # import, onion skins, auto-rig; house
+    # pattern contract only, host outside, no
+    # code or text copied): declared bone
+    # hierarchy with one root and computed
+    # depth, slots with unique draw order,
+    # skins naming declared slots, animation
+    # keys interpolating into a deterministic
+    # pose, declared export format and atlas,
+    # probes verified against the pose.
+    rb_good = good_rigbridge()
+    rb_bad = bad_rigbridge()
+    rb_warn = warn_rigbridge()
+    for label, bundle in (("good", rb_good),
+                          ("bad", rb_bad),
+                          ("warn", rb_warn)):
+        print("rigbridge", label,
+              rigbridge_text(
+                  bundle["plan"]).splitlines()[0])
+    assert rigbridge_check(rb_good["plan"])["ok"]
+    assert rigbridge_check(
+        rb_good["plan"])["warnings"] == 0
+    assert rigbridge_check(rb_bad["plan"])["errors"] == 2
+    assert rigbridge_check(rb_warn["plan"])["ok"]
+    assert rigbridge_check(
+        rb_warn["plan"])["warnings"] == 1
+    rb_rendered = rb_good["plan"]["rendered"]
+    assert rb_rendered["stats"]["bones"] == 13
+    assert rb_rendered["stats"]["slots"] == 6
+    assert rb_rendered["stats"]["skins"] == 2
+    assert rb_rendered["stats"]["animations"] == 2
+    assert rb_rendered["stats"]["keys"] == 16
+    assert rb_rendered["stats"]["max_depth"] == 5
+    assert rb_rendered["stats"][
+        "probes_passed"] == 3
+    assert rb_rendered["stats"]["ship_ready"]
+    assert rb_rendered["stats"][
+        "caption_coverage"] == 1.0
+    rb_bundle = _rigbridge_bundle()
+    rb_at = rigbridge_at(
+        "rigbridge-demo", _rigbridge_bones_demo(),
+        _rigbridge_slots_demo(),
+        _rigbridge_skins_demo(),
+        _rigbridge_animations_demo(), 12.0,
+        "walk", 1.0,
+        **_rigbridge_kwargs_demo(rb_bundle))
+    rb_leg = [row for row in rb_at["bones"]
+              if row["id"] == "leg_l"][0]
+    assert rb_leg["rotation"] == 0.0
+    rb_hips = [row for row in rb_at["bones"]
+               if row["id"] == "hips"][0]
+    assert rb_hips["x"] == 5.0
+    assert rb_hips["y"] == -2.0
+    assert rb_at["slots"][0]["id"] == "torso"
+    rb_again = rigbridge_at(
+        "rigbridge-demo", _rigbridge_bones_demo(),
+        _rigbridge_slots_demo(),
+        _rigbridge_skins_demo(),
+        _rigbridge_animations_demo(), 12.0,
+        "walk", 1.0,
+        **_rigbridge_kwargs_demo(rb_bundle))
+    assert rb_again["sha256"] == rb_at["sha256"]
+    rb_reports = {
+        "good": rigbridge_report(rb_good["plan"]),
+        "bad": rigbridge_report(rb_bad["plan"]),
+        "warn": rigbridge_report(rb_warn["plan"]),
+        "at_walk_1": rb_at}
+    rb_report_path = os.path.join(
+        OUT_DIR, "film_rigbridge_report.json")
+    with open(rb_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(rb_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("rigbridge report:", rb_report_path)
+    rb_demo_path = os.path.join(
+        OUT_DIR, "film_rigbridge_demo.json")
+    with open(rb_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(rb_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("rigbridge demo:", rb_demo_path)
+    rb_svg_path = os.path.join(
+        OUT_DIR, "film_rigbridge_sheet.svg")
+    with open(rb_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(rigbridge_svg_text(
+            "rigbridge-demo",
+            _rigbridge_bones_demo(),
+            _rigbridge_slots_demo(),
+            _rigbridge_skins_demo(),
+            _rigbridge_animations_demo(), 12.0,
+            **_rigbridge_kwargs_demo(rb_bundle)))
+    print("rigbridge svg:", rb_svg_path)
+    rb_chapters_path = os.path.join(
+        OUT_DIR, "film_rigbridge_chapters.txt")
+    with open(rb_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(rigbridge_chapters_text(
+            "rigbridge-demo",
+            _rigbridge_bones_demo(),
+            _rigbridge_slots_demo(),
+            _rigbridge_skins_demo(),
+            _rigbridge_animations_demo(), 12.0,
+            **_rigbridge_kwargs_demo(rb_bundle)))
+    print("rigbridge chapters:", rb_chapters_path)
+    rb_manifest_path = os.path.join(
+        OUT_DIR, "film_rigbridge_manifest.txt")
+    with open(rb_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(rigbridge_manifest_text(
+            "rigbridge-demo",
+            _rigbridge_bones_demo(),
+            _rigbridge_slots_demo(),
+            _rigbridge_skins_demo(),
+            _rigbridge_animations_demo(), 12.0,
+            **_rigbridge_kwargs_demo(rb_bundle)))
+    print("rigbridge manifest:", rb_manifest_path)
+    rb_export_path = os.path.join(
+        OUT_DIR, "film_rigbridge_export.json")
+    with open(rb_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(rigbridge_export_json_text(
+            "rigbridge-demo",
+            _rigbridge_bones_demo(),
+            _rigbridge_slots_demo(),
+            _rigbridge_skins_demo(),
+            _rigbridge_animations_demo(), 12.0,
+            **_rigbridge_kwargs_demo(rb_bundle)))
+    print("rigbridge export:", rb_export_path)
+    rb_csv_path = os.path.join(
+        OUT_DIR, "film_rigbridge_export.csv")
+    with open(rb_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(rigbridge_export_csv_text(
+            "rigbridge-demo",
+            _rigbridge_bones_demo(),
+            _rigbridge_slots_demo(),
+            _rigbridge_skins_demo(),
+            _rigbridge_animations_demo(), 12.0,
+            **_rigbridge_kwargs_demo(rb_bundle)))
+    print("rigbridge export csv:", rb_csv_path)
+    rb_sheet_img = _draw_rigbridge_sheet(rb_good)
+    rb_sheet_path = os.path.join(
+        OUT_DIR, "film_rigbridge_sheet.png")
+    rb_sheet_img.save(rb_sheet_path)
+    print("rigbridge sheet:", rb_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -41354,7 +41711,11 @@ def main():
                  fe_report_path, fe_demo_path,
                  fe_svg_path, fe_chapters_path,
                  fe_manifest_path, fe_export_path,
-                 fe_csv_path, fe_sheet_path):
+                 fe_csv_path, fe_sheet_path,
+                 rb_report_path, rb_demo_path,
+                 rb_svg_path, rb_chapters_path,
+                 rb_manifest_path, rb_export_path,
+                 rb_csv_path, rb_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
