@@ -4386,3 +4386,17 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 
 - **Upload:** @@UPLOAD@@
+
+## Actlock repo-trailer act-lock contract gate (dev-10min run 170, 2026-12-12 ~01:25 +03)
+
+- **Slice:** LeonChen7/video4repo (MIT per README, published 2026-12-11 — agent skill + CLI turning a repo into a 45-second 2D trailer film: story sentence pain-move-twist-payoff before anything is drawn, every act reads with captions muted, every number on screen comes from the repo, scaffold one file per act, freeze accepted acts, contact-sheet and motion check, bundle HTML player, export MP4/GIF); house pattern contract-only, host outside, no code or text copied, claimed non-contract licence blocks. Grep-verified 0 hits for video4repo/LeonChen/actlock in discovery log + engine before run; searched first — boardclock = board-as-clock, revdeck = review approvals, neither compiles the story-first act lock with sourced numbers and frozen hashes.
+
+- **Capability:** `actlock_compile`/`actlock_at` — declared story sentence required with the four story acts (pain/move/twist/payoff) present in order; acts (id/label/kind/start/end/visual/status/hash/frozen_hash/contact_sheet/motion_checked) tile the duration, overlaps/outside block, gaps warn, no visual blocks (cannot read muted), thin visual warns; numbers (id/label/value/shown/source/act) unsourced or shown!=sourced or unknown-act block; frozen act changed after freeze blocks, accepted/frozen without contact-sheet + motion checks block, draft warns; export bundle HTML + MP4-or-GIF required; target drift >25% blocks, >10% warns; probes {t_s,expect_act} verified against the computed act; `actlock_at` deterministic act state, hashed, out-of-range refused; png/svg/chapters/manifest/export-json/export-csv + ACTLOCK_GUARANTEES (7) + plan/check/report/text/coverage via collapsed `_gate_*`; wired opt-in `actlock` into check_storyboard (one bundle table line)/check_report. Demo section 210: 4 acts, 4 frozen, 3/3 numbers sourced, coverage 100%, probes 3/3, at 28s a3 twist frozen, captions 100% SHIPS 0/0; bad MIT+no captions 2 BLOCKED; warn unlabelled 1 warning SHIPS; sheet visually checked, frozen timeline blocks clean.
+
+- **Proof:** `film_actlock_report.json` sha256 `c44c42c9…` + demo `26597772…` + svg `fea8a931…` + chapters `0b85860c…` + manifest `2dd48eae…` + export json `91c0d2f3…` + csv `fd79f990…` + sheet `5e77e8d9…` + regenerated audit/deadcode proofs; all 21 proofs byte-identical build==skill==program (verified by hash).
+
+- **Tests:** check_v2 **2419/2419** all three trees (was 2396, 23 new; gate-plan 145->146, gate-report 166->167, gate-text 157->158, gate-check 145->146, gate-apply 163->164, gate-evaluate 145->146, errors_first 99->100, gate-coverage 165->166, gate-normalise 89->90, adder_declared 98->99; top_level_defs 2642->2662; film_check.py 124,641 lines, budget 124000->125000, deadcode chars 5,070,155 < 5.1M; dead 0/dup 0). py_compile clean; demo exit 0 all three trees.
+
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+
+- **Upload:** @@UPLOAD@@
