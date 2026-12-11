@@ -961,6 +961,17 @@ from film_check import (
     cursorloop_report,
     cursorloop_text,
     CURSORLOOP_GUARANTEES,
+    textzoom_compile,
+    textzoom_at,
+    textzoom_png_bytes,
+    textzoom_svg_text,
+    textzoom_chapters_text,
+    textzoom_manifest_text,
+    textzoom_plan,
+    textzoom_check,
+    textzoom_report,
+    textzoom_text,
+    TEXTZOOM_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -19559,6 +19570,86 @@ def _draw_cursorloop_sheet(good):
     return img
 
 
+
+def _textzoom_blocks_demo():
+    return [
+        {"id": "t1", "start_s": 0, "end_s": 4,
+         "label": "small print heading", "x": 200,
+         "y": 150, "w": 420, "h": 90, "font_px": 8},
+        {"id": "t2", "start_s": 4, "end_s": 8,
+         "label": "menu item price", "x": 900,
+         "y": 300, "w": 380, "h": 80, "font_px": 10},
+        {"id": "t3", "start_s": 8, "end_s": 12,
+         "label": "footnote line here", "x": 300,
+         "y": 700, "w": 460, "h": 80, "font_px": 12},
+        {"id": "t4", "start_s": 12, "end_s": 16,
+         "label": "button label text", "x": 1100,
+         "y": 700, "w": 400, "h": 90, "font_px": 14}]
+
+
+def _textzoom_captions_demo():
+    return [{"start_s": i * 4, "end_s": i * 4 + 4,
+             "text": "read the small text"}
+            for i in range(4)]
+
+
+def _textzoom_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "blocks": _textzoom_blocks_demo(),
+              "duration_s": 16.0, "fps": 10,
+              "captions": _textzoom_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = textzoom_compile(
+            bundle["title"], bundle["blocks"],
+            bundle["duration_s"], fps=bundle["fps"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_textzoom():
+    return {"plan": textzoom_plan(_textzoom_bundle())}
+
+
+def bad_textzoom():
+    blocks = _textzoom_blocks_demo()
+    blocks[3] = dict(blocks[3], end_s=17)
+    return {"plan": textzoom_plan(
+        _textzoom_bundle(licence="GPL-3.0",
+                         blocks=blocks))}
+
+
+def warn_textzoom():
+    blocks = _textzoom_blocks_demo()
+    for item in blocks:
+        item["label"] = ""
+    return {"plan": textzoom_plan(
+        _textzoom_bundle(blocks=blocks))}
+
+
+def _draw_textzoom_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(textzoom_png_bytes(
+        "dawn-demo", _textzoom_blocks_demo(), 16.0,
+        fps=10, captions=_textzoom_captions_demo())))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in TEXTZOOM_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -26912,7 +27003,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 115
+    assert _fc_src.count("return _gate_report(") == 116
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -27172,7 +27263,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 106
+    assert _gt_src.count("return _gate_text(") == 107
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -27460,7 +27551,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 94
+    assert _gp_src.count("return _gate_plan(") == 95
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -27862,7 +27953,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 94
+    assert _gc_src.count("return _gate_check(") == 95
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -28274,8 +28365,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 86
-    assert _ga_src.count("errors_first=True") == 46
+    assert _ga_src.count("return _gate_apply_accepted(") == 87
+    assert _ga_src.count("errors_first=True") == 47
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -28726,7 +28817,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 94
+    assert _ge_src.count("return _gate_evaluate(") == 95
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -29189,7 +29280,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 114
+    assert _gcov_src.count("return _gate_coverage(") == 115
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -29201,7 +29292,8 @@ def main():
                           "silencecut_coverage",
                           "talkingcut_coverage",
                           "undostack_coverage",
-                          "cursorloop_coverage")
+                          "cursorloop_coverage",
+                          "textzoom_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -29216,7 +29308,7 @@ def main():
         OUT_DIR, "film_gate_coverage_audit_report.json")
     with open(gcov_audit_path, "w", encoding="utf-8") as fh:
         json.dump({
-            "delegates": 114,
+            "delegates": 115,
             "coverage_implementations": 1,
             "lines_before": 69771,
             "lines_after": _gcov_src.count("\n"),
@@ -29698,22 +29790,22 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 47
-    assert _gfn_src.count("return _gate_normalise(") == 38
+        "add = _gate_finding_adder_declared(findings)") == 48
+    assert _gfn_src.count("return _gate_normalise(") == 39
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
-        "8a608726a354da760ad84e5321b68f32781b6dbf2"
-        "f6eeafd0247a74b3efbe72b")
+        "d13916a3d0645c1739b9c5307fb7feab6933d5d0"
+        "82aedfbd0a7d5ad5d7ca1d15")
     gfn_audit_path = os.path.join(
         OUT_DIR,
         "film_gate_findings_normalise_audit_report.json")
     with open(gfn_audit_path, "w", encoding="utf-8") as fh:
         json.dump({
-            "findings_delegates": 114,
+            "findings_delegates": 115,
             "adder_required": 67,
-            "adder_declared": 47,
-            "normalise_delegates": 38,
+            "adder_declared": 48,
+            "normalise_delegates": 39,
             "implementations": 3,
             "lines_before": 73389,
             "lines_after": _gfn_src.count("\n"),
@@ -29808,6 +29900,95 @@ def main():
         OUT_DIR, "film_cursorloop_sheet.png")
     cl_sheet_img.save(cl_sheet_path)
     print("cursorloop sheet:", cl_sheet_path)
+    # 157. OhMyShot high-magnification text-zoom gate
+    # (GPL-3.0 record-only, contract only): declared
+    # small-text blocks magnified to readable px,
+    # legibility/reading-order/dwell measured.
+    tz_good = good_textzoom()
+    tz_bad = bad_textzoom()
+    tz_warn = warn_textzoom()
+    for label, bundle in (("good", tz_good),
+                          ("bad", tz_bad),
+                          ("warn", tz_warn)):
+        print("textzoom", label,
+              textzoom_text(
+                  bundle["plan"]).splitlines()[0])
+    assert textzoom_check(tz_good["plan"])["ok"]
+    assert textzoom_check(
+        tz_good["plan"])["warnings"] == 0
+    assert textzoom_check(tz_bad["plan"])["errors"] == 2
+    assert textzoom_check(tz_warn["plan"])["ok"]
+    tz_rendered = tz_good["plan"]["rendered"]
+    assert tz_rendered["stats"]["blocks"] == 4
+    assert tz_rendered["stats"]["frames"] == 160
+    assert tz_rendered["stats"]["applied_zoom_max"] == 3.5
+    assert tz_rendered["stats"][
+        "effective_before_min_px"] == 8.0
+    assert tz_rendered["stats"][
+        "effective_after_min_px"] == 28.0
+    assert tz_rendered["stats"]["unreadable"] == []
+    assert tz_rendered["stats"]["caption_coverage"] == 1.0
+    assert tz_rendered["stats"]["idle_gap_s"] == 0.0
+    tz_at = textzoom_at(
+        "dawn-demo", _textzoom_blocks_demo(), 16.0,
+        2.0, fps=10, captions=_textzoom_captions_demo())
+    assert tz_at["block"] == "t1"
+    assert tz_at["zoom"] == 3.5
+    assert tz_at["effective_px"] == 28.0
+    assert tz_at["readable"] is True
+    tz_ease_at = textzoom_at(
+        "dawn-demo", _textzoom_blocks_demo(), 16.0,
+        0.3, fps=10)
+    assert tz_ease_at["block"] == "t1"
+    assert tz_ease_at["zoom"] == 2.25
+    assert tz_ease_at["readable"] is False
+    tz_reports = {
+        "good": textzoom_report(tz_good["plan"]),
+        "bad": textzoom_report(tz_bad["plan"]),
+        "warn": textzoom_report(tz_warn["plan"]),
+        "at_2_0": tz_at,
+        "at_0_3_ease": tz_ease_at,
+    }
+    tz_report_path = os.path.join(
+        OUT_DIR, "film_textzoom_report.json")
+    with open(tz_report_path, "w", encoding="utf-8") as fh:
+        json.dump(tz_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("textzoom report:", tz_report_path)
+    tz_demo_path = os.path.join(
+        OUT_DIR, "film_textzoom_demo.json")
+    with open(tz_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(tz_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("textzoom demo:", tz_demo_path)
+    tz_svg_path = os.path.join(
+        OUT_DIR, "film_textzoom_dawn.svg")
+    with open(tz_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(textzoom_svg_text(
+            "dawn-demo", _textzoom_blocks_demo(), 16.0,
+            fps=10, captions=_textzoom_captions_demo()))
+    print("textzoom svg:", tz_svg_path)
+    tz_chapters_path = os.path.join(
+        OUT_DIR, "film_textzoom_chapters.txt")
+    with open(tz_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(textzoom_chapters_text(
+            "dawn-demo", _textzoom_blocks_demo(), 16.0,
+            fps=10, captions=_textzoom_captions_demo()))
+    print("textzoom chapters:", tz_chapters_path)
+    tz_manifest_path = os.path.join(
+        OUT_DIR, "film_textzoom_manifest.txt")
+    with open(tz_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(textzoom_manifest_text(
+            "dawn-demo", _textzoom_blocks_demo(), 16.0,
+            fps=10, captions=_textzoom_captions_demo()))
+    print("textzoom manifest:", tz_manifest_path)
+    tz_sheet_img = _draw_textzoom_sheet(tz_good)
+    tz_sheet_path = os.path.join(
+        OUT_DIR, "film_textzoom_sheet.png")
+    tz_sheet_img.save(tz_sheet_path)
+    print("textzoom sheet:", tz_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -30064,7 +30245,10 @@ def main():
                  gfn_audit_path,
                  cl_report_path, cl_demo_path,
                  cl_svg_path, cl_chapters_path,
-                 cl_manifest_path, cl_sheet_path):
+                 cl_manifest_path, cl_sheet_path,
+                 tz_report_path, tz_demo_path,
+                 tz_svg_path, tz_chapters_path,
+                 tz_manifest_path, tz_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
