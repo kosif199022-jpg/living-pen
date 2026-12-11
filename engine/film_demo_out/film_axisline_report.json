@@ -1,0 +1,302 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "axisline_ready": true,
+    "complete": true,
+    "axisline_verified": true,
+    "facts": {
+      "shots": 6,
+      "axes": 1,
+      "crossings": 0,
+      "ship_ready": true,
+      "sha256": "b219d1a2aac5b083cc084d7c34e74c24b12276412ad9ee61f9d37b1ab2b74255"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "axis",
+        "crossing",
+        "screen",
+        "eyeline",
+        "lens",
+        "captioned"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "axis",
+          "status": "covered",
+          "note": "subjects, axes, shots in metres"
+        },
+        {
+          "stage": "crossing",
+          "status": "covered",
+          "note": "side sign, unreset crossing blocks"
+        },
+        {
+          "stage": "screen",
+          "status": "covered",
+          "note": "screen order held or re-established"
+        },
+        {
+          "stage": "eyeline",
+          "status": "covered",
+          "note": "facing matches partner screen side"
+        },
+        {
+          "stage": "lens",
+          "status": "covered",
+          "note": "fov holds both axis subjects"
+        },
+        {
+          "stage": "captioned",
+          "status": "covered",
+          "note": "coverage, reading speed, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "axisline: 0 error(s), 0 warning(s), axisline_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "axisline-licence",
+        "severity": "error",
+        "message": "licence 'AGPL-3.0' is not contract-only (AI Movie Studio 2, AGPL-3.0 per comfyui-wiki listing 2026-09-07; copyleft, contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "axisline-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the timeline",
+        "hint": "caption at least half the timeline",
+        "guarantee": "captioned"
+      }
+    ],
+    "waived": [],
+    "axisline_ready": false,
+    "complete": true,
+    "axisline_verified": true,
+    "facts": {
+      "shots": 6,
+      "axes": 1,
+      "crossings": 0,
+      "ship_ready": true,
+      "sha256": "ddad299b51ff075f69fd0afc3e40af7a13ffdc1a1ed8e9500990fdd01628eea3"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "axis",
+        "crossing",
+        "screen",
+        "eyeline",
+        "lens",
+        "captioned"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "axis",
+          "status": "covered",
+          "note": "subjects, axes, shots in metres"
+        },
+        {
+          "stage": "crossing",
+          "status": "covered",
+          "note": "side sign, unreset crossing blocks"
+        },
+        {
+          "stage": "screen",
+          "status": "covered",
+          "note": "screen order held or re-established"
+        },
+        {
+          "stage": "eyeline",
+          "status": "covered",
+          "note": "facing matches partner screen side"
+        },
+        {
+          "stage": "lens",
+          "status": "covered",
+          "note": "fov holds both axis subjects"
+        },
+        {
+          "stage": "captioned",
+          "status": "covered",
+          "note": "coverage, reading speed, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "axisline-licence": 1,
+      "axisline-caption-coverage": 1
+    },
+    "text": "axisline: 2 error(s), 0 warning(s), axisline_ready=False — BLOCKED\n[axisline-licence] licence 'AGPL-3.0' is not contract-only (AI Movie Studio 2, AGPL-3.0 per comfyui-wiki listing 2026-09-07; copyleft, contract-only, host outside, no code or text copied)\n[axisline-caption-coverage] captions cover only 0% of the timeline"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "axisline-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled subject/axis/shot(s) ['s-wide', 's-close', 's-neutral', 's-reverse', 's-reset', 's-final']",
+        "hint": "label every subject, axis and shot",
+        "guarantee": "shots"
+      }
+    ],
+    "waived": [],
+    "axisline_ready": true,
+    "complete": true,
+    "axisline_verified": true,
+    "facts": {
+      "shots": 6,
+      "axes": 1,
+      "crossings": 0,
+      "ship_ready": true,
+      "sha256": "062d882c8d04fb3ccb7a7cc1aea7058ec8ed29dd404222773697490e8fe8a25e"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "axis",
+        "crossing",
+        "screen",
+        "eyeline",
+        "lens",
+        "captioned"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "axis",
+          "status": "covered",
+          "note": "subjects, axes, shots in metres"
+        },
+        {
+          "stage": "crossing",
+          "status": "covered",
+          "note": "side sign, unreset crossing blocks"
+        },
+        {
+          "stage": "screen",
+          "status": "covered",
+          "note": "screen order held or re-established"
+        },
+        {
+          "stage": "eyeline",
+          "status": "covered",
+          "note": "facing matches partner screen side"
+        },
+        {
+          "stage": "lens",
+          "status": "covered",
+          "note": "fov holds both axis subjects"
+        },
+        {
+          "stage": "captioned",
+          "status": "covered",
+          "note": "coverage, reading speed, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "axisline-unlabelled": 1
+    },
+    "text": "axisline: 0 error(s), 1 warning(s), axisline_ready=True — SHIPS\n[axisline-unlabelled] unlabelled subject/axis/shot(s) ['s-wide', 's-close', 's-neutral', 's-reverse', 's-reset', 's-final']"
+  },
+  "at_s_reverse": {
+    "shot": {
+      "id": "s-reverse",
+      "label": "reverse side",
+      "order": 4.0,
+      "start_s": 6.0,
+      "end_s": 8.0,
+      "axis": "ax-main",
+      "kind": "coverage",
+      "camera": {
+        "x": 2.0,
+        "y": 6.0
+      },
+      "focal_mm": 35.0,
+      "fov_deg": 54.432223,
+      "screen": [
+        {
+          "subject": "sub-a",
+          "screen_x": 0.5,
+          "facing": "left",
+          "eyeline_to": "sub-b"
+        },
+        {
+          "subject": "sub-b",
+          "screen_x": -0.5,
+          "facing": "right",
+          "eyeline_to": "sub-a"
+        }
+      ],
+      "side": 1,
+      "axis_distance_m": 6.0,
+      "screen_order": "b-left",
+      "out_of_frame": []
+    },
+    "axis": {
+      "id": "ax-main",
+      "label": "main axis",
+      "a": "sub-a",
+      "b": "sub-b",
+      "length_m": 4.0,
+      "shots": 6,
+      "established_side": -1,
+      "established_order": "a-left"
+    },
+    "subjects": [
+      {
+        "id": "sub-a",
+        "label": "subject A",
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "id": "sub-b",
+        "label": "subject B",
+        "x": 4.0,
+        "y": 0.0
+      },
+      {
+        "id": "sub-c",
+        "label": "subject C",
+        "x": 4.0,
+        "y": 3.0
+      }
+    ]
+  }
+}

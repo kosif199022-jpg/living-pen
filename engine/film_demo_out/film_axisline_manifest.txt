@@ -1,0 +1,9 @@
+# axisline axisline-demo 12.000s 6 shots 1 axes crossings 0 ship True captions 100% sha b219d1a2aac5b083
+axis ax-main sub-a>sub-b length 4.0m shots 6 side -1 order a-left main axis
+shot s-wide order 1.0 0.000-2.000 coverage axis ax-main camera 2.00,-6.00 focal 35mm side -1 screen a-left distance 6.0m wide two shot
+shot s-close order 2.0 2.000-4.000 coverage axis ax-main camera 0.50,-5.00 focal 40mm side -1 screen a-left distance 5.0m closer two shot
+shot s-neutral order 3.0 4.000-6.000 neutral axis ax-main camera 6.00,0.00 focal 35mm side 0 screen a-left distance 0.0m neutral on axis
+shot s-reverse order 4.0 6.000-8.000 coverage axis ax-main camera 2.00,6.00 focal 35mm side 1 screen b-left distance 6.0m reverse side
+shot s-reset order 5.0 8.000-10.000 reset axis ax-main camera 2.00,-6.00 focal 35mm side -1 screen a-left distance 6.0m reset to first side
+shot s-final order 6.0 10.000-12.000 coverage axis ax-main camera 3.00,-5.00 focal 40mm side -1 screen a-left distance 5.0m final two shot
+crossings none flips none eyeline none out-of-frame none resets ['s-reset'] neutral ['s-neutral']

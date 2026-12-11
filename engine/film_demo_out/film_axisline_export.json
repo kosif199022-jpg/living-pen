@@ -1,0 +1,233 @@
+{
+  "title": "axisline-demo",
+  "duration_s": 12.0,
+  "subjects": 3,
+  "axes": 1,
+  "shots": 6,
+  "crossings": 0,
+  "screen_flips": 0,
+  "eyeline_mismatch": 0,
+  "out_of_frame": 0,
+  "resets": 1,
+  "neutral_shots": 1,
+  "ship_ready": true,
+  "sha256": "b219d1a2aac5b083cc084d7c34e74c24b12276412ad9ee61f9d37b1ab2b74255",
+  "established": {
+    "ax-main": {
+      "side": -1,
+      "order": "a-left"
+    }
+  },
+  "axis_rows": [
+    {
+      "id": "ax-main",
+      "label": "main axis",
+      "a": "sub-a",
+      "b": "sub-b",
+      "length_m": 4.0,
+      "shots": 6,
+      "established_side": -1,
+      "established_order": "a-left"
+    }
+  ],
+  "shot_rows": [
+    {
+      "id": "s-wide",
+      "label": "wide two shot",
+      "order": 1.0,
+      "start_s": 0.0,
+      "end_s": 2.0,
+      "axis": "ax-main",
+      "kind": "coverage",
+      "camera": {
+        "x": 2.0,
+        "y": -6.0
+      },
+      "focal_mm": 35.0,
+      "fov_deg": 54.432223,
+      "screen": [
+        {
+          "subject": "sub-a",
+          "screen_x": -0.5,
+          "facing": "right",
+          "eyeline_to": "sub-b"
+        },
+        {
+          "subject": "sub-b",
+          "screen_x": 0.5,
+          "facing": "left",
+          "eyeline_to": "sub-a"
+        }
+      ],
+      "side": -1,
+      "axis_distance_m": 6.0,
+      "screen_order": "a-left",
+      "out_of_frame": []
+    },
+    {
+      "id": "s-close",
+      "label": "closer two shot",
+      "order": 2.0,
+      "start_s": 2.0,
+      "end_s": 4.0,
+      "axis": "ax-main",
+      "kind": "coverage",
+      "camera": {
+        "x": 0.5,
+        "y": -5.0
+      },
+      "focal_mm": 40.0,
+      "fov_deg": 48.455491,
+      "screen": [
+        {
+          "subject": "sub-a",
+          "screen_x": -0.5,
+          "facing": "right",
+          "eyeline_to": "sub-b"
+        },
+        {
+          "subject": "sub-b",
+          "screen_x": 0.5,
+          "facing": "left",
+          "eyeline_to": "sub-a"
+        }
+      ],
+      "side": -1,
+      "axis_distance_m": 5.0,
+      "screen_order": "a-left",
+      "out_of_frame": []
+    },
+    {
+      "id": "s-neutral",
+      "label": "neutral on axis",
+      "order": 3.0,
+      "start_s": 4.0,
+      "end_s": 6.0,
+      "axis": "ax-main",
+      "kind": "neutral",
+      "camera": {
+        "x": 6.0,
+        "y": 0.0
+      },
+      "focal_mm": 35.0,
+      "fov_deg": 54.432223,
+      "screen": [
+        {
+          "subject": "sub-a",
+          "screen_x": -0.5,
+          "facing": "right",
+          "eyeline_to": "sub-b"
+        },
+        {
+          "subject": "sub-b",
+          "screen_x": 0.5,
+          "facing": "left",
+          "eyeline_to": "sub-a"
+        }
+      ],
+      "side": 0,
+      "axis_distance_m": 0.0,
+      "screen_order": "a-left",
+      "out_of_frame": []
+    },
+    {
+      "id": "s-reverse",
+      "label": "reverse side",
+      "order": 4.0,
+      "start_s": 6.0,
+      "end_s": 8.0,
+      "axis": "ax-main",
+      "kind": "coverage",
+      "camera": {
+        "x": 2.0,
+        "y": 6.0
+      },
+      "focal_mm": 35.0,
+      "fov_deg": 54.432223,
+      "screen": [
+        {
+          "subject": "sub-a",
+          "screen_x": 0.5,
+          "facing": "left",
+          "eyeline_to": "sub-b"
+        },
+        {
+          "subject": "sub-b",
+          "screen_x": -0.5,
+          "facing": "right",
+          "eyeline_to": "sub-a"
+        }
+      ],
+      "side": 1,
+      "axis_distance_m": 6.0,
+      "screen_order": "b-left",
+      "out_of_frame": []
+    },
+    {
+      "id": "s-reset",
+      "label": "reset to first side",
+      "order": 5.0,
+      "start_s": 8.0,
+      "end_s": 10.0,
+      "axis": "ax-main",
+      "kind": "reset",
+      "camera": {
+        "x": 2.0,
+        "y": -6.0
+      },
+      "focal_mm": 35.0,
+      "fov_deg": 54.432223,
+      "screen": [
+        {
+          "subject": "sub-a",
+          "screen_x": -0.5,
+          "facing": "right",
+          "eyeline_to": "sub-b"
+        },
+        {
+          "subject": "sub-b",
+          "screen_x": 0.5,
+          "facing": "left",
+          "eyeline_to": "sub-a"
+        }
+      ],
+      "side": -1,
+      "axis_distance_m": 6.0,
+      "screen_order": "a-left",
+      "out_of_frame": []
+    },
+    {
+      "id": "s-final",
+      "label": "final two shot",
+      "order": 6.0,
+      "start_s": 10.0,
+      "end_s": 12.0,
+      "axis": "ax-main",
+      "kind": "coverage",
+      "camera": {
+        "x": 3.0,
+        "y": -5.0
+      },
+      "focal_mm": 40.0,
+      "fov_deg": 48.455491,
+      "screen": [
+        {
+          "subject": "sub-a",
+          "screen_x": -0.5,
+          "facing": "right",
+          "eyeline_to": "sub-b"
+        },
+        {
+          "subject": "sub-b",
+          "screen_x": 0.5,
+          "facing": "left",
+          "eyeline_to": "sub-a"
+        }
+      ],
+      "side": -1,
+      "axis_distance_m": 5.0,
+      "screen_order": "a-left",
+      "out_of_frame": []
+    }
+  ]
+}

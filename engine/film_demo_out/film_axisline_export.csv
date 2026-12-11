@@ -1,0 +1,8 @@
+shot,kind,axis,side,screen_order,focal_mm,fov_deg,axis_distance_m
+s-wide,coverage,ax-main,-1,a-left,35.0,54.432223,6.0
+s-close,coverage,ax-main,-1,a-left,40.0,48.455491,5.0
+s-neutral,neutral,ax-main,0,a-left,35.0,54.432223,0.0
+s-reverse,coverage,ax-main,1,b-left,35.0,54.432223,6.0
+s-reset,reset,ax-main,-1,a-left,35.0,54.432223,6.0
+s-final,coverage,ax-main,-1,a-left,40.0,48.455491,5.0
+total,6,1,0,0,0,0,True

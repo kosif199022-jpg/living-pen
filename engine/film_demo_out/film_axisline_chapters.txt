@@ -1,0 +1,7 @@
+shot 0.000 s-wide coverage axis ax-main side -1 order a-left focal 35mm wide two shot
+shot 2.000 s-close coverage axis ax-main side -1 order a-left focal 40mm closer two shot
+shot 4.000 s-neutral neutral axis ax-main side 0 order a-left focal 35mm neutral on axis
+shot 6.000 s-reverse coverage axis ax-main side 1 order b-left focal 35mm reverse side
+shot 8.000 s-reset reset axis ax-main side -1 order a-left focal 35mm reset to first side
+shot 10.000 s-final coverage axis ax-main side -1 order a-left focal 40mm final two shot
+shots 6 axes 1 crossings 0 flips 0 eyeline 0 out-of-frame 0 captions 100%
