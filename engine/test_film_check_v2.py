@@ -19683,7 +19683,7 @@ def test_gate_report_single_implementation():
     src = open(fc.__file__, encoding="utf-8").read()
     assert src.count("return _gate_report(") == 165
     assert src.count('by_code[f["code"]]') == 1
-    assert src.count("\n") < 125000  # vertfilm gate growth
+    assert src.count("\n") < 123000  # vertfilm gate growth
 
 
 def test_gate_report_deadcode_clean():
@@ -20721,7 +20721,7 @@ def test_gate_text_single_implementation():
     src = open(fc.__file__, encoding="utf-8").read()
     assert src.count("return _gate_text(") == 156
     assert src.count('result[kind + "_ready"]') == 1
-    assert src.count("\n") < 125000  # demostudio gate growth
+    assert src.count("\n") < 123000  # demostudio gate growth
 
 
 def test_gate_text_deadcode_clean():
@@ -21822,7 +21822,7 @@ def test_gate_plan_single_implementation():
     src = open(fc.__file__, encoding="utf-8").read()
     assert src.count("return _gate_plan(") == 144
     assert src.count('kind + "_ready":') == 2
-    assert src.count("\n") < 125000
+    assert src.count("\n") < 123000
 
 
 def test_gate_plan_deadcode_clean():
@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 2621
+    assert audit["top_level_defs"] == 2622
 
 
 
@@ -23507,7 +23507,7 @@ def test_gate_check_single_implementation():
     src = open(fc.__file__, encoding="utf-8").read()
     assert src.count("return _gate_check(") == 144
     assert src.count('kind + "_verified":') == 2
-    assert src.count("\n") < 125000
+    assert src.count("\n") < 123000
 
 
 def test_gate_check_deadcode_clean():
@@ -23517,7 +23517,7 @@ def test_gate_check_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 2621
+    assert audit["top_level_defs"] == 2622
 
 
 # --- run 93: idle-speedup + spring-camera gate -------------------
@@ -27283,8 +27283,8 @@ def test_gate_apply_accepted_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 2621
-    assert src.count("\n") == 124384
+    assert audit["top_level_defs"] == 2622
+    assert src.count("\n") == 122472
 
 
 def test_gate_evaluate_delegate_counts():
@@ -27342,8 +27342,8 @@ def test_gate_evaluate_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 2621
-    assert src.count("\n") == 124384
+    assert audit["top_level_defs"] == 2622
+    assert src.count("\n") == 122472
 
 
 def test_gate_coverage_delegate_counts():
@@ -27466,8 +27466,8 @@ def test_gate_coverage_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 2621
-    assert src.count("\n") == 124384
+    assert audit["top_level_defs"] == 2622
+    assert src.count("\n") == 122472
 
 
 from film_check import (suggestzoom_compile,
@@ -30816,8 +30816,8 @@ def test_gate_findings_normalise_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 2621
-    assert src.count("\n") == 124384
+    assert audit["top_level_defs"] == 2622
+    assert src.count("\n") == 122472
 
 
 def test_gate_apply_accepted_legacy_delegate_counts():
@@ -47706,3 +47706,57 @@ def test_liveface_wired_check_report():
     assert not report["passed"]
     assert any(f["rule"] == "liveface"
                for f in report["findings"])
+
+
+# --- audit run 168: uniform gate-bundle dispatch collapsed -------
+def test_gate_bundle_findings_single_implementation():
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert src.count("def _gate_bundle_findings(") == 1
+    assert src.count("_gate_bundle_findings(findings, (") == 2
+    # 165 copy-pasted blocks collapsed: the bundle error
+    # wording now lives once in the helper plus the 15
+    # genuinely-variant blocks (extra bundle keys/imports).
+    assert src.count("must be a dict with a plan") == 16
+    assert src.count("\n") < 123000
+
+
+def test_gate_bundle_findings_exact():
+    import film_check as fc
+    findings = []
+    fc._gate_bundle_findings(findings, (
+        ("alpha", None, lambda plan: {"findings": []}),
+        ("beta", {"plan": {"x": 1}},
+         lambda plan: {"findings": [
+             {"severity": "warning", "code": "b-one",
+              "message": "careful", "hint": "fix it"}]}),
+    ))
+    assert len(findings) == 1
+    f = findings[0]
+    assert (f.rule, f.severity, f.start_s, f.end_s, f.node,
+            f.message, f.hint) == (
+        "beta", "warning", 0.0, 0.0, "",
+        "[b-one]: careful", "fix it")
+    _raises(ValueError, "gamma must be a dict with a plan",
+            fc._gate_bundle_findings, [],
+            (("gamma", {"nope": 1},
+              lambda plan: {"findings": []}),))
+
+
+def test_gate_bundle_dispatch_wired_equivalent():
+    # First, middle and last table gates still block with
+    # their own rule names through check_report, and a
+    # non-bundle still raises the exact original wording.
+    bad_live = liveface_plan(_liveface_good_t(
+        licence="MIT", captions=[]))
+    report = check_report(_rel_board(),
+                          liveface={"plan": bad_live})
+    assert not report["passed"]
+    assert any(f["rule"] == "liveface"
+               for f in report["findings"])
+    _raises(ValueError,
+            "publish_gate must be a dict with a plan",
+            check_report, _rel_board(),
+            publish_gate={"x": 1})
+    _raises(ValueError, "checkin must be a dict with a plan",
+            check_report, _rel_board(), checkin=[])
