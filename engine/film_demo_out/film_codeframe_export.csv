@@ -1,0 +1,12 @@
+scene,label,kind,surface,status,severity,count,frames,note
+i1,harbour scene,video,both,supported,high,40,288,video scene renders in both
+i2,painted backdrop,image,preview,supported,medium,12,24,image previewed frame by frame
+i3,dawn title,text,both,approximated,medium,8,96,font hinting approximated
+i4,lantern shape,shape,export,supported,low,6,48,shape exported exactly
+i5,gull sprite,svg,both,supported,high,15,180,svg sprite kept
+i6,boat motion,transition,both,supported,high,20,240,transition keys kept
+i7,coat flutter,effect,export,approximated,low,5,60,effect approximated in export
+i8,timing chart,chart,preview,supported,medium,9,108,chart previewed
+i9,wide camera,camera,both,supported,medium,2,288,camera moves kept
+i10,bell sound,audio,export,supported,low,3,36,audio mixed in export
+total,mp4,react-ts,10,120,1368,89.166667,10.833333,0.0

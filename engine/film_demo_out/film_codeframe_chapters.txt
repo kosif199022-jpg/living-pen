@@ -1,0 +1,22 @@
+# codeframe support codeframe-demo mp4
+## video (1 scenes, count 40, supported 100%)
+- [x] i1 harbour scene both supported high count 40 frames 288 note "video scene renders in both"
+## image (1 scenes, count 12, supported 100%)
+- [x] i2 painted backdrop preview supported medium count 12 frames 24 note "image previewed frame by frame"
+## text (1 scenes, count 8, supported 0%)
+- [ ] i3 dawn title both approximated medium count 8 frames 96 note "font hinting approximated"
+## shape (1 scenes, count 6, supported 100%)
+- [x] i4 lantern shape export supported low count 6 frames 48 note "shape exported exactly"
+## svg (1 scenes, count 15, supported 100%)
+- [x] i5 gull sprite both supported high count 15 frames 180 note "svg sprite kept"
+## transition (1 scenes, count 20, supported 100%)
+- [x] i6 boat motion both supported high count 20 frames 240 note "transition keys kept"
+## effect (1 scenes, count 5, supported 0%)
+- [ ] i7 coat flutter export approximated low count 5 frames 60 note "effect approximated in export"
+## chart (1 scenes, count 9, supported 100%)
+- [x] i8 timing chart preview supported medium count 9 frames 108 note "chart previewed"
+## camera (1 scenes, count 2, supported 100%)
+- [x] i9 wide camera both supported medium count 2 frames 288 note "camera moves kept"
+## audio (1 scenes, count 3, supported 100%)
+- [x] i10 bell sound export supported low count 3 frames 36 note "audio mixed in export"
+scenes 10 count 120 supported 89% approximated 11% omitted 0% dom_only 0 degraded 0 captions 100%

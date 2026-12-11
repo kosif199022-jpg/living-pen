@@ -1,0 +1,33 @@
+# codeframe codeframe-demo 12.000s mp4 project react-ts 10 scenes count 120 supported 89% approximated 11% omitted 0% ship True captions 100% sha e35733c685442844
+kind audio scenes 1 count 3 frames 36 supported 100% approximated 0% omitted 0%
+kind camera scenes 1 count 2 frames 288 supported 100% approximated 0% omitted 0%
+kind chart scenes 1 count 9 frames 108 supported 100% approximated 0% omitted 0%
+kind effect scenes 1 count 5 frames 60 supported 0% approximated 100% omitted 0%
+kind image scenes 1 count 12 frames 24 supported 100% approximated 0% omitted 0%
+kind shape scenes 1 count 6 frames 48 supported 100% approximated 0% omitted 0%
+kind svg scenes 1 count 15 frames 180 supported 100% approximated 0% omitted 0%
+kind text scenes 1 count 8 frames 96 supported 0% approximated 100% omitted 0%
+kind transition scenes 1 count 20 frames 240 supported 100% approximated 0% omitted 0%
+kind video scenes 1 count 40 frames 288 supported 100% approximated 0% omitted 0%
+surface both scenes 5 count 85 supported 91% approximated 9% omitted 0%
+surface export scenes 3 count 14 supported 64% approximated 36% omitted 0%
+surface preview scenes 2 count 21 supported 100% approximated 0% omitted 0%
+scene i1 harbour scene video both supported high count 40 frames 288 ref - note "video scene renders in both"
+scene i2 painted backdrop image preview supported medium count 12 frames 24 ref - note "image previewed frame by frame"
+scene i3 dawn title text both approximated medium count 8 frames 96 ref - note "font hinting approximated"
+scene i4 lantern shape shape export supported low count 6 frames 48 ref - note "shape exported exactly"
+scene i5 gull sprite svg both supported high count 15 frames 180 ref i1 note "svg sprite kept"
+scene i6 boat motion transition both supported high count 20 frames 240 ref - note "transition keys kept"
+scene i7 coat flutter effect export approximated low count 5 frames 60 ref - note "effect approximated in export"
+scene i8 timing chart chart preview supported medium count 9 frames 108 ref - note "chart previewed"
+scene i9 wide camera camera both supported medium count 2 frames 288 ref - note "camera moves kept"
+scene i10 bell sound audio export supported low count 3 frames 36 ref - note "audio mixed in export"
+parity i1 export supported degraded False
+parity i3 export approximated degraded False
+parity i4 export supported degraded False
+parity i5 export supported degraded False
+parity i6 export supported degraded False
+parity i7 export approximated degraded False
+parity i9 export supported degraded False
+parity i10 export supported degraded False
+dom_only none omitted-high none approx-no-note none none degraded none parity-missing none

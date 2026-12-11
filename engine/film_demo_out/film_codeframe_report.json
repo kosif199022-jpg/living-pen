@@ -1,0 +1,283 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "codeframe_ready": true,
+    "complete": true,
+    "codeframe_verified": true,
+    "facts": {
+      "scenes": 10,
+      "total_count": 120,
+      "supported_pct": 89.166667,
+      "approximated_pct": 10.833333,
+      "omitted_pct": 0.0,
+      "ship_ready": true,
+      "sha256": "e35733c68544284418936aa2fceb90cfb4f5d7ddf796803f77fc9438985ddc93"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "scenes",
+        "kinds",
+        "support",
+        "parity",
+        "coverage",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "scenes",
+          "status": "covered",
+          "note": "id, label, count, frames, note"
+        },
+        {
+          "stage": "kinds",
+          "status": "covered",
+          "note": "formats, alpha, DOM-only blocks"
+        },
+        {
+          "stage": "support",
+          "status": "covered",
+          "note": "omissions and approximations named"
+        },
+        {
+          "stage": "parity",
+          "status": "covered",
+          "note": "silent preview/export drift blocks"
+        },
+        {
+          "stage": "coverage",
+          "status": "covered",
+          "note": "count-weighted, per kind/surface"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "codeframe: 0 error(s), 0 warning(s), codeframe_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "codeframe-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (celesta-studio/Celesta, MIT OR Apache-2.0 per README, Apache-2.0 per GitHub listing, 35 stars, code-first video tool; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "codeframe-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the timeline",
+        "hint": "caption at least half the timeline",
+        "guarantee": "exports"
+      }
+    ],
+    "waived": [],
+    "codeframe_ready": false,
+    "complete": true,
+    "codeframe_verified": true,
+    "facts": {
+      "scenes": 10,
+      "total_count": 120,
+      "supported_pct": 89.166667,
+      "approximated_pct": 10.833333,
+      "omitted_pct": 0.0,
+      "ship_ready": true,
+      "sha256": "eeb1947db47fc0032105828bfea001b467f6383f14a6ac86e37c1a664f883409"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "scenes",
+        "kinds",
+        "support",
+        "parity",
+        "coverage",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "scenes",
+          "status": "covered",
+          "note": "id, label, count, frames, note"
+        },
+        {
+          "stage": "kinds",
+          "status": "covered",
+          "note": "formats, alpha, DOM-only blocks"
+        },
+        {
+          "stage": "support",
+          "status": "covered",
+          "note": "omissions and approximations named"
+        },
+        {
+          "stage": "parity",
+          "status": "covered",
+          "note": "silent preview/export drift blocks"
+        },
+        {
+          "stage": "coverage",
+          "status": "covered",
+          "note": "count-weighted, per kind/surface"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "codeframe-licence": 1,
+      "codeframe-caption-coverage": 1
+    },
+    "text": "codeframe: 2 error(s), 0 warning(s), codeframe_ready=False — BLOCKED\n[codeframe-licence] licence 'MIT' is not contract-only (celesta-studio/Celesta, MIT OR Apache-2.0 per README, Apache-2.0 per GitHub listing, 35 stars, code-first video tool; house pattern contract-only, host outside, no code or text copied)\n[codeframe-caption-coverage] captions cover only 0% of the timeline"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "codeframe-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled scene(s) ['i10']",
+        "hint": "label every scene element",
+        "guarantee": "scenes"
+      }
+    ],
+    "waived": [],
+    "codeframe_ready": true,
+    "complete": true,
+    "codeframe_verified": true,
+    "facts": {
+      "scenes": 10,
+      "total_count": 120,
+      "supported_pct": 89.166667,
+      "approximated_pct": 10.833333,
+      "omitted_pct": 0.0,
+      "ship_ready": true,
+      "sha256": "fae5efa3f6406ab37ea5a9ede96d08ba4e0c015124ddc1456bfe7cafb4828cfa"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "scenes",
+        "kinds",
+        "support",
+        "parity",
+        "coverage",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "scenes",
+          "status": "covered",
+          "note": "id, label, count, frames, note"
+        },
+        {
+          "stage": "kinds",
+          "status": "covered",
+          "note": "formats, alpha, DOM-only blocks"
+        },
+        {
+          "stage": "support",
+          "status": "covered",
+          "note": "omissions and approximations named"
+        },
+        {
+          "stage": "parity",
+          "status": "covered",
+          "note": "silent preview/export drift blocks"
+        },
+        {
+          "stage": "coverage",
+          "status": "covered",
+          "note": "count-weighted, per kind/surface"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "codeframe-unlabelled": 1
+    },
+    "text": "codeframe: 0 error(s), 1 warning(s), codeframe_ready=True — SHIPS\n[codeframe-unlabelled] unlabelled scene(s) ['i10']"
+  },
+  "at_i3": {
+    "scene": {
+      "id": "i3",
+      "label": "dawn title",
+      "kind": "text",
+      "surface": "both",
+      "status": "approximated",
+      "severity": "medium",
+      "note": "font hinting approximated",
+      "ref": "",
+      "count": 8,
+      "frames": 96
+    },
+    "parity": [
+      {
+        "id": "i3",
+        "status": "approximated",
+        "degraded": false
+      }
+    ],
+    "kind_rollup": {
+      "scenes": 1,
+      "count": 8,
+      "frames": 96,
+      "supported": 0,
+      "supported_count": 0,
+      "supported_frames": 0,
+      "supported_pct": 0.0,
+      "approximated": 1,
+      "approximated_count": 8,
+      "approximated_frames": 96,
+      "approximated_pct": 100.0,
+      "omitted": 0,
+      "omitted_count": 0,
+      "omitted_frames": 0,
+      "omitted_pct": 0.0,
+      "omitted_high": [],
+      "dom_only": []
+    }
+  }
+}

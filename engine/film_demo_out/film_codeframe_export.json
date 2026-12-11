@@ -1,0 +1,322 @@
+{
+  "title": "codeframe-demo",
+  "duration_s": 12.0,
+  "format": "mp4",
+  "project_format": "react-ts",
+  "scenes": 10,
+  "total_count": 120,
+  "total_frames": 1368,
+  "supported_pct": 89.166667,
+  "approximated_pct": 10.833333,
+  "omitted_pct": 0.0,
+  "dom_only_scenes": 0,
+  "parity_degraded": 0,
+  "ship_ready": true,
+  "sha256": "e35733c68544284418936aa2fceb90cfb4f5d7ddf796803f77fc9438985ddc93",
+  "by_kind": {
+    "video": [
+      {
+        "id": "i1",
+        "label": "harbour scene",
+        "kind": "video",
+        "surface": "both",
+        "status": "supported",
+        "severity": "high",
+        "note": "video scene renders in both",
+        "ref": "",
+        "count": 40,
+        "frames": 288
+      }
+    ],
+    "image": [
+      {
+        "id": "i2",
+        "label": "painted backdrop",
+        "kind": "image",
+        "surface": "preview",
+        "status": "supported",
+        "severity": "medium",
+        "note": "image previewed frame by frame",
+        "ref": "",
+        "count": 12,
+        "frames": 24
+      }
+    ],
+    "text": [
+      {
+        "id": "i3",
+        "label": "dawn title",
+        "kind": "text",
+        "surface": "both",
+        "status": "approximated",
+        "severity": "medium",
+        "note": "font hinting approximated",
+        "ref": "",
+        "count": 8,
+        "frames": 96
+      }
+    ],
+    "shape": [
+      {
+        "id": "i4",
+        "label": "lantern shape",
+        "kind": "shape",
+        "surface": "export",
+        "status": "supported",
+        "severity": "low",
+        "note": "shape exported exactly",
+        "ref": "",
+        "count": 6,
+        "frames": 48
+      }
+    ],
+    "svg": [
+      {
+        "id": "i5",
+        "label": "gull sprite",
+        "kind": "svg",
+        "surface": "both",
+        "status": "supported",
+        "severity": "high",
+        "note": "svg sprite kept",
+        "ref": "i1",
+        "count": 15,
+        "frames": 180
+      }
+    ],
+    "transition": [
+      {
+        "id": "i6",
+        "label": "boat motion",
+        "kind": "transition",
+        "surface": "both",
+        "status": "supported",
+        "severity": "high",
+        "note": "transition keys kept",
+        "ref": "",
+        "count": 20,
+        "frames": 240
+      }
+    ],
+    "effect": [
+      {
+        "id": "i7",
+        "label": "coat flutter",
+        "kind": "effect",
+        "surface": "export",
+        "status": "approximated",
+        "severity": "low",
+        "note": "effect approximated in export",
+        "ref": "",
+        "count": 5,
+        "frames": 60
+      }
+    ],
+    "chart": [
+      {
+        "id": "i8",
+        "label": "timing chart",
+        "kind": "chart",
+        "surface": "preview",
+        "status": "supported",
+        "severity": "medium",
+        "note": "chart previewed",
+        "ref": "",
+        "count": 9,
+        "frames": 108
+      }
+    ],
+    "camera": [
+      {
+        "id": "i9",
+        "label": "wide camera",
+        "kind": "camera",
+        "surface": "both",
+        "status": "supported",
+        "severity": "medium",
+        "note": "camera moves kept",
+        "ref": "",
+        "count": 2,
+        "frames": 288
+      }
+    ],
+    "audio": [
+      {
+        "id": "i10",
+        "label": "bell sound",
+        "kind": "audio",
+        "surface": "export",
+        "status": "supported",
+        "severity": "low",
+        "note": "audio mixed in export",
+        "ref": "",
+        "count": 3,
+        "frames": 36
+      }
+    ]
+  },
+  "scene_rows": [
+    {
+      "id": "i1",
+      "label": "harbour scene",
+      "kind": "video",
+      "surface": "both",
+      "status": "supported",
+      "severity": "high",
+      "note": "video scene renders in both",
+      "ref": "",
+      "count": 40,
+      "frames": 288
+    },
+    {
+      "id": "i2",
+      "label": "painted backdrop",
+      "kind": "image",
+      "surface": "preview",
+      "status": "supported",
+      "severity": "medium",
+      "note": "image previewed frame by frame",
+      "ref": "",
+      "count": 12,
+      "frames": 24
+    },
+    {
+      "id": "i3",
+      "label": "dawn title",
+      "kind": "text",
+      "surface": "both",
+      "status": "approximated",
+      "severity": "medium",
+      "note": "font hinting approximated",
+      "ref": "",
+      "count": 8,
+      "frames": 96
+    },
+    {
+      "id": "i4",
+      "label": "lantern shape",
+      "kind": "shape",
+      "surface": "export",
+      "status": "supported",
+      "severity": "low",
+      "note": "shape exported exactly",
+      "ref": "",
+      "count": 6,
+      "frames": 48
+    },
+    {
+      "id": "i5",
+      "label": "gull sprite",
+      "kind": "svg",
+      "surface": "both",
+      "status": "supported",
+      "severity": "high",
+      "note": "svg sprite kept",
+      "ref": "i1",
+      "count": 15,
+      "frames": 180
+    },
+    {
+      "id": "i6",
+      "label": "boat motion",
+      "kind": "transition",
+      "surface": "both",
+      "status": "supported",
+      "severity": "high",
+      "note": "transition keys kept",
+      "ref": "",
+      "count": 20,
+      "frames": 240
+    },
+    {
+      "id": "i7",
+      "label": "coat flutter",
+      "kind": "effect",
+      "surface": "export",
+      "status": "approximated",
+      "severity": "low",
+      "note": "effect approximated in export",
+      "ref": "",
+      "count": 5,
+      "frames": 60
+    },
+    {
+      "id": "i8",
+      "label": "timing chart",
+      "kind": "chart",
+      "surface": "preview",
+      "status": "supported",
+      "severity": "medium",
+      "note": "chart previewed",
+      "ref": "",
+      "count": 9,
+      "frames": 108
+    },
+    {
+      "id": "i9",
+      "label": "wide camera",
+      "kind": "camera",
+      "surface": "both",
+      "status": "supported",
+      "severity": "medium",
+      "note": "camera moves kept",
+      "ref": "",
+      "count": 2,
+      "frames": 288
+    },
+    {
+      "id": "i10",
+      "label": "bell sound",
+      "kind": "audio",
+      "surface": "export",
+      "status": "supported",
+      "severity": "low",
+      "note": "audio mixed in export",
+      "ref": "",
+      "count": 3,
+      "frames": 36
+    }
+  ],
+  "parity_rows": [
+    {
+      "id": "i1",
+      "status": "supported",
+      "degraded": false
+    },
+    {
+      "id": "i3",
+      "status": "approximated",
+      "degraded": false
+    },
+    {
+      "id": "i4",
+      "status": "supported",
+      "degraded": false
+    },
+    {
+      "id": "i5",
+      "status": "supported",
+      "degraded": false
+    },
+    {
+      "id": "i6",
+      "status": "supported",
+      "degraded": false
+    },
+    {
+      "id": "i7",
+      "status": "approximated",
+      "degraded": false
+    },
+    {
+      "id": "i9",
+      "status": "supported",
+      "degraded": false
+    },
+    {
+      "id": "i10",
+      "status": "supported",
+      "degraded": false
+    }
+  ]
+}
