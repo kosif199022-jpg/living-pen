@@ -4016,3 +4016,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1516/1516** (was 1503, 13 new; gate-plan 98->99, gate-report 119->120, gate-text 110->111, gate-check 98->99, gate-apply 90->91, gate-evaluate 98->99, errors_first 50->51, gate-coverage 118->119, top_level_defs 1771->1789; film_check.py 77,853 lines, budget 78000 held, dead 0/dup 0), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Narrsync narration-sync gate (dev-10min run 122, 2026-12-11 ~06:00 +03)
+- **Slice:** GaryLee1314/narrator-studio licence unverified (MIT per article only), contract only (host outside, no code copied; claimed non-contract licence blocks): `narrsync_compile/at/png_bytes/svg_text/chapters_text/manifest_text` + `NARRSYNC_GUARANTEES` (7) + `narrsync_plan/check/report/text/coverage` in film_check.py — measured synthesis takes placed against picture slots/scenes, cumulative drift, retime factor, scene overflow and parallel-worker makespan measured; wired opt-in `narrsync`, demo section 163.
+- **Proof:** `film_narrsync_report.json` sha256 `93521081…` + demo `65363bd7…` + svg `6a926c1f…` + chapters `6645083b…` + manifest `33c5aad7…` + sheet `a0559d4c…` byte-identical build==skill==program; sheet visually checked. 12 audit/deadcode proofs regenerated.
+- **Tests:** check_v2 **1529/1529** (was 1516, 13 new; gate-plan 99->100, gate-report 120->121, gate-text 111->112, gate-check 99->100, gate-apply 91->92, gate-evaluate 99->100, errors_first 51->52, gate-coverage 119->120, gate-normalise 43->44, top_level_defs 1789->1806; film_check.py 78,718 lines, budget 78000->79000, dead 0/dup 0), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
