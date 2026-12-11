@@ -1352,6 +1352,19 @@ from film_check import (
     shootcal_report,
     shootcal_text,
     SHOOTCAL_GUARANTEES,
+    scriptbreak_compile,
+    scriptbreak_at,
+    scriptbreak_png_bytes,
+    scriptbreak_svg_text,
+    scriptbreak_chapters_text,
+    scriptbreak_manifest_text,
+    scriptbreak_scenes_json_text,
+    scriptbreak_scenes_csv_text,
+    scriptbreak_plan,
+    scriptbreak_check,
+    scriptbreak_report,
+    scriptbreak_text,
+    SCRIPTBREAK_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -23743,6 +23756,220 @@ def _draw_shootcal_sheet(good):
     return img
 
 
+def _scriptbreak_scenes_demo():
+    return [
+        {"id": "s1", "label": "dawn arrival",
+         "int_ext": "EXT", "location": "river_bank",
+         "day_night": "DAWN", "eighths": 20,
+         "cast": ["ana", "omar"],
+         "elements": [
+             {"id": "brass_key", "category": "prop",
+              "label": "brass key", "hero": True,
+              "evidence": "Ana lifts the brass key"},
+             {"id": "rain_coat", "category": "wardrobe",
+              "label": "rain coat",
+              "evidence": "her rain coat drips"},
+             {"id": "river_mist",
+              "category": "background",
+              "label": "river mist",
+              "evidence": "mist over the river"}]},
+        {"id": "s2", "label": "river crossing",
+         "int_ext": "EXT", "location": "river_bank",
+         "day_night": "DAY", "pages": 3.0,
+         "cast": ["ana"],
+         "elements": [
+             {"id": "rowboat", "category": "vehicle",
+              "label": "rowboat",
+              "evidence": "the rowboat pushes off"},
+             {"id": "rising_water", "category": "vfx",
+              "label": "rising water",
+              "evidence": "water rises fast"},
+             {"id": "brass_key", "category": "prop",
+              "label": "brass key", "hero": True,
+              "evidence": "key clenched in her fist"}]},
+        {"id": "s3", "label": "market chase",
+         "int_ext": "EXT", "location": "market",
+         "day_night": "DAY", "eighths": 32,
+         "cast": ["omar", "layla"],
+         "elements": [
+             {"id": "market_shawl",
+              "category": "wardrobe",
+              "label": "market shawl",
+              "evidence": "shawl snags on a hook"},
+             {"id": "market_crowd",
+              "category": "background",
+              "label": "market crowd",
+              "evidence": "crowd parts"},
+             {"id": "hand_cart", "category": "vehicle",
+              "label": "hand cart",
+              "evidence": "cart tips over"}]},
+        {"id": "s4", "label": "stall bargain",
+         "int_ext": "INT", "location": "market",
+         "day_night": "DAY", "pages": 2.0,
+         "cast": ["layla"],
+         "elements": [
+             {"id": "ledger", "category": "prop",
+              "label": "ledger",
+              "evidence": "ledger slams shut"},
+             {"id": "stall", "category": "set_dressing",
+              "label": "stall",
+              "evidence": "stall awning flaps"}]},
+        {"id": "s5", "label": "garden tea",
+         "int_ext": "INT", "location": "garden_house",
+         "day_night": "DAY", "eighths": 20,
+         "cast": ["ana", "layla"],
+         "elements": [
+             {"id": "teapot", "category": "prop",
+              "label": "teapot",
+              "evidence": "teapot steams"},
+             {"id": "garden_dress",
+              "category": "wardrobe",
+              "label": "garden dress",
+              "evidence": "dress hem in the dew"}]},
+        {"id": "s6", "label": "sunset farewell",
+         "int_ext": "EXT", "location": "garden_house",
+         "day_night": "DUSK", "pages": 3.0,
+         "cast": ["ana", "layla"],
+         "elements": [
+             {"id": "brass_key", "category": "prop",
+              "label": "brass key", "hero": True,
+              "evidence": "she returns the key"},
+             {"id": "sunset", "category": "background",
+              "label": "sunset",
+              "evidence": "sun drops behind hedge"}]}]
+
+
+def _scriptbreak_characters_demo():
+    return [
+        {"id": "ana", "label": "Ana lead",
+         "bible": "determined ferryman daughter"},
+        {"id": "omar", "label": "Omar second",
+         "bible": "market runner, loyal"},
+        {"id": "layla", "label": "Layla third",
+         "bible": "stall keeper, sharp tongue"}]
+
+
+def _scriptbreak_locations_demo():
+    return [
+        {"id": "river_bank", "label": "river bank",
+         "bible": "muddy bank, jetty, reeds"},
+        {"id": "market", "label": "market street",
+         "bible": "stalls, awnings, narrow lane"},
+        {"id": "garden_house", "label": "garden house",
+         "bible": "hedge, porch, tea table"}]
+
+
+def _scriptbreak_hero_props_demo():
+    return [{"id": "brass_key",
+             "label": "hero brass key",
+             "bible": "oversized brass key, red ribbon"}]
+
+
+def _scriptbreak_coverage_demo():
+    rows = [("c1", "s1 wide", "s1", "script", "wide"),
+            ("c2", "s1 key close", "s1", "starter",
+             "close-up"),
+            ("c3", "s2 boat wide", "s2", "script",
+             "wide"),
+            ("c4", "s3 chase tracking", "s3", "script",
+             "tracking"),
+            ("c5", "s3 crowd insert", "s3", "starter",
+             "insert"),
+            ("c6", "s4 bargain two-shot", "s4",
+             "script", "two-shot"),
+            ("c7", "s5 tea close", "s5", "script",
+             "close-up"),
+            ("c8", "s6 farewell wide", "s6", "script",
+             "wide"),
+            ("c9", "s6 key insert", "s6", "starter",
+             "insert")]
+    return [{"id": cid, "label": label, "scene": scene,
+             "source": source, "shot": shot}
+            for cid, label, scene, source, shot in rows]
+
+
+def _scriptbreak_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "six scenes broken down by slugline"},
+            {"start_s": 6, "end_s": 12,
+             "text": "coverage ready for every scene"}]
+
+
+def _scriptbreak_kwargs_demo(bundle):
+    return {"captions": bundle["captions"]}
+
+
+def _scriptbreak_bundle(**over):
+    bundle = {"breakdown": {"name": "scriptbreak-demo"},
+              "licence": "contract-only",
+              "title": "scriptbreak-demo",
+              "scenes": _scriptbreak_scenes_demo(),
+              "characters":
+                  _scriptbreak_characters_demo(),
+              "locations": _scriptbreak_locations_demo(),
+              "hero_props":
+                  _scriptbreak_hero_props_demo(),
+              "coverage": _scriptbreak_coverage_demo(),
+              "duration_s": 12.0,
+              "captions": _scriptbreak_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = scriptbreak_compile(
+            bundle["title"], bundle["scenes"],
+            bundle["characters"], bundle["locations"],
+            bundle["hero_props"], bundle["coverage"],
+            bundle["duration_s"],
+            **_scriptbreak_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_scriptbreak():
+    return {"plan": scriptbreak_plan(
+        _scriptbreak_bundle())}
+
+
+def bad_scriptbreak():
+    return {"plan": scriptbreak_plan(
+        _scriptbreak_bundle(licence="MIT",
+                            captions=[]))}
+
+
+def warn_scriptbreak():
+    scenes = _scriptbreak_scenes_demo()
+    for row in scenes:
+        row["label"] = ""
+    return {"plan": scriptbreak_plan(
+        _scriptbreak_bundle(scenes=scenes))}
+
+
+def _draw_scriptbreak_sheet(good):
+    """Scene columns + lanes + guarantees."""
+    import io
+    bundle = _scriptbreak_bundle()
+    strip = Image.open(io.BytesIO(
+        scriptbreak_png_bytes(
+            "scriptbreak-demo",
+            _scriptbreak_scenes_demo(),
+            _scriptbreak_characters_demo(),
+            _scriptbreak_locations_demo(),
+            _scriptbreak_hero_props_demo(),
+            _scriptbreak_coverage_demo(), 12.0,
+            **_scriptbreak_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in SCRIPTBREAK_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -31097,7 +31324,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 148
+    assert _fc_src.count("return _gate_report(") == 149
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -31357,7 +31584,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 139
+    assert _gt_src.count("return _gate_text(") == 140
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -31645,7 +31872,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 127
+    assert _gp_src.count("return _gate_plan(") == 128
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -32047,7 +32274,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 127
+    assert _gc_src.count("return _gate_check(") == 128
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -32459,8 +32686,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 145
-    assert _ga_src.count("errors_first=True") == 81
+    assert _ga_src.count("return _gate_apply_accepted(") == 146
+    assert _ga_src.count("errors_first=True") == 82
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -32911,7 +33138,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 127
+    assert _ge_src.count("return _gate_evaluate(") == 128
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -33374,7 +33601,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 147
+    assert _gcov_src.count("return _gate_coverage(") == 148
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -33419,7 +33646,8 @@ def main():
                             "gitboard_coverage",
                             "xsheet_coverage",
                             "moviebarcode_coverage",
-                            "shootcal_coverage")
+                            "shootcal_coverage",
+                            "scriptbreak_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -33916,8 +34144,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 80
-    assert _gfn_src.count("return _gate_normalise(") == 71
+        "add = _gate_finding_adder_declared(findings)") == 81
+    assert _gfn_src.count("return _gate_normalise(") == 72
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -34899,7 +35127,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 145
+        "return _gate_apply_accepted(") == 146
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -37331,6 +37559,135 @@ def main():
         OUT_DIR, "film_shootcal_sheet.png")
     sc_sheet_img.save(sc_sheet_path)
     print("shootcal sheet:", sc_sheet_path)
+    # 192. Scriptbreak screenplay-breakdown gate
+    # (wassermanproductions/scriptbreak, licence
+    # UNVERIFIED; house pattern keeps contract only,
+    # host outside, no code copied): declared scenes
+    # with sluglines and page-eighths, element tags
+    # with evidence, presence lanes, bible coverage
+    # and starter coverage compile into a breakdown
+    # sheet. Zero coverage blocks; missing bible
+    # only warns.
+    sb_good = good_scriptbreak()
+    sb_bad = bad_scriptbreak()
+    sb_warn = warn_scriptbreak()
+    for label, bundle in (("good", sb_good),
+                          ("bad", sb_bad),
+                          ("warn", sb_warn)):
+        print("scriptbreak", label,
+              scriptbreak_text(
+                  bundle["plan"]).splitlines()[0])
+    assert scriptbreak_check(sb_good["plan"])["ok"]
+    assert scriptbreak_check(
+        sb_good["plan"])["warnings"] == 0
+    assert scriptbreak_check(sb_bad["plan"])["errors"] == 2
+    assert scriptbreak_check(sb_warn["plan"])["ok"]
+    sb_rendered = sb_good["plan"]["rendered"]
+    assert sb_rendered["stats"]["scenes"] == 6
+    assert sb_rendered["stats"]["total_pages"] == 17.0
+    assert sb_rendered["stats"]["total_eighths"] == 136.0
+    assert sb_rendered["stats"]["no_coverage"] == []
+    assert sb_rendered["stats"][
+        "caption_coverage"] == 1.0
+    sb_bundle = _scriptbreak_bundle()
+    sb_at = scriptbreak_at(
+        "scriptbreak-demo", _scriptbreak_scenes_demo(),
+        _scriptbreak_characters_demo(),
+        _scriptbreak_locations_demo(),
+        _scriptbreak_hero_props_demo(),
+        _scriptbreak_coverage_demo(), 12.0, "s3",
+        **_scriptbreak_kwargs_demo(sb_bundle))
+    assert sb_at["scene"]["coverage_count"] == 2
+    assert sb_at["scene"]["pages"] == 4.0
+    sb_reports = {
+        "good": scriptbreak_report(sb_good["plan"]),
+        "bad": scriptbreak_report(sb_bad["plan"]),
+        "warn": scriptbreak_report(sb_warn["plan"]),
+        "at_s3": sb_at}
+    sb_report_path = os.path.join(
+        OUT_DIR, "film_scriptbreak_report.json")
+    with open(sb_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(sb_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("scriptbreak report:", sb_report_path)
+    sb_demo_path = os.path.join(
+        OUT_DIR, "film_scriptbreak_demo.json")
+    with open(sb_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(sb_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("scriptbreak demo:", sb_demo_path)
+    sb_svg_path = os.path.join(
+        OUT_DIR, "film_scriptbreak_sheet.svg")
+    with open(sb_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(scriptbreak_svg_text(
+            "scriptbreak-demo",
+            _scriptbreak_scenes_demo(),
+            _scriptbreak_characters_demo(),
+            _scriptbreak_locations_demo(),
+            _scriptbreak_hero_props_demo(),
+            _scriptbreak_coverage_demo(), 12.0,
+            **_scriptbreak_kwargs_demo(sb_bundle)))
+    print("scriptbreak svg:", sb_svg_path)
+    sb_chapters_path = os.path.join(
+        OUT_DIR, "film_scriptbreak_chapters.txt")
+    with open(sb_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(scriptbreak_chapters_text(
+            "scriptbreak-demo",
+            _scriptbreak_scenes_demo(),
+            _scriptbreak_characters_demo(),
+            _scriptbreak_locations_demo(),
+            _scriptbreak_hero_props_demo(),
+            _scriptbreak_coverage_demo(), 12.0,
+            **_scriptbreak_kwargs_demo(sb_bundle)))
+    print("scriptbreak chapters:", sb_chapters_path)
+    sb_manifest_path = os.path.join(
+        OUT_DIR, "film_scriptbreak_manifest.txt")
+    with open(sb_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(scriptbreak_manifest_text(
+            "scriptbreak-demo",
+            _scriptbreak_scenes_demo(),
+            _scriptbreak_characters_demo(),
+            _scriptbreak_locations_demo(),
+            _scriptbreak_hero_props_demo(),
+            _scriptbreak_coverage_demo(), 12.0,
+            **_scriptbreak_kwargs_demo(sb_bundle)))
+    print("scriptbreak manifest:", sb_manifest_path)
+    sb_scenes_path = os.path.join(
+        OUT_DIR, "film_scriptbreak_scenes.json")
+    with open(sb_scenes_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(scriptbreak_scenes_json_text(
+            "scriptbreak-demo",
+            _scriptbreak_scenes_demo(),
+            _scriptbreak_characters_demo(),
+            _scriptbreak_locations_demo(),
+            _scriptbreak_hero_props_demo(),
+            _scriptbreak_coverage_demo(), 12.0,
+            **_scriptbreak_kwargs_demo(sb_bundle)))
+    print("scriptbreak scenes:", sb_scenes_path)
+    sb_csv_path = os.path.join(
+        OUT_DIR, "film_scriptbreak_scenes.csv")
+    with open(sb_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(scriptbreak_scenes_csv_text(
+            "scriptbreak-demo",
+            _scriptbreak_scenes_demo(),
+            _scriptbreak_characters_demo(),
+            _scriptbreak_locations_demo(),
+            _scriptbreak_hero_props_demo(),
+            _scriptbreak_coverage_demo(), 12.0,
+            **_scriptbreak_kwargs_demo(sb_bundle)))
+    print("scriptbreak scenes csv:", sb_csv_path)
+    sb_sheet_img = _draw_scriptbreak_sheet(sb_good)
+    sb_sheet_path = os.path.join(
+        OUT_DIR, "film_scriptbreak_sheet.png")
+    sb_sheet_img.save(sb_sheet_path)
+    print("scriptbreak sheet:", sb_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
