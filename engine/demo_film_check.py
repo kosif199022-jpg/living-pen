@@ -1378,6 +1378,19 @@ from film_check import (
     slatelog_report,
     slatelog_text,
     SLATELOG_GUARANTEES,
+    contmem_compile,
+    contmem_at,
+    contmem_png_bytes,
+    contmem_svg_text,
+    contmem_chapters_text,
+    contmem_manifest_text,
+    contmem_rules_json_text,
+    contmem_rules_csv_text,
+    contmem_plan,
+    contmem_check,
+    contmem_report,
+    contmem_text,
+    CONTMEM_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -24140,6 +24153,151 @@ def _draw_slatelog_sheet(good):
 
 
 
+def _contmem_references_demo():
+    return [
+        {"id": "ref-ana", "label": "ana reference",
+         "subject": "ana",
+         "attributes": {"ring_hand": "right",
+                        "coat": "burgundy",
+                        "braid": "left-shoulder"}},
+        {"id": "ref-omar", "label": "omar reference",
+         "subject": "omar",
+         "attributes": {"scarf": "maroon",
+                        "glasses": "black"}}]
+
+
+def _contmem_rules_demo():
+    rows = [
+        ("r1", "ring stays right", "ana", "ring_hand",
+         "right", "reference", 1),
+        ("r2", "burgundy coat", "ana", "coat",
+         "burgundy", "reference", 1),
+        ("r3", "maroon scarf", "omar", "scarf",
+         "maroon", "reference", 1),
+        ("r4", "black glasses", "omar", "glasses",
+         "black", "reference", 1),
+        ("r5", "braid left shoulder", "ana", "braid",
+         "left-shoulder", "correction", 4)]
+    return [{"id": rid, "label": label,
+             "subject": subject, "attribute": attribute,
+             "expected": expected, "source": source,
+             "from_order": from_order}
+            for rid, label, subject, attribute,
+            expected, source, from_order in rows]
+
+
+def _contmem_shots_demo():
+    rows = []
+    scenes = ["s1", "s1", "s1", "s2", "s2", "s2"]
+    for order in range(1, 7):
+        braid = ("right-shoulder" if order == 3
+                 else "left-shoulder")
+        prompt = ["r1", "r2", "r3", "r4"]
+        if order >= 4:
+            prompt = prompt + ["r5"]
+        rows.append({
+            "id": "sh%d" % order,
+            "label": "shot %d" % order,
+            "order": order,
+            "scene": scenes[order - 1],
+            "observations": {
+                "ana": {"ring_hand": "right",
+                        "coat": "burgundy",
+                        "braid": braid},
+                "omar": {"scarf": "maroon",
+                         "glasses": "black"}},
+            "prompt_rules": prompt})
+    return rows
+
+
+def _contmem_corrections_demo():
+    return [{"id": "c1", "label": "braid side fix",
+             "shot": "sh3", "subject": "ana",
+             "attribute": "braid",
+             "observed": "right-shoulder",
+             "expected": "left-shoulder",
+             "rule_id": "r5"}]
+
+
+def _contmem_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "confirmed details stay consistent"},
+            {"start_s": 6, "end_s": 12,
+             "text": "correction saved for next shots"}]
+
+
+def _contmem_kwargs_demo(bundle):
+    return {"captions": bundle["captions"]}
+
+
+
+def _contmem_bundle(**over):
+    bundle = {"memory": {"name": "contmem-demo"},
+              "licence": "contract-only",
+              "title": "contmem-demo",
+              "references": _contmem_references_demo(),
+              "rules": _contmem_rules_demo(),
+              "shots": _contmem_shots_demo(),
+              "corrections": _contmem_corrections_demo(),
+              "duration_s": 12.0,
+              "captions": _contmem_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = contmem_compile(
+            bundle["title"], bundle["references"],
+            bundle["rules"], bundle["shots"],
+            bundle["corrections"], bundle["duration_s"],
+            **_contmem_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_contmem():
+    return {"plan": contmem_plan(
+        _contmem_bundle())}
+
+
+def bad_contmem():
+    return {"plan": contmem_plan(
+        _contmem_bundle(licence="MIT",
+                        captions=[]))}
+
+
+def warn_contmem():
+    references = _contmem_references_demo()
+    for row in references:
+        row["label"] = ""
+    return {"plan": contmem_plan(
+        _contmem_bundle(references=references))}
+
+
+def _draw_contmem_sheet(good):
+    """Shot columns + rule lanes + guarantees."""
+    import io
+    bundle = _contmem_bundle()
+    strip = Image.open(io.BytesIO(
+        contmem_png_bytes(
+            "contmem-demo",
+            _contmem_references_demo(),
+            _contmem_rules_demo(),
+            _contmem_shots_demo(),
+            _contmem_corrections_demo(), 12.0,
+            **_contmem_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in CONTMEM_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -31494,7 +31652,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 150
+    assert _fc_src.count("return _gate_report(") == 151
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -31754,7 +31912,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 141
+    assert _gt_src.count("return _gate_text(") == 142
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -32042,7 +32200,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 129
+    assert _gp_src.count("return _gate_plan(") == 130
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -32444,7 +32602,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 129
+    assert _gc_src.count("return _gate_check(") == 130
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -32856,8 +33014,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 147
-    assert _ga_src.count("errors_first=True") == 83
+    assert _ga_src.count("return _gate_apply_accepted(") == 148
+    assert _ga_src.count("errors_first=True") == 84
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -33308,7 +33466,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 129
+    assert _ge_src.count("return _gate_evaluate(") == 130
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -33771,7 +33929,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 149
+    assert _gcov_src.count("return _gate_coverage(") == 150
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -33818,7 +33976,8 @@ def main():
                             "moviebarcode_coverage",
                             "shootcal_coverage",
                             "scriptbreak_coverage",
-                            "slatelog_coverage")
+                            "slatelog_coverage",
+                            "contmem_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -34315,8 +34474,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 82
-    assert _gfn_src.count("return _gate_normalise(") == 73
+        "add = _gate_finding_adder_declared(findings)") == 83
+    assert _gfn_src.count("return _gate_normalise(") == 74
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -35298,7 +35457,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 147
+        "return _gate_apply_accepted(") == 148
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -37986,6 +38145,136 @@ def main():
         OUT_DIR, "film_slatelog_sheet.png")
     sl_sheet_img.save(sl_sheet_path)
     print("slatelog sheet:", sl_sheet_path)
+    # 194. Contmem continuity-memory correction-to-rule
+    # gate (Scripty AI script supervisor, Devpost
+    # software/scripty-qx2b4h published 2026-10-17,
+    # licence UNVERIFIED; house pattern keeps contract
+    # only, host and its AI outside, no code or text
+    # copied): character references with confirmed
+    # details, rules active from a shot order, a
+    # monitor checking observed attributes, and a
+    # creator correction becoming a reusable rule
+    # applied to the next shot prompts. A violation,
+    # an unclosed correction and an active rule
+    # missing from a prompt block; an unused
+    # reference only warns.
+    cm_good = good_contmem()
+    cm_bad = bad_contmem()
+    cm_warn = warn_contmem()
+    for label, bundle in (("good", cm_good),
+                          ("bad", cm_bad),
+                          ("warn", cm_warn)):
+        print("contmem", label,
+              contmem_text(
+                  bundle["plan"]).splitlines()[0])
+    assert contmem_check(cm_good["plan"])["ok"]
+    assert contmem_check(
+        cm_good["plan"])["warnings"] == 0
+    assert contmem_check(cm_bad["plan"])["errors"] == 2
+    assert contmem_check(cm_warn["plan"])["ok"]
+    cm_rendered = cm_good["plan"]["rendered"]
+    assert cm_rendered["stats"]["references"] == 2
+    assert cm_rendered["stats"]["rules"] == 5
+    assert cm_rendered["stats"]["shots"] == 6
+    assert cm_rendered["stats"]["corrections"] == 1
+    assert cm_rendered["stats"]["checks"] == 27
+    assert cm_rendered["stats"]["match_score"] == 1.0
+    assert cm_rendered["stats"][
+        "unclosed_corrections"] == []
+    assert cm_rendered["stats"][
+        "caption_coverage"] == 1.0
+    cm_bundle = _contmem_bundle()
+    cm_at = contmem_at(
+        "contmem-demo", _contmem_references_demo(),
+        _contmem_rules_demo(), _contmem_shots_demo(),
+        _contmem_corrections_demo(), 12.0, "sh4",
+        **_contmem_kwargs_demo(cm_bundle))
+    assert cm_at["shot"]["checked"] == 5
+    assert cm_at["shot"]["match_score"] == 1.0
+    cm_reports = {
+        "good": contmem_report(cm_good["plan"]),
+        "bad": contmem_report(cm_bad["plan"]),
+        "warn": contmem_report(cm_warn["plan"]),
+        "at_sh4": cm_at}
+    cm_report_path = os.path.join(
+        OUT_DIR, "film_contmem_report.json")
+    with open(cm_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(cm_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("contmem report:", cm_report_path)
+    cm_demo_path = os.path.join(
+        OUT_DIR, "film_contmem_demo.json")
+    with open(cm_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(cm_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("contmem demo:", cm_demo_path)
+    cm_svg_path = os.path.join(
+        OUT_DIR, "film_contmem_sheet.svg")
+    with open(cm_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(contmem_svg_text(
+            "contmem-demo",
+            _contmem_references_demo(),
+            _contmem_rules_demo(),
+            _contmem_shots_demo(),
+            _contmem_corrections_demo(), 12.0,
+            **_contmem_kwargs_demo(cm_bundle)))
+    print("contmem svg:", cm_svg_path)
+    cm_chapters_path = os.path.join(
+        OUT_DIR, "film_contmem_chapters.txt")
+    with open(cm_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(contmem_chapters_text(
+            "contmem-demo",
+            _contmem_references_demo(),
+            _contmem_rules_demo(),
+            _contmem_shots_demo(),
+            _contmem_corrections_demo(), 12.0,
+            **_contmem_kwargs_demo(cm_bundle)))
+    print("contmem chapters:", cm_chapters_path)
+    cm_manifest_path = os.path.join(
+        OUT_DIR, "film_contmem_manifest.txt")
+    with open(cm_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(contmem_manifest_text(
+            "contmem-demo",
+            _contmem_references_demo(),
+            _contmem_rules_demo(),
+            _contmem_shots_demo(),
+            _contmem_corrections_demo(), 12.0,
+            **_contmem_kwargs_demo(cm_bundle)))
+    print("contmem manifest:", cm_manifest_path)
+    cm_rules_path = os.path.join(
+        OUT_DIR, "film_contmem_rules.json")
+    with open(cm_rules_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(contmem_rules_json_text(
+            "contmem-demo",
+            _contmem_references_demo(),
+            _contmem_rules_demo(),
+            _contmem_shots_demo(),
+            _contmem_corrections_demo(), 12.0,
+            **_contmem_kwargs_demo(cm_bundle)))
+    print("contmem rules:", cm_rules_path)
+    cm_csv_path = os.path.join(
+        OUT_DIR, "film_contmem_rules.csv")
+    with open(cm_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(contmem_rules_csv_text(
+            "contmem-demo",
+            _contmem_references_demo(),
+            _contmem_rules_demo(),
+            _contmem_shots_demo(),
+            _contmem_corrections_demo(), 12.0,
+            **_contmem_kwargs_demo(cm_bundle)))
+    print("contmem rules csv:", cm_csv_path)
+    cm_sheet_img = _draw_contmem_sheet(cm_good)
+    cm_sheet_path = os.path.join(
+        OUT_DIR, "film_contmem_sheet.png")
+    cm_sheet_img.save(cm_sheet_path)
+    print("contmem sheet:", cm_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -38354,7 +38643,15 @@ def main():
                  sc_report_path, sc_demo_path,
                  sc_svg_path, sc_chapters_path,
                  sc_manifest_path, sc_days_path,
-                 sc_csv_path, sc_sheet_path):
+                 sc_csv_path, sc_sheet_path,
+                 sl_report_path, sl_demo_path,
+                 sl_svg_path, sl_chapters_path,
+                 sl_manifest_path, sl_takes_path,
+                 sl_csv_path, sl_sheet_path,
+                 cm_report_path, cm_demo_path,
+                 cm_svg_path, cm_chapters_path,
+                 cm_manifest_path, cm_rules_path,
+                 cm_csv_path, cm_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
