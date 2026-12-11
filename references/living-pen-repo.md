@@ -4350,3 +4350,17 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 
 - **Upload:** @@UPLOAD@@
+
+## Liveface streaming talking-face contract gate (dev-10min run 167, 2026-12-12 ~00:05 +03)
+
+- **Slice:** interviewflowai/talking-avatar (MIT per README — real-time audio-driven lip sync for talking avatars in the browser, on-device model, no server, natural blinks and brows, mouth anticipation by stream delay); house pattern contract-only, host outside, no code, model weights, avatar or text copied, claimed non-contract licence blocks. Lead was already spotted in the discovery log (queued, stars unverified); searched first — viseme_track is offline mouth segments, wordsync is word timing, neither compiles the live face stream.
+
+- **Capability:** `liveface_compile`/`liveface_at` — per-frame viseme weights over the 15-shape set (sil PP FF TH DD kk CH SS nn RR aa E I O U) summing to at most 1, dominant viseme and mouth openness computed per frame, mouth/audio sync (mismatch share over a quarter blocks), blink events/rate measured (held shut over 0.6s blocks), stream contract fps/anticipation 0-250ms/smoothing/latency-vs-budget/on-device (server required blocks), probes {t_s,expect_viseme} verified at the anticipated mouth time; `liveface_at` deterministic face state, hashed, out-of-range refused; png/svg/chapters/manifest/export-json/export-csv + LIVEFACE_GUARANTEES (7) + plan/check/report/text/coverage via collapsed `_gate_*`; wired opt-in `liveface` into check_storyboard/check_report. Demo section 208: 121 frames @10fps, blink events 3, rate 15.0/min, sync mismatch 0%, probes 3/3, at 2.02s f21 dominant aa, captions 100% SHIPS 0/0; bad MIT+no captions 2 BLOCKED; warn unlabelled 1 warning SHIPS; sheet visually checked, blink markers visible.
+
+- **Proof:** `film_liveface_report.json` sha256 `84a8d922…` + demo `5ca2e8c6…` + svg `4ef23dd3…` + chapters `2c6f1804…` + manifest `ec9cb2da…` + export json `75fe02f7…` + csv `10dc5a50…` + sheet `e6d11134…` + regenerated audit/deadcode proofs; all 21 proofs byte-identical build==skill==program (+program skill copy, verified by hash).
+
+- **Tests:** check_v2 **2368/2368** all three trees (was 2346, 22 new; gate-plan 143->144, gate-report 164->165, gate-text 155->156, gate-check 143->144, gate-apply 161->162, gate-evaluate 143->144, errors_first 97->98, gate-coverage 163->164, gate-normalise 87->88, adder_declared 96->97; top_level_defs 2601->2621; film_check.py 124,384 lines, budget 124000->125000; dead 0/dup 0). py_compile clean; demo exit 0 all three trees.
+
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+
+- **Upload:** @@UPLOAD@@
