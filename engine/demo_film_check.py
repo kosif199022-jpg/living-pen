@@ -1456,6 +1456,19 @@ from film_check import (
     boardtable_report,
     boardtable_text,
     BOARDTABLE_GUARANTEES,
+    assetgrid_compile,
+    assetgrid_at,
+    assetgrid_png_bytes,
+    assetgrid_svg_text,
+    assetgrid_chapters_text,
+    assetgrid_manifest_text,
+    assetgrid_export_json_text,
+    assetgrid_export_csv_text,
+    assetgrid_plan,
+    assetgrid_check,
+    assetgrid_report,
+    assetgrid_text,
+    ASSETGRID_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -24989,6 +25002,128 @@ def _draw_boardtable_sheet(good):
 
 
 
+def _assetgrid_assets_demo():
+    rows = [
+        ("hero", "hero character", "character", 3,
+         "mina"),
+        ("boat", "fishing boat", "prop", 2, "omar"),
+        ("harbour", "harbour set", "set", 2, "sara"),
+        ("coat", "burgundy coat", "wardrobe", 1,
+         "mina"),
+        ("gull", "gull effect", "effect", 2, "omar"),
+        ("theme", "theme music", "audio", 1, "sara")]
+    return [{"id": aid, "label": label,
+             "kind": kind,
+             "current_version": current,
+             "review_status": "approved",
+             "assignee": assignee}
+            for aid, label, kind, current, assignee
+            in rows]
+
+
+def _assetgrid_versions_demo():
+    out = []
+    for asset in _assetgrid_assets_demo():
+        for version in range(
+                1, asset["current_version"] + 1):
+            base = 1000 + version * 100
+            out.append({
+                "asset": asset["id"],
+                "version": version,
+                "source_mtime": base,
+                "export_mtime": base + 10,
+                "hash": "h-%s-%d" % (asset["id"],
+                                     version),
+                "review_status": "approved"})
+    return out
+
+
+def _assetgrid_published_demo():
+    return [{"asset": asset["id"],
+             "version": asset["current_version"],
+             "hash": "h-%s-%d"
+                     % (asset["id"],
+                        asset["current_version"])}
+            for asset in _assetgrid_assets_demo()]
+
+
+def _assetgrid_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "the harbour wakes at dawn"},
+            {"start_s": 6, "end_s": 12,
+             "text": "every line tells a story"}]
+
+
+def _assetgrid_kwargs_demo(bundle):
+    return {"captions": bundle["captions"]}
+
+
+
+def _assetgrid_bundle(**over):
+    bundle = {"board": {"name": "assetgrid-demo"},
+              "licence": "contract-only",
+              "title": "assetgrid-demo",
+              "assets": _assetgrid_assets_demo(),
+              "versions": _assetgrid_versions_demo(),
+              "published": _assetgrid_published_demo(),
+              "duration_s": 12.0,
+              "captions": _assetgrid_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = assetgrid_compile(
+            bundle["title"], bundle["assets"],
+            bundle["versions"], bundle["published"],
+            bundle["duration_s"],
+            **_assetgrid_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_assetgrid():
+    return {"plan": assetgrid_plan(
+        _assetgrid_bundle())}
+
+
+def bad_assetgrid():
+    return {"plan": assetgrid_plan(
+        _assetgrid_bundle(licence="MIT",
+                          captions=[]))}
+
+
+def warn_assetgrid():
+    assets = _assetgrid_assets_demo()
+    for row in assets:
+        row["label"] = ""
+    return {"plan": assetgrid_plan(
+        _assetgrid_bundle(assets=assets))}
+
+
+def _draw_assetgrid_sheet(good):
+    """Asset grid sheet + guarantees."""
+    import io
+    bundle = _assetgrid_bundle()
+    strip = Image.open(io.BytesIO(
+        assetgrid_png_bytes(
+            "assetgrid-demo",
+            _assetgrid_assets_demo(),
+            _assetgrid_versions_demo(),
+            _assetgrid_published_demo(), 12.0,
+            **_assetgrid_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in ASSETGRID_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -32342,7 +32477,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 156
+    assert _fc_src.count("return _gate_report(") == 157
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -32602,7 +32737,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 147
+    assert _gt_src.count("return _gate_text(") == 148
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -32890,7 +33025,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 135
+    assert _gp_src.count("return _gate_plan(") == 136
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -33292,7 +33427,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 135
+    assert _gc_src.count("return _gate_check(") == 136
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -33704,8 +33839,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 153
-    assert _ga_src.count("errors_first=True") == 89
+    assert _ga_src.count("return _gate_apply_accepted(") == 154
+    assert _ga_src.count("errors_first=True") == 90
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -34156,7 +34291,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 135
+    assert _ge_src.count("return _gate_evaluate(") == 136
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -34619,7 +34754,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 155
+    assert _gcov_src.count("return _gate_coverage(") == 156
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -34672,7 +34807,8 @@ def main():
                             "revdeck_coverage",
                             "boardclock_coverage",
                             "axisline_coverage",
-                            "boardtable_coverage")
+                            "boardtable_coverage",
+                            "assetgrid_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -35169,8 +35305,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 88
-    assert _gfn_src.count("return _gate_normalise(") == 79
+        "add = _gate_finding_adder_declared(findings)") == 89
+    assert _gfn_src.count("return _gate_normalise(") == 80
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -36152,7 +36288,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 153
+        "return _gate_apply_accepted(") == 154
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -39588,6 +39724,131 @@ def main():
         OUT_DIR, "film_boardtable_sheet.png")
     bt_sheet_img.save(bt_sheet_path)
     print("boardtable sheet:", bt_sheet_path)
+    # 200. Assetgrid asset/version grid gate
+    # (Ouren/GameGrid, MIT per listing, 8 stars;
+    # house pattern contract only, host outside,
+    # no code or text copied): the production
+    # tracker itself -- assets with a current
+    # version and review status, version records
+    # with source/export times and hashes, and
+    # the published output each build should
+    # use. Stale exports, changed-after-publish
+    # hashes and needs-changes reviews block;
+    # pending reviews and version gaps warn.
+    agr_good = good_assetgrid()
+    agr_bad = bad_assetgrid()
+    agr_warn = warn_assetgrid()
+    for label, bundle in (("good", agr_good),
+                          ("bad", agr_bad),
+                          ("warn", agr_warn)):
+        print("assetgrid", label,
+              assetgrid_text(
+                  bundle["plan"]).splitlines()[0])
+    assert assetgrid_check(agr_good["plan"])["ok"]
+    assert assetgrid_check(
+        agr_good["plan"])["warnings"] == 0
+    assert assetgrid_check(agr_bad["plan"])["errors"] == 2
+    assert assetgrid_check(agr_warn["plan"])["ok"]
+    agr_rendered = agr_good["plan"]["rendered"]
+    assert agr_rendered["stats"]["assets"] == 6
+    assert agr_rendered["stats"]["versions"] == 11
+    assert agr_rendered["stats"]["published"] == 6
+    assert agr_rendered["stats"]["approved_assets"] == 6
+    assert agr_rendered["stats"]["stale_exports"] == []
+    assert agr_rendered["stats"][
+        "changed_after_publish"] == []
+    assert agr_rendered["stats"]["published_stale"] == []
+    assert agr_rendered["stats"]["needs_changes"] == []
+    assert agr_rendered["stats"]["ship_ready"]
+    assert agr_rendered["stats"][
+        "caption_coverage"] == 1.0
+    agr_bundle = _assetgrid_bundle()
+    agr_at = assetgrid_at(
+        "assetgrid-demo", _assetgrid_assets_demo(),
+        _assetgrid_versions_demo(),
+        _assetgrid_published_demo(), 12.0, "hero",
+        **_assetgrid_kwargs_demo(agr_bundle))
+    assert agr_at["asset"]["current_version"] == 3
+    assert agr_at["published"][0]["version"] == 3
+    agr_reports = {
+        "good": assetgrid_report(agr_good["plan"]),
+        "bad": assetgrid_report(agr_bad["plan"]),
+        "warn": assetgrid_report(agr_warn["plan"]),
+        "at_hero": agr_at}
+    agr_report_path = os.path.join(
+        OUT_DIR, "film_assetgrid_report.json")
+    with open(agr_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(agr_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("assetgrid report:", agr_report_path)
+    agr_demo_path = os.path.join(
+        OUT_DIR, "film_assetgrid_demo.json")
+    with open(agr_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(agr_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("assetgrid demo:", agr_demo_path)
+    agr_svg_path = os.path.join(
+        OUT_DIR, "film_assetgrid_sheet.svg")
+    with open(agr_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(assetgrid_svg_text(
+            "assetgrid-demo",
+            _assetgrid_assets_demo(),
+            _assetgrid_versions_demo(),
+            _assetgrid_published_demo(), 12.0,
+            **_assetgrid_kwargs_demo(agr_bundle)))
+    print("assetgrid svg:", agr_svg_path)
+    agr_chapters_path = os.path.join(
+        OUT_DIR, "film_assetgrid_chapters.txt")
+    with open(agr_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(assetgrid_chapters_text(
+            "assetgrid-demo",
+            _assetgrid_assets_demo(),
+            _assetgrid_versions_demo(),
+            _assetgrid_published_demo(), 12.0,
+            **_assetgrid_kwargs_demo(agr_bundle)))
+    print("assetgrid chapters:", agr_chapters_path)
+    agr_manifest_path = os.path.join(
+        OUT_DIR, "film_assetgrid_manifest.txt")
+    with open(agr_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(assetgrid_manifest_text(
+            "assetgrid-demo",
+            _assetgrid_assets_demo(),
+            _assetgrid_versions_demo(),
+            _assetgrid_published_demo(), 12.0,
+            **_assetgrid_kwargs_demo(agr_bundle)))
+    print("assetgrid manifest:", agr_manifest_path)
+    agr_export_path = os.path.join(
+        OUT_DIR, "film_assetgrid_export.json")
+    with open(agr_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(assetgrid_export_json_text(
+            "assetgrid-demo",
+            _assetgrid_assets_demo(),
+            _assetgrid_versions_demo(),
+            _assetgrid_published_demo(), 12.0,
+            **_assetgrid_kwargs_demo(agr_bundle)))
+    print("assetgrid export:", agr_export_path)
+    agr_csv_path = os.path.join(
+        OUT_DIR, "film_assetgrid_export.csv")
+    with open(agr_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(assetgrid_export_csv_text(
+            "assetgrid-demo",
+            _assetgrid_assets_demo(),
+            _assetgrid_versions_demo(),
+            _assetgrid_published_demo(), 12.0,
+            **_assetgrid_kwargs_demo(agr_bundle)))
+    print("assetgrid export csv:", agr_csv_path)
+    agr_sheet_img = _draw_assetgrid_sheet(agr_good)
+    agr_sheet_path = os.path.join(
+        OUT_DIR, "film_assetgrid_sheet.png")
+    agr_sheet_img.save(agr_sheet_path)
+    print("assetgrid sheet:", agr_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -39980,7 +40241,11 @@ def main():
                  bt_report_path, bt_demo_path,
                  bt_svg_path, bt_chapters_path,
                  bt_manifest_path, bt_export_path,
-                 bt_csv_path, bt_sheet_path):
+                 bt_csv_path, bt_sheet_path,
+                 agr_report_path, agr_demo_path,
+                 agr_svg_path, agr_chapters_path,
+                 agr_manifest_path, agr_export_path,
+                 agr_csv_path, agr_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
