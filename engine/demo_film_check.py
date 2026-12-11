@@ -1176,6 +1176,17 @@ from film_check import (
     lensblock_report,
     lensblock_text,
     LENSBLOCK_GUARANTEES,
+    blockout_compile,
+    blockout_at,
+    blockout_png_bytes,
+    blockout_svg_text,
+    blockout_chapters_text,
+    blockout_manifest_text,
+    blockout_plan,
+    blockout_check,
+    blockout_report,
+    blockout_text,
+    BLOCKOUT_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -21838,6 +21849,167 @@ def _draw_lensblock_sheet(good):
     return img
 
 
+def _blockout_pieces_demo():
+    return [
+        {"id": "table", "label": "table set",
+         "kind": "set", "position": [0, 0.5, -1.5],
+         "size": 1.6},
+        {"id": "door", "label": "door piece",
+         "kind": "door", "position": [3, 1, -2],
+         "size": 1.2}]
+
+
+def _blockout_actors_demo():
+    return [
+        {"id": "hero", "label": "hero actor",
+         "height": 1.7, "radius": 0.35},
+        {"id": "partner", "label": "partner actor",
+         "height": 1.65, "radius": 0.35}]
+
+
+def _blockout_marks_demo():
+    return [
+        {"id": "hero_start", "label": "hero start mark",
+         "position": [-1.5, 0, 0]},
+        {"id": "hero_mid", "label": "hero mid mark",
+         "position": [-0.6, 0, 0.2]},
+        {"id": "hero_end", "label": "hero end mark",
+         "position": [-0.2, 0, 0.6]},
+        {"id": "partner_start",
+         "label": "partner start mark",
+         "position": [1.5, 0, 0]},
+        {"id": "partner_mid",
+         "label": "partner mid mark",
+         "position": [0.9, 0, 0.1]},
+        {"id": "partner_end",
+         "label": "partner end mark",
+         "position": [0.7, 0, 0.7]}]
+
+
+def _blockout_cameras_demo():
+    return [
+        {"id": "camA", "label": "wide camera",
+         "position": [0, 1.6, 8], "look_at": [0, 1, 0],
+         "fov": 50},
+        {"id": "camB", "label": "hero camera",
+         "position": [-3, 1.7, 6],
+         "look_at": [-0.2, 1, 0.2], "fov": 50},
+        {"id": "camC", "label": "partner camera",
+         "position": [3, 1.8, 6],
+         "look_at": [0.25, 1, 0.65], "fov": 50}]
+
+
+def _blockout_beats_demo():
+    return [
+        {"id": "beat1", "label": "meet wide",
+         "start_s": 0, "end_s": 2, "camera": "camA",
+         "placements": {
+             "hero": {"from": "hero_start",
+                      "to": "hero_mid"},
+             "partner": {"from": "partner_start",
+                         "to": "partner_mid"}},
+         "eyelines": {"hero": "partner",
+                      "partner": "hero"}},
+        {"id": "beat2", "label": "hero crosses",
+         "start_s": 2, "end_s": 4, "camera": "camB",
+         "placements": {
+             "hero": {"from": "hero_mid",
+                      "to": "hero_end"},
+             "partner": {"from": "partner_mid",
+                         "to": "partner_end"}},
+         "eyelines": {"hero": "partner",
+                      "partner": "hero"}},
+        {"id": "beat3", "label": "partner answers",
+         "start_s": 4, "end_s": 6, "camera": "camC",
+         "placements": {
+             "hero": {"from": "hero_end",
+                      "to": "hero_mid"},
+             "partner": {"from": "partner_end",
+                         "to": "partner_mid"}},
+         "eyelines": {"hero": "partner",
+                      "partner": "hero"}}]
+
+
+def _blockout_captions_demo():
+    return [{"start_s": 0, "end_s": 3,
+             "text": "hero crosses to partner"},
+            {"start_s": 3, "end_s": 6,
+             "text": "partner answers softly now"}]
+
+
+def _blockout_kwargs_demo(bundle):
+    return {"captions": bundle["captions"],
+            "axis": bundle["axis"]}
+
+
+def _blockout_bundle(**over):
+    bundle = {"board": {"name": "block-demo"},
+              "licence": "contract-only",
+              "title": "block-demo",
+              "pieces": _blockout_pieces_demo(),
+              "actors": _blockout_actors_demo(),
+              "marks": _blockout_marks_demo(),
+              "beats": _blockout_beats_demo(),
+              "cameras": _blockout_cameras_demo(),
+              "duration_s": 6.0,
+              "captions": _blockout_captions_demo(),
+              "axis": ["hero", "partner"],
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = blockout_compile(
+            bundle["title"], bundle["pieces"],
+            bundle["actors"], bundle["marks"],
+            bundle["beats"], bundle["cameras"],
+            bundle["duration_s"],
+            **_blockout_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_blockout():
+    return {"plan": blockout_plan(_blockout_bundle())}
+
+
+def bad_blockout():
+    return {"plan": blockout_plan(
+        _blockout_bundle(licence="Apache-2.0",
+                         captions=[]))}
+
+
+def warn_blockout():
+    pieces = _blockout_pieces_demo()
+    for piece in pieces:
+        piece["label"] = ""
+    return {"plan": blockout_plan(
+        _blockout_bundle(pieces=pieces))}
+
+
+def _draw_blockout_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _blockout_bundle()
+    strip = Image.open(io.BytesIO(
+        blockout_png_bytes(
+            "block-demo", _blockout_pieces_demo(),
+            _blockout_actors_demo(),
+            _blockout_marks_demo(),
+            _blockout_beats_demo(),
+            _blockout_cameras_demo(), 6.0,
+            **_blockout_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in BLOCKOUT_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -29192,7 +29364,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 134
+    assert _fc_src.count("return _gate_report(") == 135
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -29452,7 +29624,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 125
+    assert _gt_src.count("return _gate_text(") == 126
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -29740,7 +29912,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 113
+    assert _gp_src.count("return _gate_plan(") == 114
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -30142,7 +30314,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 113
+    assert _gc_src.count("return _gate_check(") == 114
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -30554,8 +30726,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 131
-    assert _ga_src.count("errors_first=True") == 67
+    assert _ga_src.count("return _gate_apply_accepted(") == 132
+    assert _ga_src.count("errors_first=True") == 68
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -31006,7 +31178,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 113
+    assert _ge_src.count("return _gate_evaluate(") == 114
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -31469,7 +31641,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 133
+    assert _gcov_src.count("return _gate_coverage(") == 134
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -31500,7 +31672,8 @@ def main():
                           "storycanvas_coverage",
                           "spookygroup_coverage",
                           "onianvil_coverage",
-                          "lensblock_coverage")
+                          "lensblock_coverage",
+                          "blockout_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -31997,8 +32170,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 66
-    assert _gfn_src.count("return _gate_normalise(") == 57
+        "add = _gate_finding_adder_declared(findings)") == 67
+    assert _gfn_src.count("return _gate_normalise(") == 58
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -32980,7 +33153,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 131
+        "return _gate_apply_accepted(") == 132
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -33917,6 +34090,116 @@ def main():
         OUT_DIR, "film_lensblock_sheet.png")
     lb_sheet_img.save(lb_sheet_path)
     print("lensblock sheet:", lb_sheet_path)
+    # 178. Blockout 3d stage-blocking gate
+    # (Blockout Apache-2.0 per comparison listing only,
+    # licence unverified, contract only): declared
+    # pieces/actors/marks/beats/cameras compiled into
+    # mark-to-mark moves, axis side, eyeline/screen
+    # direction and depth order.
+    bo_good = good_blockout()
+    bo_bad = bad_blockout()
+    bo_warn = warn_blockout()
+    for label, bundle in (("good", bo_good),
+                          ("bad", bo_bad),
+                          ("warn", bo_warn)):
+        print("blockout", label,
+              blockout_text(
+                  bundle["plan"]).splitlines()[0])
+    assert blockout_check(bo_good["plan"])["ok"]
+    assert blockout_check(
+        bo_good["plan"])["warnings"] == 0
+    assert blockout_check(bo_bad["plan"])["errors"] == 2
+    assert blockout_check(bo_warn["plan"])["ok"]
+    bo_rendered = bo_good["plan"]["rendered"]
+    assert bo_rendered["stats"]["pieces"] == 2
+    assert bo_rendered["stats"]["actors"] == 2
+    assert bo_rendered["stats"]["marks"] == 6
+    assert bo_rendered["stats"]["beats"] == 3
+    assert bo_rendered["stats"]["cameras"] == 3
+    assert bo_rendered["stats"]["axis_side"] == "right"
+    assert bo_rendered["stats"]["axis_crossed"] == []
+    assert bo_rendered["stats"][
+        "eyeline_mismatch"] == []
+    assert bo_rendered["stats"]["occlusions"] == []
+    assert bo_rendered["stats"]["collisions"] == []
+    assert bo_rendered["stats"][
+        "caption_coverage"] == 1.0
+    assert [e["depth_order"]
+            for e in bo_rendered["timeline"]] == [
+        ["hero", "partner", "table", "door"],
+        ["hero", "partner", "table", "door"],
+        ["partner", "hero", "door", "table"]]
+    bo_bundle = _blockout_bundle()
+    bo_at = blockout_at(
+        "block-demo", _blockout_pieces_demo(),
+        _blockout_actors_demo(), _blockout_marks_demo(),
+        _blockout_beats_demo(),
+        _blockout_cameras_demo(), 6.0, 1.0,
+        **_blockout_kwargs_demo(bo_bundle))
+    assert bo_at["beat"] == "beat1"
+    assert bo_at["camera"] == "camA"
+    assert bo_at["positions"]["hero"] == [-1.05, 0.0, 0.1]
+    assert bo_at["progress"] == 0.5
+    bo_reports = {
+        "good": blockout_report(bo_good["plan"]),
+        "bad": blockout_report(bo_bad["plan"]),
+        "warn": blockout_report(bo_warn["plan"]),
+        "at_1s": bo_at}
+    bo_report_path = os.path.join(
+        OUT_DIR, "film_blockout_report.json")
+    with open(bo_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(bo_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("blockout report:", bo_report_path)
+    bo_demo_path = os.path.join(
+        OUT_DIR, "film_blockout_demo.json")
+    with open(bo_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(bo_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("blockout demo:", bo_demo_path)
+    bo_svg_path = os.path.join(
+        OUT_DIR, "film_blockout_stage.svg")
+    with open(bo_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(blockout_svg_text(
+            "block-demo", _blockout_pieces_demo(),
+            _blockout_actors_demo(),
+            _blockout_marks_demo(),
+            _blockout_beats_demo(),
+            _blockout_cameras_demo(), 6.0,
+            **_blockout_kwargs_demo(bo_bundle)))
+    print("blockout svg:", bo_svg_path)
+    bo_chapters_path = os.path.join(
+        OUT_DIR, "film_blockout_chapters.txt")
+    with open(bo_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(blockout_chapters_text(
+            "block-demo", _blockout_pieces_demo(),
+            _blockout_actors_demo(),
+            _blockout_marks_demo(),
+            _blockout_beats_demo(),
+            _blockout_cameras_demo(), 6.0,
+            **_blockout_kwargs_demo(bo_bundle)))
+    print("blockout chapters:", bo_chapters_path)
+    bo_manifest_path = os.path.join(
+        OUT_DIR, "film_blockout_manifest.txt")
+    with open(bo_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(blockout_manifest_text(
+            "block-demo", _blockout_pieces_demo(),
+            _blockout_actors_demo(),
+            _blockout_marks_demo(),
+            _blockout_beats_demo(),
+            _blockout_cameras_demo(), 6.0,
+            **_blockout_kwargs_demo(bo_bundle)))
+    print("blockout manifest:", bo_manifest_path)
+    bo_sheet_img = _draw_blockout_sheet(bo_good)
+    bo_sheet_path = os.path.join(
+        OUT_DIR, "film_blockout_sheet.png")
+    bo_sheet_img.save(bo_sheet_path)
+    print("blockout sheet:", bo_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -34232,7 +34515,10 @@ def main():
                  oa_manifest_path, oa_sheet_path,
                  lb_report_path, lb_demo_path,
                  lb_svg_path, lb_chapters_path,
-                 lb_manifest_path, lb_sheet_path):
+                 lb_manifest_path, lb_sheet_path,
+                 bo_report_path, bo_demo_path,
+                 bo_svg_path, bo_chapters_path,
+                 bo_manifest_path, bo_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
