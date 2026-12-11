@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1770
+    assert audit["top_level_defs"] == 1771
 
 
 
@@ -23517,7 +23517,7 @@ def test_gate_check_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1770
+    assert audit["top_level_defs"] == 1771
 
 
 # --- run 93: idle-speedup + spring-camera gate -------------------
@@ -27283,8 +27283,8 @@ def test_gate_apply_accepted_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1770
-    assert src.count("\n") == 77050
+    assert audit["top_level_defs"] == 1771
+    assert src.count("\n") == 76805
 
 
 def test_gate_evaluate_delegate_counts():
@@ -27342,8 +27342,8 @@ def test_gate_evaluate_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1770
-    assert src.count("\n") == 77050
+    assert audit["top_level_defs"] == 1771
+    assert src.count("\n") == 76805
 
 
 def test_gate_coverage_delegate_counts():
@@ -27420,8 +27420,8 @@ def test_gate_coverage_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1770
-    assert src.count("\n") == 77050
+    assert audit["top_level_defs"] == 1771
+    assert src.count("\n") == 76805
 
 
 from film_check import (suggestzoom_compile,
@@ -30277,14 +30277,93 @@ def test_gate_findings_normalise_battery_identical():
         "fb228895d27d6ddb69e27ae8")
 
 
+def test_gate_accepted_delegate_counts():
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert src.count("accepted = _gate_accepted(d)") == 61
+    assert src.count("accepted = _gate_accepted(") == 65
+    assert src.count("def _gate_accepted(") == 1
+    assert src.count('accepted.append({"code"') == 1
+
+
+def test_gate_accepted_helper_exact():
+    import film_check as fc
+    assert fc._gate_accepted({}) == []
+    assert fc._gate_accepted({"accepted": None}) == []
+    assert fc._gate_accepted({"accepted": [
+        {"code": "x", "reason": "y"}, "junk", {},
+        {"code": 1}]}) == [
+        {"code": "x", "reason": "y"},
+        {"code": None, "reason": None},
+        {"code": None, "reason": None},
+        {"code": 1, "reason": None}]
+    out = fc._font_qa_normalise(
+        {"film": {"name": "dawn"},
+         "accepted": [{"code": "font-x", "reason": "ok"}]})
+    assert out["accepted"] == [
+        {"code": "font-x", "reason": "ok"}]
+    assert out["film"] == {"name": "dawn"}
+
+
+def test_gate_accepted_battery_identical():
+    # 65 font-QA-shape *_normalise functions x 5 cases,
+    # byte-identical to the pre-collapse battery
+    # captured in audit run 120.
+    import ast
+    import copy
+    import hashlib
+    import json
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    tree = ast.parse(src)
+    names = []
+    for f in tree.body:
+        if isinstance(f, ast.FunctionDef) \
+                and f.name.endswith("_normalise") \
+                and "accepted = _gate_accepted(" in \
+                ast.get_source_segment(src, f):
+            names.append(f.name)
+    assert len(names) == 65
+    cases = [{}, {"accepted": []}, {"accepted": None},
+             {"accepted": [{"code": "x", "reason": "y"},
+                           "junk", {}, {"code": 1}]},
+             {"accepted": [{"code": "a"}],
+              "delivery": {"accepted": [
+                  {"code": "d1", "reason": "r"}]},
+              "export": {"accepted": [
+                  {"code": "e1", "reason": "r"}]},
+              "motion": {"accepted": [
+                  {"code": "m1", "reason": "r"}]},
+              "kit": {"accepted": [
+                  {"code": "k1", "reason": "r"}]},
+              "film": {"name": "F"},
+              "font": {"family": "Amiri"}}]
+    blob = {}
+    for n in names:
+        res = []
+        for c in cases:
+            try:
+                res.append(repr(
+                    getattr(fc, n)(copy.deepcopy(c))))
+            except Exception as exc:
+                res.append(type(exc).__name__
+                           + ":" + str(exc))
+        blob[n] = res
+    data = json.dumps(blob, sort_keys=True,
+                      ensure_ascii=False).encode("utf-8")
+    assert hashlib.sha256(data).hexdigest() == (
+        "708181e4dc534a59adbe9c443654445a5bc6e5b9"
+        "ea9f3083858cfdb2ab408e4a")
+
+
 def test_gate_findings_normalise_audit_clean():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1770
-    assert src.count("\n") == 77050
+    assert audit["top_level_defs"] == 1771
+    assert src.count("\n") == 76805
 
 
 

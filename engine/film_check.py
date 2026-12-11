@@ -4663,6 +4663,21 @@ def _gate_normalise(d, label, keys, kwargs_fn):
     return out
 
 
+def _gate_accepted(source):
+    """Shared accepted-waiver extraction of the 65 font-QA-shape
+    ``*_normalise`` functions (audit run 120): the source dict's
+    ``accepted`` list (missing/None means none) is reduced to
+    code/reason pairs, non-dict entries becoming empty pairs.
+    61 gates read it from the bundle itself, 4 from a declared
+    sub-dict (delivery/export/motion/kit); each keeps its source."""
+    accepted = []
+    for a in source.get("accepted", []) or []:
+        a = a if isinstance(a, dict) else {}
+        accepted.append({"code": a.get("code"),
+                         "reason": a.get("reason")})
+    return accepted
+
+
 
 def checkin_report(plan):
     """Gate result + per-code counts for one check-in plan."""
@@ -5750,11 +5765,7 @@ def _ship_gate_normalise(delivery):
         review = None
     version = delivery.get("version")
     version = version if isinstance(version, dict) else {}
-    accepted = []
-    for a in delivery.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(delivery)
     return {
         "file": {"path": file_.get("path"),
                  "container": file_.get("container"),
@@ -6236,11 +6247,7 @@ def _export_check_normalise(export):
         review = None
     taste = export.get("taste")
     taste = taste if isinstance(taste, dict) else {}
-    accepted = []
-    for a in export.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(export)
     return {
         "file": {"path": file_.get("path"),
                  "container": file_.get("container"),
@@ -6694,11 +6701,7 @@ def _two_view_normalise(motion):
     review = review if isinstance(review, dict) else {}
     previous = motion.get("previous")
     previous = previous if isinstance(previous, dict) else {}
-    accepted = []
-    for a in motion.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(motion)
     return {
         "motion": {"name": take.get("name"),
                    "duration_s": _gate_num(
@@ -7204,11 +7207,7 @@ def _style_kit_normalise(kit):
         normalised_learning = {}
     previous = kit.get("previous")
     previous = previous if isinstance(previous, dict) else {}
-    accepted = []
-    for a in kit.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(kit)
     return {
         "film": {"name": film.get("name"),
                  "duration_s": _gate_num(
@@ -7614,11 +7613,7 @@ def _determinism_normalise(d):
         tool = tool if isinstance(tool, dict) else {}
         tools.append({"name": tool.get("name"),
                       "version": tool.get("version")})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {
         "film": {"name": film.get("name"),
                  "duration_s": _gate_num(
@@ -7972,11 +7967,7 @@ def _segment_sync_normalise(d):
                 entry.get("duration_s")),
             "measured_s": _gate_num(
                 entry.get("measured_s"))})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {
         "film": {"name": film.get("name"),
                  "duration_s": _gate_num(
@@ -8320,11 +8311,7 @@ def _two_gate_normalise(d):
     preview = preview if isinstance(preview, dict) else {}
     final = d.get("final")
     final = final if isinstance(final, dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {
         "film": {"name": film.get("name")},
         "intent": ({
@@ -8768,11 +8755,7 @@ def _seek_t_normalise(d):
     identical = identical if isinstance(identical, bool) else None
     seam = d.get("loop_seam")
     seam = seam if isinstance(seam, dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     pops = []
     for p in d.get("pops", []) or []:
         p = p if isinstance(p, dict) else {}
@@ -9266,11 +9249,7 @@ def _cartoon_timing_normalise(d):
     film = film if isinstance(film, dict) else {}
     scene = d.get("scene")
     scene = scene if isinstance(scene, dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     keys = []
     for k in d.get("keys", []) or []:
         k = k if isinstance(k, dict) else {}
@@ -9898,11 +9877,7 @@ def _lip_sync_normalise(d):
     scene = scene if isinstance(scene, dict) else {}
     visemes = character.get("visemes")
     visemes = list(visemes) if isinstance(visemes, list) else []
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     words = []
     for w in d.get("words", []) or []:
         w = w if isinstance(w, dict) else {}
@@ -10434,11 +10409,7 @@ def _expression_sheet_normalise(d):
     film = film if isinstance(film, dict) else {}
     character = d.get("character")
     character = character if isinstance(character, dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     sheets = []
     for s in d.get("sheets", []) or []:
         s = s if isinstance(s, dict) else {}
@@ -10948,11 +10919,7 @@ def _avatar_package_normalise(d):
     character = character if isinstance(character, dict) else {}
     canvas = d.get("canvas")
     canvas = canvas if isinstance(canvas, dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     exprs = []
     for e in d.get("expressions", []) or []:
         e = e if isinstance(e, dict) else {}
@@ -11445,11 +11412,7 @@ def _viseme_track_normalise(d):
     film = film if isinstance(film, dict) else {}
     character = d.get("character")
     character = character if isinstance(character, dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     channels = []
     for c in d.get("channels", []) or []:
         c = c if isinstance(c, dict) else {}
@@ -11982,11 +11945,7 @@ def _project_bible_normalise(d):
         raise ValueError("project_bible must be a dict")
     film = d.get("film")
     film = film if isinstance(film, dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     stages = []
     for s in d.get("stages", []) or []:
         s = s if isinstance(s, dict) else {}
@@ -12489,11 +12448,7 @@ def _audio_health_normalise(d):
         if isinstance(measurements, dict) else {}
     bounce = d.get("bounce")
     bounce = bounce if isinstance(bounce, dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {
         "film": {"name": film.get("name")},
         "mix": {"name": mix.get("name"),
@@ -12995,11 +12950,7 @@ def _word_alignment_normalise(d):
                        "start_s": tok.get("start_s"),
                        "end_s": tok.get("end_s"),
                        "confidence": tok.get("confidence")})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {
         "film": {"name": film.get("name")},
         "transcript": d.get("transcript"),
@@ -13539,11 +13490,7 @@ def _loudnorm_job_normalise(d):
         value = value if isinstance(value, dict) else {}
         return {f: value.get(f) for f in fields}
 
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {
         "film": sub("film", ("name",)),
         "source": sub("source", ("name", "duration_s",
@@ -13968,11 +13915,7 @@ def _tiled_upscale_normalise(d):
         value = value if isinstance(value, dict) else {}
         return {f: value.get(f) for f in fields}
 
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {
         "film": sub("film", ("name",)),
         "source": sub("source", ("name", "width", "height")),
@@ -14415,11 +14358,7 @@ def _palette_normalise(d):
                        "hex": c.get("hex"),
                        "role": c.get("role"),
                        "share": c.get("share")})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "palette": {"name": palette.get("name"),
                         "colors": colors},
@@ -14866,11 +14805,7 @@ def _stitch_normalise(d):
               "seam_diff": s.get("seam_diff"),
               "blend_width_px": s.get("blend_width_px")}
              for s in _stitch_seams(d)]
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "panorama": {"name": pano.get("name"),
                          "width": pano.get("width"),
@@ -15270,11 +15205,7 @@ def _svg_export_normalise(d):
         else {}
     measured = d.get("measured") \
         if isinstance(d.get("measured"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "svg": {"name": svg.get("name"),
                     "view_box": svg.get("view_box")},
@@ -15764,11 +15695,7 @@ def _texture_atlas_normalise(d):
         else {}
     measured = d.get("measured") \
         if isinstance(d.get("measured"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "atlas": {"name": atlas.get("name"),
                       "width": atlas.get("width"),
@@ -16307,11 +16234,7 @@ def _arap_normalise(d):
     mesh = d.get("mesh") if isinstance(d.get("mesh"), dict) else {}
     measured = d.get("measured") \
         if isinstance(d.get("measured"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "mesh": {"name": mesh.get("name"),
                      "vertices": [list(v) if isinstance(
@@ -16770,11 +16693,7 @@ def _morph_normalise(d):
     morph = d.get("morph") if isinstance(d.get("morph"), dict) else {}
     measured = d.get("measured") \
         if isinstance(d.get("measured"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "morph": {"name": morph.get("name"),
                       "from": morph.get("from"),
@@ -17143,11 +17062,7 @@ def _shot_sheet_normalise(d):
         raise ValueError("shot sheet bundle must be a dict")
     film = d.get("film") if isinstance(d.get("film"), dict) \
         else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "sheet": d.get("sheet") or {},
             "measured": d.get("measured") or {},
@@ -17552,11 +17467,7 @@ def _sprite_manifest_normalise(d):
         raise ValueError("sprite manifest bundle must be a dict")
     film = d.get("film") if isinstance(d.get("film"), dict) \
         else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "manifest": d.get("manifest") or {},
             "measured": d.get("measured") or {},
@@ -17993,11 +17904,7 @@ def _font_qa_normalise(d):
         else {}
     font = d.get("font") if isinstance(d.get("font"), dict) \
         else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "font": {"family": font.get("family"),
                      "path": font.get("path")},
@@ -18364,11 +18271,7 @@ def _caption_qa_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) else {}
     source = d.get("source") \
         if isinstance(d.get("source"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name"),
                      "duration_s": film.get("duration_s")},
             "source": {"format": source.get("format"),
@@ -18734,11 +18637,7 @@ def _arabic_spell_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) else {}
     source = d.get("source") \
         if isinstance(d.get("source"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": {"text": source.get("text"),
                        "lexicon_size": source.get("lexicon_size")},
@@ -19196,11 +19095,7 @@ def _grade_lut_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) else {}
     source = d.get("source") \
         if isinstance(d.get("source"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     measured = dict(d.get("measured") or {})
     # The cube text and lattice stay out of the plan dict;
     # the sha256 pins them.
@@ -19597,11 +19492,7 @@ def _auto_grade_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) else {}
     source = d.get("source") \
         if isinstance(d.get("source"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     measured = dict(d.get("measured") or {})
     return {"film": {"name": film.get("name")},
             "source": {"still": source.get("still")},
@@ -19939,11 +19830,7 @@ def _word_caption_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) else {}
     source = d.get("source") \
         if isinstance(d.get("source"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     measured = dict(d.get("measured") or {})
     return {"film": {"name": film.get("name")},
             "source": {"timings": source.get("timings")},
@@ -20264,11 +20151,7 @@ def _vad_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) else {}
     source = d.get("source") \
         if isinstance(d.get("source"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     measured = dict(d.get("measured") or {})
     return {"film": {"name": film.get("name")},
             "source": {"audio": source.get("audio")},
@@ -20674,11 +20557,7 @@ def _lyric_anchor_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) else {}
     source = d.get("source") \
         if isinstance(d.get("source"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     measured = dict(d.get("measured") or {})
     return {"film": {"name": film.get("name")},
             "source": {"words": source.get("words"),
@@ -20984,11 +20863,7 @@ def _text_path_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) else {}
     source = d.get("source") \
         if isinstance(d.get("source"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     measured = dict(d.get("measured") or {})
     return {"film": {"name": film.get("name")},
             "source": {"words": source.get("words"),
@@ -21317,11 +21192,7 @@ def _kinetic_text_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) else {}
     source = d.get("source") \
         if isinstance(d.get("source"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     measured = dict(d.get("measured") or {})
     return {"film": {"name": film.get("name")},
             "source": {"words": source.get("words"),
@@ -21721,11 +21592,7 @@ def _arabic_fold_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) else {}
     source = d.get("source") \
         if isinstance(d.get("source"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     measured = dict(d.get("measured") or {})
     return {"film": {"name": film.get("name")},
             "source": {"text": source.get("text"),
@@ -22275,11 +22142,7 @@ def _penfill_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) else {}
     source = d.get("source") \
         if isinstance(d.get("source"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     measured = dict(d.get("measured") or {})
     normalised_source = {
         "polygon": source.get("polygon"),
@@ -22733,11 +22596,7 @@ def _wordcaps_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) else {}
     source = d.get("source") \
         if isinstance(d.get("source"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": {
                 "timings": source.get("timings"),
@@ -23179,11 +23038,7 @@ def _rawi_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) else {}
     source = d.get("source") \
         if isinstance(d.get("source"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": {"runtime": source.get("runtime"),
                        "models": source.get("models"),
@@ -23612,11 +23467,7 @@ def _fontstack_normalise(d):
         else {}
     source = d.get("source") \
         if isinstance(d.get("source"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": {"fonts": source.get("fonts"),
                        "texts": source.get("texts")},
@@ -24237,11 +24088,7 @@ def _phoneme_normalise(d):
         else {}
     source = d.get("source") \
         if isinstance(d.get("source"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": {"text": source.get("text"),
                        "dialect": source.get("dialect"),
@@ -24815,11 +24662,7 @@ def _handtime_normalise(d):
         else {}
     source = d.get("source") \
         if isinstance(d.get("source"), dict) else {}
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": {
                 "timings": source.get("timings"),
@@ -25410,11 +25253,7 @@ def _codeswitch_normalise(d):
         dialect = d.get("dialect")
         rate = d.get("rate", 1.0)
     measured = dict(d.get("measured") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": label,
             "text": text,
@@ -25925,11 +25764,7 @@ def _notation_normalise(d):
         dst = d.get("target_notation")
         dialect = d.get("dialect", "msa")
     measured = dict(d.get("measured") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": label,
             "text": text,
@@ -26496,11 +26331,7 @@ def _cueseg_normalise(d):
         words = d.get("words")
         params = d.get("params")
     measured = dict(d.get("measured") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": label,
             "words": words,
@@ -26987,11 +26818,7 @@ def _diactag_normalise(d):
         proposals = d.get("proposals")
         threshold = d.get("threshold")
     measured = dict(d.get("measured") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": label,
             "text": text,
@@ -27470,11 +27297,7 @@ def _avsync_normalise(d):
         duration = d.get("duration_s")
         window = d.get("max_pair_ms")
     measured = dict(d.get("measured") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": label,
             "audio_onsets": onsets,
@@ -27899,11 +27722,7 @@ def _foldkey_normalise(d):
         items = d.get("items")
         threshold = d.get("near_threshold")
     measured = dict(d.get("measured") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": label,
             "items": items,
@@ -28437,11 +28256,7 @@ def _shapeoracle_normalise(d):
     font = d.get("font") if isinstance(d.get("font"), dict) \
         else {}
     measured = dict(d.get("measured") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": d.get("source"),
             "font": {"family": font.get("family"),
@@ -28942,11 +28757,7 @@ def _doodla_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) \
         else {}
     rendered = dict(d.get("rendered") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": d.get("source"),
             "props": d.get("props"),
@@ -29440,11 +29251,7 @@ def _retake_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) \
         else {}
     rendered = dict(d.get("rendered") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": d.get("source"),
             "script": d.get("script"),
@@ -30039,11 +29846,7 @@ def _glyphmorph_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) \
         else {}
     rendered = dict(d.get("rendered") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": d.get("source"),
             "words": d.get("words"),
@@ -30655,11 +30458,7 @@ def _strokeir_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) \
         else {}
     rendered = dict(d.get("rendered") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": d.get("source"),
             "strokes": d.get("strokes"),
@@ -31267,11 +31066,7 @@ def _keylib_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) \
         else {}
     rendered = dict(d.get("rendered") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": d.get("source"),
             "keys": d.get("keys"),
@@ -31774,11 +31569,7 @@ def _fusealign_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) \
         else {}
     rendered = dict(d.get("rendered") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": d.get("source"),
             "words": d.get("words"),
@@ -32272,11 +32063,7 @@ def _darija_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) \
         else {}
     rendered = dict(d.get("rendered") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": d.get("source"),
             "words": d.get("words"),
@@ -32747,11 +32534,7 @@ def _snapwords_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) \
         else {}
     rendered = dict(d.get("rendered") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": d.get("source"),
             "words": d.get("words"),
@@ -33211,11 +32994,7 @@ def _pgrid_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) \
         else {}
     rendered = dict(d.get("rendered") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": d.get("source"),
             "rows": d.get("rows"),
@@ -33822,11 +33601,7 @@ def _subalign_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) \
         else {}
     rendered = dict(d.get("rendered") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": d.get("source"),
             "cues": d.get("cues"),
@@ -34409,11 +34184,7 @@ def _phonepost_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) \
         else {}
     rendered = dict(d.get("rendered") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": d.get("source"),
             "frames": d.get("frames"),
@@ -34898,11 +34669,7 @@ def _g2p_normalise(d):
     film = d.get("film") if isinstance(d.get("film"), dict) \
         else {}
     rendered = dict(d.get("rendered") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": d.get("source"),
             "text": d.get("text"),
@@ -35414,11 +35181,7 @@ def _ctc_normalise(d):
         raise ValueError("ctc bundle must be a dict")
     film = d.get("film") if isinstance(d.get("film"), dict) else {}
     rendered = dict(d.get("rendered") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": d.get("source"),
             "frames": d.get("frames"),
@@ -36013,11 +35776,7 @@ def _jais_normalise(d):
         raise ValueError("jais bundle must be a dict")
     film = d.get("film") if isinstance(d.get("film"), dict) else {}
     rendered = dict(d.get("rendered") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": d.get("source"),
             "segments": d.get("segments"),
@@ -36599,11 +36358,7 @@ def _cohere_normalise(d):
     film = d.get("film") if isinstance(
         d.get("film"), dict) else {}
     rendered = dict(d.get("rendered") or {})
-    accepted = []
-    for a in d.get("accepted", []) or []:
-        a = a if isinstance(a, dict) else {}
-        accepted.append({"code": a.get("code"),
-                         "reason": a.get("reason")})
+    accepted = _gate_accepted(d)
     return {"film": {"name": film.get("name")},
             "source": d.get("source"),
             "words": d.get("words"),

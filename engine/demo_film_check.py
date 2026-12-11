@@ -30594,6 +30594,54 @@ def main():
         OUT_DIR, "film_subdub_sheet.png")
     sd_sheet_img.save(sd_sheet_path)
     print("subdub sheet:", sd_sheet_path)
+
+    # 161. Audit run 120: 65 copied font-QA-shape
+    # accepted-waiver loops in *_normalise collapsed
+    # into _gate_accepted (61 from the bundle, 4 from
+    # a declared sub-dict); prove one implementation,
+    # zero dead/duplicates, and all 65 functions
+    # byte-identical over 5 cases each to before the
+    # collapse (battery hash captured pre-collapse).
+    import film_check as _ga_fc
+    _ga_src = open(os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "film_check.py"), encoding="utf-8").read()
+    _ga_audit = dead_code_audit(
+        _ga_src, module="film_check")
+    assert _ga_src.count(
+        "accepted = _gate_accepted(d)") == 61
+    assert _ga_src.count(
+        "accepted = _gate_accepted(") == 65
+    assert _ga_src.count("def _gate_accepted(") == 1
+    assert _ga_audit["dead_count"] == 0
+    assert _ga_audit["duplicate_count"] == 0
+    assert _ga_fc._gate_accepted(
+        {"accepted": [{"code": "x", "reason": "y"},
+                      "junk"]}) == [
+        {"code": "x", "reason": "y"},
+        {"code": None, "reason": None}]
+    ga_audit_path = os.path.join(
+        OUT_DIR,
+        "film_gate_accepted_audit_report.json")
+    with open(ga_audit_path, "w", encoding="utf-8") as fh:
+        json.dump({
+            "accepted_delegates": 65,
+            "from_bundle": 61,
+            "from_subdict": 4,
+            "implementations": 1,
+            "lines_before": 77050,
+            "lines_after": _ga_src.count("\n"),
+            "lines_saved": 77050 - _ga_src.count("\n"),
+            "dead_count": _ga_audit["dead_count"],
+            "duplicate_count":
+                _ga_audit["duplicate_count"],
+            "top_level_defs": _ga_audit["top_level_defs"],
+            "battery_cases": 5,
+            "battery_sha256": (
+                "708181e4dc534a59adbe9c443654445a5bc6e5b9"
+                "ea9f3083858cfdb2ab408e4a"),
+        }, fh, indent=2, ensure_ascii=False)
+    print("gate accepted audit:", ga_audit_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -30862,7 +30910,8 @@ def main():
                  tc_manifest_path, tc_sheet_path,
                  sd_report_path, sd_demo_path,
                  sd_svg_path, sd_chapters_path,
-                 sd_manifest_path, sd_sheet_path):
+                 sd_manifest_path, sd_sheet_path,
+                 ga_audit_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
