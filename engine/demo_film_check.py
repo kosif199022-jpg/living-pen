@@ -1154,6 +1154,17 @@ from film_check import (
     spookygroup_report,
     spookygroup_text,
     SPOOKYGROUP_GUARANTEES,
+    onianvil_compile,
+    onianvil_at,
+    onianvil_png_bytes,
+    onianvil_svg_text,
+    onianvil_chapters_text,
+    onianvil_manifest_text,
+    onianvil_plan,
+    onianvil_check,
+    onianvil_report,
+    onianvil_text,
+    ONIANVIL_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -21567,6 +21578,122 @@ def _draw_spookygroup_sheet(good):
     return img
 
 
+def _onianvil_frames_demo():
+    return [
+        {"id": "f0", "label": "idle a",
+         "hash": "1111111111111111", "width": 32,
+         "height": 32, "hold_s": 0.5, "tags": ["idle"],
+         "slices": [{"id": "hitbox", "label": "hit box",
+                     "x": 4, "y": 4, "width": 24,
+                     "height": 24}]},
+        {"id": "f1", "label": "idle b",
+         "hash": "1111111111111111", "width": 32,
+         "height": 32, "hold_s": 0.5, "tags": ["idle"]},
+        {"id": "f2", "label": "step a",
+         "hash": "2222222222222222", "width": 32,
+         "height": 32, "hold_s": 0.5, "tags": ["step"]},
+        {"id": "f3", "label": "step b",
+         "hash": "2222222222222222", "width": 32,
+         "height": 32, "hold_s": 0.5, "tags": ["step"]},
+        {"id": "f4", "label": "spark a",
+         "hash": "3333333333333333", "width": 16,
+         "height": 16, "hold_s": 0.5, "tags": ["fx"],
+         "trim": {"x": 2, "y": 2, "width": 12,
+                  "height": 12}},
+        {"id": "f5", "label": "spark b",
+         "hash": "3333333333333333", "width": 16,
+         "height": 16, "hold_s": 0.5, "tags": ["fx"]},
+        {"id": "f6", "label": "cape a",
+         "hash": "4444444444444444", "width": 32,
+         "height": 32, "hold_s": 0.5, "tags": ["cape"]},
+        {"id": "f7", "label": "cape b",
+         "hash": "5555555555555555", "width": 32,
+         "height": 32, "hold_s": 0.5, "tags": ["cape"]}]
+
+
+def _onianvil_tags_demo():
+    return [
+        {"id": "idle", "label": "idle tag",
+         "from": 0, "to": 1},
+        {"id": "step", "label": "step tag",
+         "from": 2, "to": 3},
+        {"id": "fx", "label": "fx tag",
+         "from": 4, "to": 5},
+        {"id": "cape", "label": "cape tag",
+         "from": 6, "to": 7}]
+
+
+def _onianvil_captions_demo():
+    return [{"start_s": 0, "end_s": 2,
+             "text": "idle step spark"},
+            {"start_s": 2, "end_s": 4,
+             "text": "cape settles down"}]
+
+
+def _onianvil_kwargs_demo(bundle):
+    return {"captions": bundle["captions"],
+            "atlas": bundle["atlas"],
+            "tags": bundle["tags"]}
+
+
+def _onianvil_bundle(**over):
+    bundle = {"board": {"name": "anvil-demo"},
+              "licence": "contract-only",
+              "title": "anvil-demo",
+              "frames": _onianvil_frames_demo(),
+              "duration_s": 4.0,
+              "captions": _onianvil_captions_demo(),
+              "atlas": {"width": 128, "height": 128,
+                        "padding": 2},
+              "tags": _onianvil_tags_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = onianvil_compile(
+            bundle["title"], bundle["frames"],
+            bundle["duration_s"],
+            **_onianvil_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_onianvil():
+    return {"plan": onianvil_plan(_onianvil_bundle())}
+
+
+def bad_onianvil():
+    return {"plan": onianvil_plan(
+        _onianvil_bundle(licence="MIT", captions=[]))}
+
+
+def warn_onianvil():
+    frames = _onianvil_frames_demo()
+    for frame in frames:
+        frame["label"] = ""
+    return {"plan": onianvil_plan(
+        _onianvil_bundle(frames=frames))}
+
+
+def _draw_onianvil_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _onianvil_bundle()
+    strip = Image.open(io.BytesIO(
+        onianvil_png_bytes(
+            "anvil-demo", _onianvil_frames_demo(), 4.0,
+            **_onianvil_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in ONIANVIL_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
 
 
 def main():
@@ -28922,7 +29049,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 132
+    assert _fc_src.count("return _gate_report(") == 133
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -29182,7 +29309,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 123
+    assert _gt_src.count("return _gate_text(") == 124
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -29470,7 +29597,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 111
+    assert _gp_src.count("return _gate_plan(") == 112
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -29872,7 +29999,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 111
+    assert _gc_src.count("return _gate_check(") == 112
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -30284,8 +30411,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 129
-    assert _ga_src.count("errors_first=True") == 65
+    assert _ga_src.count("return _gate_apply_accepted(") == 130
+    assert _ga_src.count("errors_first=True") == 66
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -30736,7 +30863,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 111
+    assert _ge_src.count("return _gate_evaluate(") == 112
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -31199,7 +31326,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 131
+    assert _gcov_src.count("return _gate_coverage(") == 132
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -31228,7 +31355,8 @@ def main():
                           "gridforge_coverage",
                           "pincel_coverage",
                           "storycanvas_coverage",
-                          "spookygroup_coverage")
+                          "spookygroup_coverage",
+                          "onianvil_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -31725,8 +31853,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 64
-    assert _gfn_src.count("return _gate_normalise(") == 55
+        "add = _gate_finding_adder_declared(findings)") == 65
+    assert _gfn_src.count("return _gate_normalise(") == 56
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -32708,7 +32836,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 129
+        "return _gate_apply_accepted(") == 130
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -33456,6 +33584,93 @@ def main():
         OUT_DIR, "film_spookygroup_sheet.png")
     sg_sheet_img.save(sg_sheet_path)
     print("spookygroup sheet:", sg_sheet_path)
+    # 176. Onianvil aseprite-import/atlas-dedup gate
+    # (rbm13s/OniAnvil licence unverified, contract
+    # only): import manifest compiled into canonical
+    # dedup, alias map and shelf-packed atlas.
+    oa_good = good_onianvil()
+    oa_bad = bad_onianvil()
+    oa_warn = warn_onianvil()
+    for label, bundle in (("good", oa_good),
+                          ("bad", oa_bad),
+                          ("warn", oa_warn)):
+        print("onianvil", label,
+              onianvil_text(
+                  bundle["plan"]).splitlines()[0])
+    assert onianvil_check(oa_good["plan"])["ok"]
+    assert onianvil_check(
+        oa_good["plan"])["warnings"] == 0
+    assert onianvil_check(oa_bad["plan"])["errors"] == 2
+    assert onianvil_check(oa_warn["plan"])["ok"]
+    oa_rendered = oa_good["plan"]["rendered"]
+    assert oa_rendered["stats"]["frames"] == 8
+    assert oa_rendered["stats"]["unique_frames"] == 5
+    assert oa_rendered["stats"]["aliases"] == 3
+    assert oa_rendered["stats"]["saved_pixels"] == 2304
+    assert oa_rendered["stats"]["saved_bytes"] == 9216
+    assert oa_rendered["stats"]["dedup_ratio"] == 0.375
+    assert oa_rendered["stats"]["overflow"] == []
+    assert oa_rendered["stats"][
+        "caption_coverage"] == 1.0
+    assert oa_rendered["alias_map"]["f1"] == "f0"
+    assert oa_rendered["alias_map"]["f5"] == "f4"
+    oa_bundle = _onianvil_bundle()
+    oa_at = onianvil_at(
+        "anvil-demo", _onianvil_frames_demo(), 4.0, 0.75,
+        **_onianvil_kwargs_demo(oa_bundle))
+    assert oa_at["frame"] == "f1"
+    assert oa_at["canonical"] == "f0"
+    assert oa_at["is_alias"] is True
+    assert oa_at["atlas_rect"] == {
+        "x": 0, "y": 0, "width": 32, "height": 32}
+    oa_reports = {
+        "good": onianvil_report(oa_good["plan"]),
+        "bad": onianvil_report(oa_bad["plan"]),
+        "warn": onianvil_report(oa_warn["plan"]),
+        "at_0_75s": oa_at}
+    oa_report_path = os.path.join(
+        OUT_DIR, "film_onianvil_report.json")
+    with open(oa_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(oa_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("onianvil report:", oa_report_path)
+    oa_demo_path = os.path.join(
+        OUT_DIR, "film_onianvil_demo.json")
+    with open(oa_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(oa_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("onianvil demo:", oa_demo_path)
+    oa_svg_path = os.path.join(
+        OUT_DIR, "film_onianvil_atlas.svg")
+    with open(oa_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(onianvil_svg_text(
+            "anvil-demo", _onianvil_frames_demo(), 4.0,
+            **_onianvil_kwargs_demo(oa_bundle)))
+    print("onianvil svg:", oa_svg_path)
+    oa_chapters_path = os.path.join(
+        OUT_DIR, "film_onianvil_chapters.txt")
+    with open(oa_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(onianvil_chapters_text(
+            "anvil-demo", _onianvil_frames_demo(), 4.0,
+            **_onianvil_kwargs_demo(oa_bundle)))
+    print("onianvil chapters:", oa_chapters_path)
+    oa_manifest_path = os.path.join(
+        OUT_DIR, "film_onianvil_manifest.txt")
+    with open(oa_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(onianvil_manifest_text(
+            "anvil-demo", _onianvil_frames_demo(), 4.0,
+            **_onianvil_kwargs_demo(oa_bundle)))
+    print("onianvil manifest:", oa_manifest_path)
+    oa_sheet_img = _draw_onianvil_sheet(oa_good)
+    oa_sheet_path = os.path.join(
+        OUT_DIR, "film_onianvil_sheet.png")
+    oa_sheet_img.save(oa_sheet_path)
+    print("onianvil sheet:", oa_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -33765,7 +33980,10 @@ def main():
                  sc_manifest_path, sc_sheet_path,
                  sg_report_path, sg_demo_path,
                  sg_svg_path, sg_chapters_path,
-                 sg_manifest_path, sg_sheet_path):
+                 sg_manifest_path, sg_sheet_path,
+                 oa_report_path, oa_demo_path,
+                 oa_svg_path, oa_chapters_path,
+                 oa_manifest_path, oa_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
