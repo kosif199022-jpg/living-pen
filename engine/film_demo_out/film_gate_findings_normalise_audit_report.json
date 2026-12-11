@@ -5,11 +5,11 @@
   "normalise_delegates": 39,
   "implementations": 3,
   "lines_before": 73389,
-  "lines_after": 84480,
-  "lines_saved": -11091,
+  "lines_after": 85386,
+  "lines_saved": -11997,
   "dead_count": 0,
   "duplicate_count": 0,
-  "top_level_defs": 1925,
+  "top_level_defs": 1942,
   "battery_cases": 5,
   "battery_sha256": "d13916a3d0645c1739b9c5307fb7feab6933d5d082aedfbd0a7d5ad5d7ca1d15"
 }
