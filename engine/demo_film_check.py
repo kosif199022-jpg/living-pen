@@ -939,6 +939,17 @@ from film_check import (
     talkingcut_report,
     talkingcut_text,
     TALKINGCUT_GUARANTEES,
+    undostack_compile,
+    undostack_at,
+    undostack_png_bytes,
+    undostack_svg_text,
+    undostack_chapters_text,
+    undostack_manifest_text,
+    undostack_plan,
+    undostack_check,
+    undostack_report,
+    undostack_text,
+    UNDOSTACK_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -19351,6 +19362,99 @@ def _draw_talkingcut_sheet(good):
     return img
 
 
+
+def _undostack_ops_demo():
+    return [
+        {"id": "o1", "kind": "cut", "label": "filler",
+         "start_s": 4, "end_s": 6},
+        {"id": "o2", "kind": "skip", "label": "pause",
+         "start_s": 10, "end_s": 12},
+        {"id": "o3", "kind": "split", "label": "chapter",
+         "start_s": 16},
+        {"id": "o4", "kind": "cut", "label": "flub",
+         "start_s": 18, "end_s": 19}]
+
+
+def _undostack_history_demo():
+    return [{"action": "apply", "op": "o1"},
+            {"action": "apply", "op": "o2"},
+            {"action": "undo"},
+            {"action": "redo"},
+            {"action": "apply", "op": "o3"},
+            {"action": "apply", "op": "o4"}]
+
+
+def _undostack_captions_demo():
+    return [
+        {"start_s": 0, "end_s": 4,
+         "text": "welcome to the build"},
+        {"start_s": 6, "end_s": 10,
+         "text": "we open the editor"},
+        {"start_s": 12, "end_s": 18,
+         "text": "the tests go green"},
+        {"start_s": 19, "end_s": 24,
+         "text": "ship the film tonight"}]
+
+
+def _undostack_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "ops": _undostack_ops_demo(),
+              "duration_s": 24.0, "fps": 30,
+              "history": _undostack_history_demo(),
+              "captions": _undostack_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = undostack_compile(
+            bundle["title"], bundle["ops"],
+            bundle["duration_s"], fps=bundle["fps"],
+            history=bundle["history"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_undostack():
+    return {"plan": undostack_plan(_undostack_bundle())}
+
+
+def bad_undostack():
+    ops = _undostack_ops_demo()
+    ops[2] = dict(ops[2], end_s=25)
+    return {"plan": undostack_plan(
+        _undostack_bundle(licence="MIT", ops=ops))}
+
+
+def warn_undostack():
+    ops = _undostack_ops_demo()
+    for item in ops:
+        item["label"] = ""
+    return {"plan": undostack_plan(
+        _undostack_bundle(ops=ops))}
+
+
+def _draw_undostack_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(undostack_png_bytes(
+        "dawn-demo", _undostack_ops_demo(), 24.0,
+        history=_undostack_history_demo(),
+        captions=_undostack_captions_demo())))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in UNDOSTACK_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -26704,7 +26808,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 113
+    assert _fc_src.count("return _gate_report(") == 114
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -26964,7 +27068,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 104
+    assert _gt_src.count("return _gate_text(") == 105
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -27252,7 +27356,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 92
+    assert _gp_src.count("return _gate_plan(") == 93
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -27654,7 +27758,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 92
+    assert _gc_src.count("return _gate_check(") == 93
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -28066,8 +28170,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 84
-    assert _ga_src.count("errors_first=True") == 44
+    assert _ga_src.count("return _gate_apply_accepted(") == 85
+    assert _ga_src.count("errors_first=True") == 45
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -28518,7 +28622,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 92
+    assert _ge_src.count("return _gate_evaluate(") == 93
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -28981,7 +29085,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 112
+    assert _gcov_src.count("return _gate_coverage(") == 113
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -28991,7 +29095,8 @@ def main():
         and n not in ("suggestzoom_coverage",
                           "winfollow_coverage",
                           "silencecut_coverage",
-                          "talkingcut_coverage")
+                          "talkingcut_coverage",
+                          "undostack_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -29006,7 +29111,7 @@ def main():
         OUT_DIR, "film_gate_coverage_audit_report.json")
     with open(gcov_audit_path, "w", encoding="utf-8") as fh:
         json.dump({
-            "delegates": 112,
+            "delegates": 113,
             "coverage_implementations": 1,
             "lines_before": 69771,
             "lines_after": _gcov_src.count("\n"),
@@ -29366,6 +29471,97 @@ def main():
         OUT_DIR, "film_talkingcut_sheet.png")
     tc_sheet_img.save(tc_sheet_path)
     print("talkingcut sheet:", tc_sheet_path)
+    # 154. ScreenGlow skip-cut undo-stack gate
+    # (licence unverified, contract only): edit ops
+    # replayed through undo/redo, final EDL shipped.
+    us_good = good_undostack()
+    us_bad = bad_undostack()
+    us_warn = warn_undostack()
+    for label, bundle in (("good", us_good),
+                          ("bad", us_bad),
+                          ("warn", us_warn)):
+        print("undostack", label,
+              undostack_text(
+                  bundle["plan"]).splitlines()[0])
+    assert undostack_check(us_good["plan"])["ok"]
+    assert undostack_check(
+        us_good["plan"])["warnings"] == 0
+    assert undostack_check(us_bad["plan"])["errors"] == 2
+    assert undostack_check(us_warn["plan"])["ok"]
+    us_rendered = us_good["plan"]["rendered"]
+    assert us_rendered["stats"]["ops"] == 4
+    assert us_rendered["stats"]["kept_segments"] == 5
+    assert us_rendered["stats"]["dropped_segments"] == 3
+    assert us_rendered["stats"]["applied_final"] == [
+        "o1", "o2", "o3", "o4"]
+    assert us_rendered["stats"]["undos"] == 1
+    assert us_rendered["stats"]["redos"] == 1
+    assert us_rendered["stats"]["undo_exact"] is True
+    assert us_rendered["stats"]["dropped_s"] == 5.0
+    assert us_rendered["stats"]["output_duration_s"] == 19.0
+    assert us_rendered["stats"]["caption_coverage"] == 1.0
+    us_at = undostack_at(
+        "dawn-demo", _undostack_ops_demo(), 24.0, 7.0,
+        history=_undostack_history_demo(),
+        captions=_undostack_captions_demo())
+    assert us_at["output_s"] == 5.0
+    assert us_at["keep_id"] == "keep-2"
+    us_drop_at = undostack_at(
+        "dawn-demo", _undostack_ops_demo(), 24.0, 5.0,
+        history=_undostack_history_demo(),
+        captions=_undostack_captions_demo())
+    assert us_drop_at["kept"] is False
+    assert us_drop_at["reason"] == "cut"
+    us_reports = {
+        "good": undostack_report(us_good["plan"]),
+        "bad": undostack_report(us_bad["plan"]),
+        "warn": undostack_report(us_warn["plan"]),
+        "at_7_0": us_at,
+        "at_5_0_drop": us_drop_at,
+    }
+    us_report_path = os.path.join(
+        OUT_DIR, "film_undostack_report.json")
+    with open(us_report_path, "w", encoding="utf-8") as fh:
+        json.dump(us_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("undostack report:", us_report_path)
+    us_demo_path = os.path.join(
+        OUT_DIR, "film_undostack_demo.json")
+    with open(us_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(us_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("undostack demo:", us_demo_path)
+    us_svg_path = os.path.join(
+        OUT_DIR, "film_undostack_dawn.svg")
+    with open(us_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(undostack_svg_text(
+            "dawn-demo", _undostack_ops_demo(), 24.0,
+            history=_undostack_history_demo(),
+            captions=_undostack_captions_demo()))
+    print("undostack svg:", us_svg_path)
+    us_chapters_path = os.path.join(
+        OUT_DIR, "film_undostack_chapters.txt")
+    with open(us_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(undostack_chapters_text(
+            "dawn-demo", _undostack_ops_demo(), 24.0,
+            history=_undostack_history_demo(),
+            captions=_undostack_captions_demo()))
+    print("undostack chapters:", us_chapters_path)
+    us_manifest_path = os.path.join(
+        OUT_DIR, "film_undostack_manifest.txt")
+    with open(us_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(undostack_manifest_text(
+            "dawn-demo", _undostack_ops_demo(), 24.0,
+            history=_undostack_history_demo(),
+            captions=_undostack_captions_demo()))
+    print("undostack manifest:", us_manifest_path)
+    us_sheet_img = _draw_undostack_sheet(us_good)
+    us_sheet_path = os.path.join(
+        OUT_DIR, "film_undostack_sheet.png")
+    us_sheet_img.save(us_sheet_path)
+    print("undostack sheet:", us_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
@@ -29629,7 +29825,10 @@ def main():
                  sz_manifest_path, sz_sheet_path,
                  wf_report_path, wf_demo_path,
                  wf_svg_path, wf_chapters_path,
-                 wf_manifest_path, wf_sheet_path):
+                 wf_manifest_path, wf_sheet_path,
+                 us_report_path, us_demo_path,
+                 us_svg_path, us_chapters_path,
+                 us_manifest_path, us_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
