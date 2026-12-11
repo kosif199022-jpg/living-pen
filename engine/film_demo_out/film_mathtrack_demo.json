@@ -1,0 +1,357 @@
+{
+  "title": "mathtrack-demo",
+  "duration_s": 16.0,
+  "fps": 30.0,
+  "frames": 480,
+  "tracks": [
+    {
+      "id": "v",
+      "label": "Media",
+      "kind": "media"
+    },
+    {
+      "id": "l",
+      "label": "LaTeX",
+      "kind": "latex"
+    },
+    {
+      "id": "g",
+      "label": "Graph",
+      "kind": "graph"
+    },
+    {
+      "id": "a",
+      "label": "Audio",
+      "kind": "audio"
+    }
+  ],
+  "clips": [
+    {
+      "id": "intro",
+      "label": "Intro",
+      "track": "v",
+      "kind": "media",
+      "start_s": 0.0,
+      "end_s": 4.0,
+      "expression": "",
+      "speed": 1.0,
+      "source_duration_s": 4.0,
+      "pitch_preserve": false,
+      "x_min": -1.0,
+      "x_max": 1.0,
+      "graph": {
+        "points": [],
+        "singular": 0,
+        "y_min": null,
+        "y_max": null
+      }
+    },
+    {
+      "id": "eq",
+      "label": "Equation",
+      "track": "l",
+      "kind": "latex",
+      "start_s": 4.0,
+      "end_s": 10.0,
+      "expression": "$\\frac{d}{dx} x^2 = 2x$",
+      "speed": 1.0,
+      "source_duration_s": null,
+      "pitch_preserve": false,
+      "x_min": -1.0,
+      "x_max": 1.0,
+      "graph": {
+        "points": [],
+        "singular": 0,
+        "y_min": null,
+        "y_max": null
+      }
+    },
+    {
+      "id": "curve",
+      "label": "Curve",
+      "track": "g",
+      "kind": "graph",
+      "start_s": 10.0,
+      "end_s": 16.0,
+      "expression": "x**2",
+      "speed": 1.0,
+      "source_duration_s": null,
+      "pitch_preserve": false,
+      "x_min": -2.0,
+      "x_max": 2.0,
+      "graph": {
+        "points": [
+          [
+            -2.0,
+            4.0
+          ],
+          [
+            -1.9,
+            3.61
+          ],
+          [
+            -1.8,
+            3.24
+          ],
+          [
+            -1.7,
+            2.89
+          ],
+          [
+            -1.6,
+            2.56
+          ],
+          [
+            -1.5,
+            2.25
+          ],
+          [
+            -1.4,
+            1.96
+          ],
+          [
+            -1.3,
+            1.69
+          ],
+          [
+            -1.2,
+            1.44
+          ],
+          [
+            -1.1,
+            1.21
+          ],
+          [
+            -1.0,
+            1.0
+          ],
+          [
+            -0.9,
+            0.81
+          ],
+          [
+            -0.8,
+            0.64
+          ],
+          [
+            -0.7,
+            0.49
+          ],
+          [
+            -0.6,
+            0.36
+          ],
+          [
+            -0.5,
+            0.25
+          ],
+          [
+            -0.4,
+            0.16
+          ],
+          [
+            -0.3,
+            0.09
+          ],
+          [
+            -0.2,
+            0.04
+          ],
+          [
+            -0.1,
+            0.01
+          ],
+          [
+            0.0,
+            0.0
+          ],
+          [
+            0.1,
+            0.01
+          ],
+          [
+            0.2,
+            0.04
+          ],
+          [
+            0.3,
+            0.09
+          ],
+          [
+            0.4,
+            0.16
+          ],
+          [
+            0.5,
+            0.25
+          ],
+          [
+            0.6,
+            0.36
+          ],
+          [
+            0.7,
+            0.49
+          ],
+          [
+            0.8,
+            0.64
+          ],
+          [
+            0.9,
+            0.81
+          ],
+          [
+            1.0,
+            1.0
+          ],
+          [
+            1.1,
+            1.21
+          ],
+          [
+            1.2,
+            1.44
+          ],
+          [
+            1.3,
+            1.69
+          ],
+          [
+            1.4,
+            1.96
+          ],
+          [
+            1.5,
+            2.25
+          ],
+          [
+            1.6,
+            2.56
+          ],
+          [
+            1.7,
+            2.89
+          ],
+          [
+            1.8,
+            3.24
+          ],
+          [
+            1.9,
+            3.61
+          ],
+          [
+            2.0,
+            4.0
+          ]
+        ],
+        "singular": 0,
+        "y_min": 0.0,
+        "y_max": 4.0
+      }
+    },
+    {
+      "id": "voice",
+      "label": "Voice",
+      "track": "a",
+      "kind": "audio",
+      "start_s": 0.0,
+      "end_s": 16.0,
+      "expression": "",
+      "speed": 1.25,
+      "source_duration_s": 20.0,
+      "pitch_preserve": true,
+      "x_min": -1.0,
+      "x_max": 1.0,
+      "graph": {
+        "points": [],
+        "singular": 0,
+        "y_min": null,
+        "y_max": null
+      }
+    }
+  ],
+  "probes": [
+    {
+      "t_s": 2.0,
+      "expect_clip": "intro",
+      "passed": true,
+      "active_ids": [
+        "intro",
+        "voice"
+      ]
+    },
+    {
+      "t_s": 7.0,
+      "expect_clip": "eq",
+      "passed": true,
+      "active_ids": [
+        "voice",
+        "eq"
+      ]
+    },
+    {
+      "t_s": 13.0,
+      "expect_clip": "curve",
+      "passed": true,
+      "active_ids": [
+        "voice",
+        "curve"
+      ]
+    }
+  ],
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 8.0,
+      "text": "today we derive the square"
+    },
+    {
+      "start_s": 8.0,
+      "end_s": 16.0,
+      "text": "the slope grows with x"
+    }
+  ],
+  "stats": {
+    "tracks": 4,
+    "clips": 4,
+    "kind_mix": {
+      "media": 1,
+      "latex": 1,
+      "graph": 1,
+      "shape": 0,
+      "audio": 1,
+      "caption": 0
+    },
+    "coverage": 1.0,
+    "overlaps": [],
+    "graph_clips": 1,
+    "graph_samples": 41,
+    "bad_format": [],
+    "bad_tracks": [],
+    "bad_clips": [],
+    "outside": [],
+    "unknown_ref": [],
+    "kind_mismatch": [],
+    "latex_bad": [],
+    "graph_bad": [],
+    "graph_singular": [],
+    "speed_bad": [],
+    "pitch_warn": [],
+    "duplicate_tracks": [],
+    "duplicate_clips": [],
+    "empty_tracks": [],
+    "unlabelled": [],
+    "probe_mismatches": [],
+    "probe_unknown": [],
+    "probe_outside": [],
+    "timeline_outside": [],
+    "caption_coverage": 1.0,
+    "fast_captions": [],
+    "no_tracks": false,
+    "no_clips": false,
+    "ship_ready": true
+  },
+  "sha256": "50c95c4459db152433eb79bf1bba4863c22c1a0c172fd43465fb11bbbeee92b8"
+}

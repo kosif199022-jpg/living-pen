@@ -1,0 +1,5 @@
+id,track,kind,start_s,end_s,speed,expression,y_min,y_max,singular
+intro,v,media,0.000,4.000,1.0,,None,None,0
+eq,l,latex,4.000,10.000,1.0,$\frac{d}{dx} x^2 = 2x$,None,None,0
+curve,g,graph,10.000,16.000,1.0,x**2,0.0,4.0,0
+voice,a,audio,0.000,16.000,1.25,,None,None,0

@@ -1,0 +1,269 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "mathtrack_ready": true,
+    "complete": true,
+    "mathtrack_verified": true,
+    "facts": {
+      "tracks": 4,
+      "clips": 4,
+      "frames": 480,
+      "graph_clips": 1,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "50c95c4459db152433eb79bf1bba4863c22c1a0c172fd43465fb11bbbeee92b8"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "tracks",
+        "latex",
+        "graph",
+        "speed",
+        "probes",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "tracks",
+          "status": "covered",
+          "note": "lanes, overlap, bounds"
+        },
+        {
+          "stage": "latex",
+          "status": "covered",
+          "note": "balanced braces and dollars"
+        },
+        {
+          "stage": "graph",
+          "status": "covered",
+          "note": "whitelisted f(x) sampling, y-range"
+        },
+        {
+          "stage": "speed",
+          "status": "covered",
+          "note": "source duration, pitch preservation"
+        },
+        {
+          "stage": "probes",
+          "status": "covered",
+          "note": "active set, deterministic state"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "mathtrack: 0 error(s), 0 warning(s), mathtrack_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "mathtrack-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (AniMathIO/AniMathIO, MIT per listing, math-lesson timeline contract; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "mathtrack-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the timeline",
+        "hint": "caption at least half the timeline",
+        "guarantee": "totals"
+      }
+    ],
+    "waived": [],
+    "mathtrack_ready": false,
+    "complete": true,
+    "mathtrack_verified": true,
+    "facts": {
+      "tracks": 4,
+      "clips": 4,
+      "frames": 480,
+      "graph_clips": 1,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "6eb463a894ca20a05904cc4820bad3b8beb567de3a5af2e3b1f78fd04f464d73"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "tracks",
+        "latex",
+        "graph",
+        "speed",
+        "probes",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "tracks",
+          "status": "covered",
+          "note": "lanes, overlap, bounds"
+        },
+        {
+          "stage": "latex",
+          "status": "covered",
+          "note": "balanced braces and dollars"
+        },
+        {
+          "stage": "graph",
+          "status": "covered",
+          "note": "whitelisted f(x) sampling, y-range"
+        },
+        {
+          "stage": "speed",
+          "status": "covered",
+          "note": "source duration, pitch preservation"
+        },
+        {
+          "stage": "probes",
+          "status": "covered",
+          "note": "active set, deterministic state"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "mathtrack-licence": 1,
+      "mathtrack-caption-coverage": 1
+    },
+    "text": "mathtrack: 2 error(s), 0 warning(s), mathtrack_ready=False — BLOCKED\n[mathtrack-licence] licence 'MIT' is not contract-only (AniMathIO/AniMathIO, MIT per listing, math-lesson timeline contract; house pattern contract-only, host outside, no code or text copied)\n[mathtrack-caption-coverage] captions cover only 0% of the timeline"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "mathtrack-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled row(s) ['voice']",
+        "hint": "label every track and clip",
+        "guarantee": "tracks"
+      }
+    ],
+    "waived": [],
+    "mathtrack_ready": true,
+    "complete": true,
+    "mathtrack_verified": true,
+    "facts": {
+      "tracks": 4,
+      "clips": 4,
+      "frames": 480,
+      "graph_clips": 1,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "154f4c5e005cb304ac044a18697bbf645a3d0055c46a4216de9f0707cc4a4ce1"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "tracks",
+        "latex",
+        "graph",
+        "speed",
+        "probes",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "tracks",
+          "status": "covered",
+          "note": "lanes, overlap, bounds"
+        },
+        {
+          "stage": "latex",
+          "status": "covered",
+          "note": "balanced braces and dollars"
+        },
+        {
+          "stage": "graph",
+          "status": "covered",
+          "note": "whitelisted f(x) sampling, y-range"
+        },
+        {
+          "stage": "speed",
+          "status": "covered",
+          "note": "source duration, pitch preservation"
+        },
+        {
+          "stage": "probes",
+          "status": "covered",
+          "note": "active set, deterministic state"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "mathtrack-unlabelled": 1
+    },
+    "text": "mathtrack: 0 error(s), 1 warning(s), mathtrack_ready=True — SHIPS\n[mathtrack-unlabelled] unlabelled row(s) ['voice']"
+  },
+  "at_13": {
+    "t_s": 13.0,
+    "active": [
+      {
+        "id": "voice",
+        "track": "a",
+        "kind": "audio",
+        "progress": 0.8125
+      },
+      {
+        "id": "curve",
+        "track": "g",
+        "kind": "graph",
+        "progress": 0.5,
+        "point": [
+          0.0,
+          0.0
+        ]
+      }
+    ],
+    "active_ids": [
+      "voice",
+      "curve"
+    ],
+    "sha256": "08563ea0aff8ff665b18dd6100f683817d24e778341c942afc1cc1794677d9c0"
+  }
+}

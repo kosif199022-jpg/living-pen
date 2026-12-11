@@ -1,0 +1,4 @@
+00:00 intro Intro (media on v)
+00:00 voice Voice (audio on a)
+00:04 eq Equation (latex on l)
+00:10 curve Curve (graph on g)

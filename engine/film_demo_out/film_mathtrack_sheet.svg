@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="420">
+<rect width="1100" height="420" fill="#181820"/>
+<text x="30" y="76" fill="#c8d2e6" font-size="12">v media</text>
+<text x="30" y="120" fill="#c8d2e6" font-size="12">l latex</text>
+<text x="30" y="164" fill="#c8d2e6" font-size="12">g graph</text>
+<text x="30" y="208" fill="#c8d2e6" font-size="12">a audio</text>
+<rect id="clip-intro" x="170" y="60" width="222" height="24" fill="#78aaf0"/>
+<text x="174" y="76" fill="#14141c" font-size="12">intro</text>
+<rect id="clip-eq" x="392" y="104" width="334" height="24" fill="#e9c46a"/>
+<text x="396" y="120" fill="#14141c" font-size="12">eq</text>
+<rect id="clip-curve" x="726" y="148" width="334" height="24" fill="#35a58c"/>
+<text x="730" y="164" fill="#14141c" font-size="12">curve</text>
+<rect id="clip-voice" x="170" y="192" width="890" height="24" fill="#f0965a"/>
+<text x="174" y="208" fill="#14141c" font-size="12">voice</text>
+<text x="30" y="392" fill="#b4f0c8" font-size="13">mathtrack mathtrack-demo: 4 tracks, 4 clips, frames 480</text>
+</svg>

@@ -1,0 +1,5 @@
+mathtrack mathtrack-demo
+duration 16.000s fps 30.0 frames 480
+tracks 4 clips 4 coverage 100%
+graph clips 1 samples 41 captions 100%
+ship_ready True sha256 50c95c4459db152433eb79bf1bba4863c22c1a0c172fd43465fb11bbbeee92b8
