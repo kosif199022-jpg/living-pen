@@ -1508,6 +1508,19 @@ from film_check import (
     codeframe_report,
     codeframe_text,
     CODEFRAME_GUARANTEES,
+    frameeval_compile,
+    frameeval_at,
+    frameeval_png_bytes,
+    frameeval_svg_text,
+    frameeval_chapters_text,
+    frameeval_manifest_text,
+    frameeval_export_json_text,
+    frameeval_export_csv_text,
+    frameeval_plan,
+    frameeval_check,
+    frameeval_report,
+    frameeval_text,
+    FRAMEEVAL_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -25562,6 +25575,148 @@ def _draw_codeframe_sheet(good):
     return img
 
 
+def _frameeval_layers_demo():
+    def key(frame, x=0, y=0, scale=1, rotation=0,
+            opacity=1, easing="linear"):
+        return {"frame": frame, "x": x, "y": y,
+                "scale": scale, "rotation": rotation,
+                "opacity": opacity, "easing": easing}
+    return [
+        {"id": "g1", "label": "safe area",
+         "kind": "guide", "visible": True,
+         "keyframes": [key(0)]},
+        {"id": "m1", "label": "harbour mask",
+         "kind": "mask", "visible": True,
+         "keyframes": [key(0, x=540, y=960)]},
+        {"id": "h1", "label": "hero",
+         "kind": "masked", "visible": True,
+         "keyframes": [
+             key(0, x=100, y=200,
+                 easing="ease_in_out"),
+             key(180, x=300, y=200, scale=1.5,
+                 rotation=10, opacity=0.8,
+                 easing="linear"),
+             key(359, x=420, y=260, scale=1.5,
+                 rotation=10, opacity=0.8)]},
+        {"id": "t1", "label": "dawn title",
+         "kind": "normal", "visible": True,
+         "keyframes": [
+             key(0, x=540, y=100, opacity=0,
+                 easing="ease_out"),
+             key(60, x=540, y=160, opacity=1)]},
+        {"id": "b1", "label": "painted backdrop",
+         "kind": "normal", "visible": True,
+         "keyframes": [key(0, x=-20, y=960),
+                       key(359, x=20, y=960)]},
+        {"id": "s1", "label": "lantern",
+         "kind": "normal", "visible": True,
+         "keyframes": [
+             key(0, x=500, y=700, easing="hold"),
+             key(120, x=600, y=700)]},
+        {"id": "c1", "label": "wide camera",
+         "kind": "camera", "visible": True,
+         "keyframes": [key(0), key(359, x=50)]},
+        {"id": "a1", "label": "bell sound",
+         "kind": "audio", "visible": True,
+         "keyframes": [key(0)]},
+        {"id": "f1", "label": "harbour folder",
+         "kind": "folder", "visible": True,
+         "keyframes": [key(0)]},
+        {"id": "mg1", "label": "boat path",
+         "kind": "motion_guide", "visible": True,
+         "keyframes": [key(0, x=100, y=1500),
+                       key(359, x=900, y=1500)]}]
+
+
+def _frameeval_probes_demo():
+    visible = ["h1", "t1", "b1", "s1"]
+    return [{"frame": frame,
+             "expect_visible": list(visible)}
+            for frame in (0, 180, 359)]
+
+
+def _frameeval_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "the harbour wakes at dawn"},
+            {"start_s": 6, "end_s": 12,
+             "text": "every line tells a story"}]
+
+
+def _frameeval_kwargs_demo(bundle):
+    return {"format": bundle["format"],
+            "project_format": bundle["project_format"],
+            "probes": bundle["probes"],
+            "captions": bundle["captions"],
+            "fps": bundle["fps"],
+            "width": bundle["width"],
+            "height": bundle["height"]}
+
+
+
+def _frameeval_bundle(**over):
+    bundle = {"board": {"name": "frameeval-demo"},
+              "licence": "contract-only",
+              "title": "frameeval-demo",
+              "layers": _frameeval_layers_demo(),
+              "duration_s": 12.0,
+              "format": "mp4",
+              "project_format": "frame-doc",
+              "probes":
+                  _frameeval_probes_demo(),
+              "captions": _frameeval_captions_demo(),
+              "fps": 30, "width": 1080,
+              "height": 1920,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = frameeval_compile(
+            bundle["title"], bundle["layers"],
+            bundle["duration_s"],
+            **_frameeval_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_frameeval():
+    return {"plan": frameeval_plan(
+        _frameeval_bundle())}
+
+
+def bad_frameeval():
+    return {"plan": frameeval_plan(
+        _frameeval_bundle(licence="MIT",
+                          captions=[]))}
+
+
+def warn_frameeval():
+    layers = _frameeval_layers_demo()
+    layers[-1]["label"] = ""
+    return {"plan": frameeval_plan(
+        _frameeval_bundle(layers=layers))}
+
+
+def _draw_frameeval_sheet(good):
+    """Frameeval sheet + guarantees."""
+    import io
+    bundle = _frameeval_bundle()
+    strip = Image.open(io.BytesIO(
+        frameeval_png_bytes(
+            "frameeval-demo",
+            _frameeval_layers_demo(), 12.0,
+            **_frameeval_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in FRAMEEVAL_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -32916,7 +33071,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 160
+    assert _fc_src.count("return _gate_report(") == 161
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -33176,7 +33331,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 151
+    assert _gt_src.count("return _gate_text(") == 152
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -33464,7 +33619,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 139
+    assert _gp_src.count("return _gate_plan(") == 140
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -33866,7 +34021,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 139
+    assert _gc_src.count("return _gate_check(") == 140
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -34278,8 +34433,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 157
-    assert _ga_src.count("errors_first=True") ==93
+    assert _ga_src.count("return _gate_apply_accepted(") == 158
+    assert _ga_src.count("errors_first=True") ==94
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -34730,7 +34885,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 139
+    assert _ge_src.count("return _gate_evaluate(") == 140
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -35193,7 +35348,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 159
+    assert _gcov_src.count("return _gate_coverage(") == 160
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -35250,7 +35405,8 @@ def main():
                             "assetgrid_coverage",
                             "beatweave_coverage",
                             "flabridge_coverage",
-                            "codeframe_coverage")
+                            "codeframe_coverage",
+                            "frameeval_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -35747,8 +35903,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 92
-    assert _gfn_src.count("return _gate_normalise(") ==83
+        "add = _gate_finding_adder_declared(findings)") == 93
+    assert _gfn_src.count("return _gate_normalise(") ==84
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -36730,7 +36886,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 157
+        "return _gate_apply_accepted(") == 158
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -40657,6 +40813,135 @@ def main():
         OUT_DIR, "film_codeframe_sheet.png")
     cf_sheet_img.save(cf_sheet_path)
     print("codeframe sheet:", cf_sheet_path)
+    # 204. Frameeval pure-function frame
+    # evaluation gate (storytold/anicraft, MIT
+    # OR Apache-2.0; time treated as a function
+    # of the document and frame; house pattern
+    # contract only, host outside, no code or
+    # text copied): declared layers evaluated
+    # deterministically at any frame, guides,
+    # motion guides, folders, audio and camera
+    # excluded from the render set, masks listed
+    # but never drawn, masked layers need a
+    # preceding mask, declared probes verified
+    # against the evaluated visible set.
+    fe_good = good_frameeval()
+    fe_bad = bad_frameeval()
+    fe_warn = warn_frameeval()
+    for label, bundle in (("good", fe_good),
+                          ("bad", fe_bad),
+                          ("warn", fe_warn)):
+        print("frameeval", label,
+              frameeval_text(
+                  bundle["plan"]).splitlines()[0])
+    assert frameeval_check(fe_good["plan"])["ok"]
+    assert frameeval_check(
+        fe_good["plan"])["warnings"] == 0
+    assert frameeval_check(fe_bad["plan"])["errors"] == 2
+    assert frameeval_check(fe_warn["plan"])["ok"]
+    assert frameeval_check(
+        fe_warn["plan"])["warnings"] == 1
+    fe_rendered = fe_good["plan"]["rendered"]
+    assert fe_rendered["stats"]["layers"] == 10
+    assert fe_rendered["stats"]["keyframes"] == 17
+    assert fe_rendered["stats"]["renderable"] == 4
+    assert fe_rendered["stats"]["guides"] == 2
+    assert fe_rendered["stats"]["masks"] == 1
+    assert fe_rendered["stats"][
+        "probes_passed"] == 3
+    assert fe_rendered["stats"][
+        "total_frames"] == 360
+    assert fe_rendered["stats"]["ship_ready"]
+    assert fe_rendered["stats"][
+        "caption_coverage"] == 1.0
+    fe_bundle = _frameeval_bundle()
+    fe_at = frameeval_at(
+        "frameeval-demo", _frameeval_layers_demo(),
+        12.0, 90,
+        **_frameeval_kwargs_demo(fe_bundle))
+    fe_hero = [row for row in fe_at["layers"]
+               if row["id"] == "h1"][0]
+    assert fe_hero["x"] == 200.0
+    assert fe_hero["scale"] == 1.25
+    assert fe_hero["opacity"] == 0.9
+    assert fe_at["visible"] == ["h1", "t1",
+                                "b1", "s1"]
+    assert fe_at["masks"] == ["m1"]
+    assert "g1" in fe_at["excluded"]
+    fe_again = frameeval_at(
+        "frameeval-demo", _frameeval_layers_demo(),
+        12.0, 90,
+        **_frameeval_kwargs_demo(fe_bundle))
+    assert fe_again["sha256"] == fe_at["sha256"]
+    fe_reports = {
+        "good": frameeval_report(fe_good["plan"]),
+        "bad": frameeval_report(fe_bad["plan"]),
+        "warn": frameeval_report(fe_warn["plan"]),
+        "at_90": fe_at}
+    fe_report_path = os.path.join(
+        OUT_DIR, "film_frameeval_report.json")
+    with open(fe_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(fe_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("frameeval report:", fe_report_path)
+    fe_demo_path = os.path.join(
+        OUT_DIR, "film_frameeval_demo.json")
+    with open(fe_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(fe_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("frameeval demo:", fe_demo_path)
+    fe_svg_path = os.path.join(
+        OUT_DIR, "film_frameeval_sheet.svg")
+    with open(fe_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(frameeval_svg_text(
+            "frameeval-demo",
+            _frameeval_layers_demo(), 12.0,
+            **_frameeval_kwargs_demo(fe_bundle)))
+    print("frameeval svg:", fe_svg_path)
+    fe_chapters_path = os.path.join(
+        OUT_DIR, "film_frameeval_chapters.txt")
+    with open(fe_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(frameeval_chapters_text(
+            "frameeval-demo",
+            _frameeval_layers_demo(), 12.0,
+            **_frameeval_kwargs_demo(fe_bundle)))
+    print("frameeval chapters:", fe_chapters_path)
+    fe_manifest_path = os.path.join(
+        OUT_DIR, "film_frameeval_manifest.txt")
+    with open(fe_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(frameeval_manifest_text(
+            "frameeval-demo",
+            _frameeval_layers_demo(), 12.0,
+            **_frameeval_kwargs_demo(fe_bundle)))
+    print("frameeval manifest:", fe_manifest_path)
+    fe_export_path = os.path.join(
+        OUT_DIR, "film_frameeval_export.json")
+    with open(fe_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(frameeval_export_json_text(
+            "frameeval-demo",
+            _frameeval_layers_demo(), 12.0,
+            **_frameeval_kwargs_demo(fe_bundle)))
+    print("frameeval export:", fe_export_path)
+    fe_csv_path = os.path.join(
+        OUT_DIR, "film_frameeval_export.csv")
+    with open(fe_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(frameeval_export_csv_text(
+            "frameeval-demo",
+            _frameeval_layers_demo(), 12.0,
+            **_frameeval_kwargs_demo(fe_bundle)))
+    print("frameeval export csv:", fe_csv_path)
+    fe_sheet_img = _draw_frameeval_sheet(fe_good)
+    fe_sheet_path = os.path.join(
+        OUT_DIR, "film_frameeval_sheet.png")
+    fe_sheet_img.save(fe_sheet_path)
+    print("frameeval sheet:", fe_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -41065,7 +41350,11 @@ def main():
                  cf_report_path, cf_demo_path,
                  cf_svg_path, cf_chapters_path,
                  cf_manifest_path, cf_export_path,
-                 cf_csv_path, cf_sheet_path):
+                 cf_csv_path, cf_sheet_path,
+                 fe_report_path, fe_demo_path,
+                 fe_svg_path, fe_chapters_path,
+                 fe_manifest_path, fe_export_path,
+                 fe_csv_path, fe_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
