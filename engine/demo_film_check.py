@@ -1443,6 +1443,19 @@ from film_check import (
     axisline_report,
     axisline_text,
     AXISLINE_GUARANTEES,
+    boardtable_compile,
+    boardtable_at,
+    boardtable_png_bytes,
+    boardtable_svg_text,
+    boardtable_chapters_text,
+    boardtable_manifest_text,
+    boardtable_export_json_text,
+    boardtable_export_csv_text,
+    boardtable_plan,
+    boardtable_check,
+    boardtable_report,
+    boardtable_text,
+    BOARDTABLE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -24843,6 +24856,139 @@ def _draw_axisline_sheet(good):
     return img
 
 
+
+
+def _boardtable_rows_demo():
+    rows = [
+        ("s-open", "opening wide", "generate",
+         "wide shot of the harbour at dawn",
+         "the harbour wakes at dawn"),
+        ("s-walk", "walk to market", "upload",
+         "tracking shot along the quay",
+         "we walk to the market"),
+        ("s-hands", "hands sketching", "draw",
+         "close on hands sketching the boat",
+         "every line tells a story"),
+        ("s-sea", "sea stock shot", "stock",
+         "waves rolling under grey light",
+         "the sea keeps its rhythm"),
+        ("s-face", "face in window light",
+         "generate",
+         "portrait by the workshop window",
+         "she smiles at the plan"),
+        ("s-end", "closing card", "none",
+         "title card over the harbour", "")]
+    out = []
+    for index, (sid, label, method, desc,
+                dialogue) in enumerate(rows):
+        row = {"id": sid, "label": label,
+               "order": index + 1,
+               "description": desc,
+               "dialogue": dialogue,
+               "duration_s": 2,
+               "method": method,
+               "asset_status": "approved"
+               if method != "none" else "none",
+               "notes": "pacing beat %d" % (index + 1)}
+        if dialogue:
+            row["voiceover"] = {"offset_s": 0.2,
+                                "duration_s": 1.6}
+        out.append(row)
+    return out
+
+
+def _boardtable_covers_demo():
+    return [
+        {"id": "cover-v", "label": "vertical cover",
+         "orientation": "vertical", "width": 1080,
+         "height": 1920, "shot": "s-open"},
+        {"id": "cover-h",
+         "label": "horizontal cover",
+         "orientation": "horizontal", "width": 1920,
+         "height": 1080, "shot": "s-face"}]
+
+
+def _boardtable_exports_demo():
+    return ["md", "html", "docx", "txt"]
+
+
+def _boardtable_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "the harbour wakes at dawn"},
+            {"start_s": 6, "end_s": 12,
+             "text": "every line tells a story"}]
+
+
+def _boardtable_kwargs_demo(bundle):
+    return {"captions": bundle["captions"]}
+
+
+
+def _boardtable_bundle(**over):
+    bundle = {"board": {"name": "boardtable-demo"},
+              "licence": "contract-only",
+              "title": "boardtable-demo",
+              "rows": _boardtable_rows_demo(),
+              "covers": _boardtable_covers_demo(),
+              "exports": _boardtable_exports_demo(),
+              "duration_s": 12.0,
+              "captions": _boardtable_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = boardtable_compile(
+            bundle["title"], bundle["rows"],
+            bundle["covers"], bundle["exports"],
+            bundle["duration_s"],
+            **_boardtable_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_boardtable():
+    return {"plan": boardtable_plan(
+        _boardtable_bundle())}
+
+
+def bad_boardtable():
+    return {"plan": boardtable_plan(
+        _boardtable_bundle(licence="MIT",
+                           captions=[]))}
+
+
+def warn_boardtable():
+    rows = _boardtable_rows_demo()
+    for row in rows:
+        row["label"] = ""
+    return {"plan": boardtable_plan(
+        _boardtable_bundle(rows=rows))}
+
+
+def _draw_boardtable_sheet(good):
+    """Shot-table sheet + guarantees."""
+    import io
+    bundle = _boardtable_bundle()
+    strip = Image.open(io.BytesIO(
+        boardtable_png_bytes(
+            "boardtable-demo",
+            _boardtable_rows_demo(),
+            _boardtable_covers_demo(),
+            _boardtable_exports_demo(), 12.0,
+            **_boardtable_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in BOARDTABLE_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -32196,7 +32342,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 155
+    assert _fc_src.count("return _gate_report(") == 156
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -32456,7 +32602,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 146
+    assert _gt_src.count("return _gate_text(") == 147
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -32744,7 +32890,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 134
+    assert _gp_src.count("return _gate_plan(") == 135
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -33146,7 +33292,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 134
+    assert _gc_src.count("return _gate_check(") == 135
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -33558,8 +33704,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 152
-    assert _ga_src.count("errors_first=True") == 88
+    assert _ga_src.count("return _gate_apply_accepted(") == 153
+    assert _ga_src.count("errors_first=True") == 89
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -34010,7 +34156,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 134
+    assert _ge_src.count("return _gate_evaluate(") == 135
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -34473,7 +34619,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 154
+    assert _gcov_src.count("return _gate_coverage(") == 155
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -34525,7 +34671,8 @@ def main():
                             "stepbill_coverage",
                             "revdeck_coverage",
                             "boardclock_coverage",
-                            "axisline_coverage")
+                            "axisline_coverage",
+                            "boardtable_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -35022,8 +35169,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 87
-    assert _gfn_src.count("return _gate_normalise(") == 78
+        "add = _gate_finding_adder_declared(findings)") == 88
+    assert _gfn_src.count("return _gate_normalise(") == 79
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -36005,7 +36152,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 152
+        "return _gate_apply_accepted(") == 153
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -39314,6 +39461,133 @@ def main():
         OUT_DIR, "film_axisline_sheet.png")
     ax_sheet_img.save(ax_sheet_path)
     print("axisline sheet:", ax_sheet_path)
+    # 199. Boardtable shot-table gate
+    # (Yuuhann1999/agent-storyboard, MIT per
+    # reporank listing, 406 stars; house pattern
+    # contract only, host outside, no code or
+    # text copied): the shot table itself --
+    # description, dialogue, duration, generation
+    # method, asset readiness and notes in one
+    # table, with aligned voiceovers, vertical
+    # and horizontal covers and a declared
+    # export set. Missing assets, voiceover
+    # spills and wrong covers block; gaps and
+    # fast dialogue warn.
+    bt_good = good_boardtable()
+    bt_bad = bad_boardtable()
+    bt_warn = warn_boardtable()
+    for label, bundle in (("good", bt_good),
+                          ("bad", bt_bad),
+                          ("warn", bt_warn)):
+        print("boardtable", label,
+              boardtable_text(
+                  bundle["plan"]).splitlines()[0])
+    assert boardtable_check(bt_good["plan"])["ok"]
+    assert boardtable_check(
+        bt_good["plan"])["warnings"] == 0
+    assert boardtable_check(bt_bad["plan"])["errors"] == 2
+    assert boardtable_check(bt_warn["plan"])["ok"]
+    bt_rendered = bt_good["plan"]["rendered"]
+    assert bt_rendered["stats"]["rows"] == 6
+    assert bt_rendered["stats"]["covers"] == 2
+    assert bt_rendered["stats"]["exports"] == 4
+    assert bt_rendered["stats"]["approved_assets"] == 5
+    assert bt_rendered["stats"]["asset_missing"] == []
+    assert bt_rendered["stats"]["asset_draft"] == []
+    assert bt_rendered["stats"]["voiceover_spill"] == []
+    assert bt_rendered["stats"]["covers_missing"] == []
+    assert bt_rendered["stats"]["exports_missing"] == []
+    assert bt_rendered["stats"]["ship_ready"]
+    assert bt_rendered["stats"][
+        "caption_coverage"] == 1.0
+    bt_bundle = _boardtable_bundle()
+    bt_at = boardtable_at(
+        "boardtable-demo", _boardtable_rows_demo(),
+        _boardtable_covers_demo(),
+        _boardtable_exports_demo(), 12.0, "s-open",
+        **_boardtable_kwargs_demo(bt_bundle))
+    assert bt_at["row"]["method"] == "generate"
+    assert bt_at["covers"][0]["orientation"] == \
+        "vertical"
+    bt_reports = {
+        "good": boardtable_report(bt_good["plan"]),
+        "bad": boardtable_report(bt_bad["plan"]),
+        "warn": boardtable_report(bt_warn["plan"]),
+        "at_s_open": bt_at}
+    bt_report_path = os.path.join(
+        OUT_DIR, "film_boardtable_report.json")
+    with open(bt_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(bt_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("boardtable report:", bt_report_path)
+    bt_demo_path = os.path.join(
+        OUT_DIR, "film_boardtable_demo.json")
+    with open(bt_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(bt_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("boardtable demo:", bt_demo_path)
+    bt_svg_path = os.path.join(
+        OUT_DIR, "film_boardtable_sheet.svg")
+    with open(bt_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(boardtable_svg_text(
+            "boardtable-demo",
+            _boardtable_rows_demo(),
+            _boardtable_covers_demo(),
+            _boardtable_exports_demo(), 12.0,
+            **_boardtable_kwargs_demo(bt_bundle)))
+    print("boardtable svg:", bt_svg_path)
+    bt_chapters_path = os.path.join(
+        OUT_DIR, "film_boardtable_chapters.txt")
+    with open(bt_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(boardtable_chapters_text(
+            "boardtable-demo",
+            _boardtable_rows_demo(),
+            _boardtable_covers_demo(),
+            _boardtable_exports_demo(), 12.0,
+            **_boardtable_kwargs_demo(bt_bundle)))
+    print("boardtable chapters:", bt_chapters_path)
+    bt_manifest_path = os.path.join(
+        OUT_DIR, "film_boardtable_manifest.txt")
+    with open(bt_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(boardtable_manifest_text(
+            "boardtable-demo",
+            _boardtable_rows_demo(),
+            _boardtable_covers_demo(),
+            _boardtable_exports_demo(), 12.0,
+            **_boardtable_kwargs_demo(bt_bundle)))
+    print("boardtable manifest:", bt_manifest_path)
+    bt_export_path = os.path.join(
+        OUT_DIR, "film_boardtable_export.json")
+    with open(bt_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(boardtable_export_json_text(
+            "boardtable-demo",
+            _boardtable_rows_demo(),
+            _boardtable_covers_demo(),
+            _boardtable_exports_demo(), 12.0,
+            **_boardtable_kwargs_demo(bt_bundle)))
+    print("boardtable export:", bt_export_path)
+    bt_csv_path = os.path.join(
+        OUT_DIR, "film_boardtable_export.csv")
+    with open(bt_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(boardtable_export_csv_text(
+            "boardtable-demo",
+            _boardtable_rows_demo(),
+            _boardtable_covers_demo(),
+            _boardtable_exports_demo(), 12.0,
+            **_boardtable_kwargs_demo(bt_bundle)))
+    print("boardtable export csv:", bt_csv_path)
+    bt_sheet_img = _draw_boardtable_sheet(bt_good)
+    bt_sheet_path = os.path.join(
+        OUT_DIR, "film_boardtable_sheet.png")
+    bt_sheet_img.save(bt_sheet_path)
+    print("boardtable sheet:", bt_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -39702,7 +39976,11 @@ def main():
                  bc_report_path, bc_demo_path,
                  bc_svg_path, bc_chapters_path,
                  bc_manifest_path, bc_export_path,
-                 bc_csv_path, bc_sheet_path):
+                 bc_csv_path, bc_sheet_path,
+                 bt_report_path, bt_demo_path,
+                 bt_svg_path, bt_chapters_path,
+                 bt_manifest_path, bt_export_path,
+                 bt_csv_path, bt_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
