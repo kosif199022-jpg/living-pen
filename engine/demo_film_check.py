@@ -1038,6 +1038,17 @@ from film_check import (
     voiceprof_report,
     voiceprof_text,
     VOICEPROF_GUARANTEES,
+    wordsync_compile,
+    wordsync_at,
+    wordsync_png_bytes,
+    wordsync_svg_text,
+    wordsync_chapters_text,
+    wordsync_manifest_text,
+    wordsync_plan,
+    wordsync_check,
+    wordsync_report,
+    wordsync_text,
+    WORDSYNC_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -20328,6 +20339,94 @@ def _draw_voiceprof_sheet(good):
     return img
 
 
+def _wordsync_script_demo():
+    words = "Good morning friend learn three steps today now".split()
+    return [{"id": "w%d" % (i + 1), "label": word,
+             "word": word, "target_start_s": i,
+             "target_end_s": i + 1}
+            for i, word in enumerate(words)]
+
+
+def _wordsync_heard_demo():
+    words = "good morning friend learn three steps today now".split()
+    return [{"id": "h%d" % (i + 1), "label": word,
+             "word": word, "start_s": i + 0.05,
+             "end_s": 8.0 if i == 7 else i + 1.05,
+             "confidence": 0.95}
+            for i, word in enumerate(words)]
+
+
+def _wordsync_captions_demo():
+    return [{"start_s": 0, "end_s": 4,
+             "text": "good morning friend learn"},
+            {"start_s": 4, "end_s": 8,
+             "text": "three steps today now"}]
+
+
+def _wordsync_kwargs_demo(bundle):
+    return {"captions": bundle["captions"]}
+
+
+def _wordsync_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "script": _wordsync_script_demo(),
+              "heard": _wordsync_heard_demo(),
+              "duration_s": 8.0,
+              "captions": _wordsync_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = wordsync_compile(
+            bundle["title"], bundle["script"],
+            bundle["heard"], bundle["duration_s"],
+            **_wordsync_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_wordsync():
+    return {"plan": wordsync_plan(_wordsync_bundle())}
+
+
+def bad_wordsync():
+    heard = _wordsync_heard_demo()
+    heard[-1] = dict(heard[-1], end_s=9.5)
+    return {"plan": wordsync_plan(
+        _wordsync_bundle(licence="MIT", heard=heard))}
+
+
+def warn_wordsync():
+    script = _wordsync_script_demo()
+    heard = _wordsync_heard_demo()
+    for item in script + heard:
+        item["label"] = ""
+    return {"plan": wordsync_plan(
+        _wordsync_bundle(script=script, heard=heard))}
+
+
+def _draw_wordsync_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _wordsync_bundle()
+    strip = Image.open(io.BytesIO(wordsync_png_bytes(
+        "dawn-demo", _wordsync_script_demo(),
+        _wordsync_heard_demo(), 8.0,
+        **_wordsync_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in WORDSYNC_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -27681,7 +27780,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 122
+    assert _fc_src.count("return _gate_report(") == 123
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -27941,7 +28040,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 113
+    assert _gt_src.count("return _gate_text(") == 114
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -28229,7 +28328,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 101
+    assert _gp_src.count("return _gate_plan(") == 102
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -28631,7 +28730,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 101
+    assert _gc_src.count("return _gate_check(") == 102
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -29043,8 +29142,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 93
-    assert _ga_src.count("errors_first=True") == 53
+    assert _ga_src.count("return _gate_apply_accepted(") == 94
+    assert _ga_src.count("errors_first=True") == 54
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -29495,7 +29594,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 101
+    assert _ge_src.count("return _gate_evaluate(") == 102
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -29958,7 +30057,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 121
+    assert _gcov_src.count("return _gate_coverage(") == 122
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -29977,7 +30076,8 @@ def main():
                           "subdub_coverage",
                           "bisub_coverage",
                           "narrsync_coverage",
-                          "voiceprof_coverage")
+                          "voiceprof_coverage",
+                          "wordsync_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -30474,8 +30574,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 54
-    assert _gfn_src.count("return _gate_normalise(") == 45
+        "add = _gate_finding_adder_declared(findings)") == 55
+    assert _gfn_src.count("return _gate_normalise(") == 46
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -31263,6 +31363,95 @@ def main():
         OUT_DIR, "film_voiceprof_sheet.png")
     vp_sheet_img.save(vp_sheet_path)
     print("voiceprof sheet:", vp_sheet_path)
+    # 165. Wordsync word-synced narration gate
+    # (Dancan254/voiceover-video-skill MIT per
+    # listing, licence unverified, contract only):
+    # declared script words with target times vs
+    # measured ASR word timings; edit-distance
+    # alignment, per-word error ms, early/late,
+    # pace drift and karaoke highlight schedule.
+    ws_good = good_wordsync()
+    ws_bad = bad_wordsync()
+    ws_warn = warn_wordsync()
+    for label, bundle in (("good", ws_good),
+                          ("bad", ws_bad),
+                          ("warn", ws_warn)):
+        print("wordsync", label,
+              wordsync_text(
+                  bundle["plan"]).splitlines()[0])
+    assert wordsync_check(ws_good["plan"])["ok"]
+    assert wordsync_check(
+        ws_good["plan"])["warnings"] == 0
+    assert wordsync_check(ws_bad["plan"])["errors"] == 2
+    assert wordsync_check(ws_warn["plan"])["ok"]
+    ws_rendered = ws_good["plan"]["rendered"]
+    assert ws_rendered["stats"]["script_words"] == 8
+    assert ws_rendered["stats"]["heard_words"] == 8
+    assert ws_rendered["stats"]["matched"] == 8
+    assert ws_rendered["stats"]["accuracy"] == 1.0
+    assert ws_rendered["stats"][
+        "mean_abs_error_ms"] == 50.0
+    assert ws_rendered["stats"]["drift_ms"] == 0.0
+    assert ws_rendered["stats"][
+        "caption_coverage"] == 1.0
+    ws_bundle = _wordsync_bundle()
+    ws_at = wordsync_at(
+        "dawn-demo", _wordsync_script_demo(),
+        _wordsync_heard_demo(), 8.0, 5.2,
+        **_wordsync_kwargs_demo(ws_bundle))
+    assert ws_at["word_id"] == "w6"
+    assert ws_at["word"] == "steps"
+    ws_reports = {
+        "good": wordsync_report(ws_good["plan"]),
+        "bad": wordsync_report(ws_bad["plan"]),
+        "warn": wordsync_report(ws_warn["plan"]),
+        "at_5_2s": ws_at}
+    ws_report_path = os.path.join(
+        OUT_DIR, "film_wordsync_report.json")
+    with open(ws_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(ws_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("wordsync report:", ws_report_path)
+    ws_demo_path = os.path.join(
+        OUT_DIR, "film_wordsync_demo.json")
+    with open(ws_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(ws_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("wordsync demo:", ws_demo_path)
+    ws_svg_path = os.path.join(
+        OUT_DIR, "film_wordsync_dawn.svg")
+    with open(ws_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(wordsync_svg_text(
+            "dawn-demo", _wordsync_script_demo(),
+            _wordsync_heard_demo(), 8.0,
+            **_wordsync_kwargs_demo(ws_bundle)))
+    print("wordsync svg:", ws_svg_path)
+    ws_chapters_path = os.path.join(
+        OUT_DIR, "film_wordsync_chapters.txt")
+    with open(ws_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(wordsync_chapters_text(
+            "dawn-demo", _wordsync_script_demo(),
+            _wordsync_heard_demo(), 8.0,
+            **_wordsync_kwargs_demo(ws_bundle)))
+    print("wordsync chapters:", ws_chapters_path)
+    ws_manifest_path = os.path.join(
+        OUT_DIR, "film_wordsync_manifest.txt")
+    with open(ws_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(wordsync_manifest_text(
+            "dawn-demo", _wordsync_script_demo(),
+            _wordsync_heard_demo(), 8.0,
+            **_wordsync_kwargs_demo(ws_bundle)))
+    print("wordsync manifest:", ws_manifest_path)
+    ws_sheet_img = _draw_wordsync_sheet(ws_good)
+    ws_sheet_path = os.path.join(
+        OUT_DIR, "film_wordsync_sheet.png")
+    ws_sheet_img.save(ws_sheet_path)
+    print("wordsync sheet:", ws_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -31541,7 +31730,10 @@ def main():
                  ns_manifest_path, ns_sheet_path,
                  vp_report_path, vp_demo_path,
                  vp_svg_path, vp_chapters_path,
-                 vp_manifest_path, vp_sheet_path):
+                 vp_manifest_path, vp_sheet_path,
+                 ws_report_path, ws_demo_path,
+                 ws_svg_path, ws_chapters_path,
+                 ws_manifest_path, ws_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
