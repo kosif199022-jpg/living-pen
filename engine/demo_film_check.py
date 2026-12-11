@@ -1274,6 +1274,19 @@ from film_check import (
     reelcue_report,
     reelcue_text,
     REELCUE_GUARANTEES,
+    eventsfx_compile,
+    eventsfx_at,
+    eventsfx_png_bytes,
+    eventsfx_svg_text,
+    eventsfx_chapters_text,
+    eventsfx_manifest_text,
+    eventsfx_track_json_text,
+    eventsfx_track_csv_text,
+    eventsfx_plan,
+    eventsfx_check,
+    eventsfx_report,
+    eventsfx_text,
+    EVENTSFX_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -22953,6 +22966,155 @@ def _draw_reelcue_sheet(good):
     return img
 
 
+def _eventsfx_sounds_demo():
+    return [
+        {"id": "wind", "label": "wind bed",
+         "variations": 1, "duration_s": 3,
+         "gain_db": -26, "priority": 20,
+         "cooldown_s": 0, "max_voices": 1},
+        {"id": "step", "label": "footstep",
+         "variations": 4, "duration_s": 0.25,
+         "gain_db": -20, "priority": 40,
+         "cooldown_s": 0.18, "max_voices": 4},
+        {"id": "door", "label": "door creak",
+         "variations": 3, "duration_s": 0.6,
+         "gain_db": -14, "priority": 60,
+         "cooldown_s": 0.5, "max_voices": 2},
+        {"id": "bell", "label": "bell toll",
+         "variations": 2, "duration_s": 1.2,
+         "gain_db": -12, "priority": 80,
+         "cooldown_s": 1, "max_voices": 1}]
+
+
+def _eventsfx_events_demo():
+    return [
+        {"id": "gust", "label": "wind rises",
+         "kind": "ambience", "time_s": 0,
+         "sound": "wind", "intensity": 0.8,
+         "distance_m": 5, "pan": -0.4},
+        {"id": "step1", "label": "first step",
+         "kind": "foley", "time_s": 1,
+         "sound": "step", "intensity": 0.7,
+         "distance_m": 2, "pan": -0.2},
+        {"id": "step2", "label": "second step",
+         "kind": "foley", "time_s": 1.5,
+         "sound": "step", "intensity": 0.8,
+         "distance_m": 2, "pan": 0},
+        {"id": "step3", "label": "third step",
+         "kind": "foley", "time_s": 2,
+         "sound": "step", "intensity": 0.9,
+         "distance_m": 2, "pan": 0.2},
+        {"id": "door_open", "label": "door opens",
+         "kind": "impact", "time_s": 2.5,
+         "sound": "door", "intensity": 1,
+         "distance_m": 1.5, "pan": 0.3,
+         "sync_offset_ms": 20},
+        {"id": "bell1", "label": "first toll",
+         "kind": "impact", "time_s": 4,
+         "sound": "bell", "intensity": 0.9,
+         "distance_m": 3, "pan": 0},
+        {"id": "bell2", "label": "second toll",
+         "kind": "impact", "time_s": 6,
+         "sound": "bell", "intensity": 0.9,
+         "distance_m": 3, "pan": 0},
+        {"id": "door_close", "label": "door closes",
+         "kind": "impact", "time_s": 8,
+         "sound": "door", "intensity": 0.9,
+         "distance_m": 1.5, "pan": 0.3,
+         "sync_offset_ms": -30},
+        {"id": "step4", "label": "leaving step",
+         "kind": "foley", "time_s": 9,
+         "sound": "step", "intensity": 0.8,
+         "distance_m": 2, "pan": 0.2},
+        {"id": "step5", "label": "last step",
+         "kind": "foley", "time_s": 9.5,
+         "sound": "step", "intensity": 0.7,
+         "distance_m": 2, "pan": 0.4},
+        {"id": "bell3", "label": "final toll",
+         "kind": "impact", "time_s": 10,
+         "sound": "bell", "intensity": 1,
+         "distance_m": 3, "pan": 0}]
+
+
+def _eventsfx_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "steps approach the creaking door"},
+            {"start_s": 6, "end_s": 12,
+             "text": "bell tolls as steps leave"}]
+
+
+def _eventsfx_kwargs_demo(bundle):
+    return {"fps": bundle["fps"],
+            "captions": bundle["captions"],
+            "max_voices": bundle["max_voices"],
+            "strict_cooldown": bundle["strict_cooldown"],
+            "sync_tolerance_ms":
+                bundle["sync_tolerance_ms"]}
+
+
+def _eventsfx_bundle(**over):
+    bundle = {"board": {"name": "sfx-demo"},
+              "licence": "contract-only",
+              "title": "sfx-demo",
+              "sounds": _eventsfx_sounds_demo(),
+              "events": _eventsfx_events_demo(),
+              "duration_s": 12.0, "fps": 24,
+              "captions": _eventsfx_captions_demo(),
+              "max_voices": 8,
+              "strict_cooldown": False,
+              "sync_tolerance_ms": 80.0,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = eventsfx_compile(
+            bundle["title"], bundle["sounds"],
+            bundle["events"], bundle["duration_s"],
+            **_eventsfx_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_eventsfx():
+    return {"plan": eventsfx_plan(_eventsfx_bundle())}
+
+
+def bad_eventsfx():
+    return {"plan": eventsfx_plan(
+        _eventsfx_bundle(licence="MIT", captions=[]))}
+
+
+def warn_eventsfx():
+    sounds = _eventsfx_sounds_demo()
+    events = _eventsfx_events_demo()
+    for row in sounds + events:
+        row["label"] = ""
+    return {"plan": eventsfx_plan(
+        _eventsfx_bundle(sounds=sounds, events=events))}
+
+
+def _draw_eventsfx_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _eventsfx_bundle()
+    strip = Image.open(io.BytesIO(
+        eventsfx_png_bytes(
+            "sfx-demo", _eventsfx_sounds_demo(),
+            _eventsfx_events_demo(), 12.0,
+            **_eventsfx_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in EVENTSFX_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -30307,7 +30469,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 142
+    assert _fc_src.count("return _gate_report(") == 143
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -30567,7 +30729,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 133
+    assert _gt_src.count("return _gate_text(") == 134
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -30855,7 +31017,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 121
+    assert _gp_src.count("return _gate_plan(") == 122
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -31257,7 +31419,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 121
+    assert _gc_src.count("return _gate_check(") == 122
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -31669,8 +31831,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 139
-    assert _ga_src.count("errors_first=True") == 75
+    assert _ga_src.count("return _gate_apply_accepted(") == 140
+    assert _ga_src.count("errors_first=True") == 76
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -32121,7 +32283,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 121
+    assert _ge_src.count("return _gate_evaluate(") == 122
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -32584,7 +32746,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 141
+    assert _gcov_src.count("return _gate_coverage(") == 142
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -32623,7 +32785,8 @@ def main():
                             "camdirector_coverage",
                             "foleychamber_coverage",
                             "stripboard_coverage",
-                            "reelcue_coverage")
+                            "reelcue_coverage",
+                            "eventsfx_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -33120,8 +33283,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 74
-    assert _gfn_src.count("return _gate_normalise(") == 65
+        "add = _gate_finding_adder_declared(findings)") == 75
+    assert _gfn_src.count("return _gate_normalise(") == 66
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -34103,7 +34266,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 139
+        "return _gate_apply_accepted(") == 140
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -35888,6 +36051,118 @@ def main():
         OUT_DIR, "film_reelcue_sheet.png")
     rc_sheet_img.save(rc_sheet_path)
     print("reelcue sheet:", rc_sheet_path)
+    # 186. Eventsfx event-scored SFX gate
+    # (SkillBay Event-Scored SFX licence unverified,
+    # contract only): declared sound library scored
+    # against visual events with round-robin
+    # variations, sync offsets, intensity/distance
+    # gain, voice caps/stealing and cooldowns.
+    ev_good = good_eventsfx()
+    ev_bad = bad_eventsfx()
+    ev_warn = warn_eventsfx()
+    for label, bundle in (("good", ev_good),
+                          ("bad", ev_bad),
+                          ("warn", ev_warn)):
+        print("eventsfx", label,
+              eventsfx_text(
+                  bundle["plan"]).splitlines()[0])
+    assert eventsfx_check(ev_good["plan"])["ok"]
+    assert eventsfx_check(
+        ev_good["plan"])["warnings"] == 0
+    assert eventsfx_check(ev_bad["plan"])["errors"] == 2
+    assert eventsfx_check(ev_warn["plan"])["ok"]
+    ev_rendered = ev_good["plan"]["rendered"]
+    assert ev_rendered["stats"]["sounds"] == 4
+    assert ev_rendered["stats"]["events"] == 11
+    assert ev_rendered["stats"]["voices"] == 11
+    assert ev_rendered["stats"][
+        "max_sync_offset_ms"] == 30.0
+    assert ev_rendered["stats"]["suppressed"] == []
+    assert ev_rendered["stats"]["stolen"] == []
+    assert ev_rendered["stats"]["headroom_db"] > 3.0
+    assert ev_rendered["stats"][
+        "caption_coverage"] == 1.0
+    ev_steps = [v["variation"]
+                for v in ev_rendered["track"]
+                if v["sound"] == "step"]
+    assert ev_steps == [1, 2, 3, 4, 1]
+    ev_bundle = _eventsfx_bundle()
+    ev_at = eventsfx_at(
+        "sfx-demo", _eventsfx_sounds_demo(),
+        _eventsfx_events_demo(), 12.0, 2.6,
+        **_eventsfx_kwargs_demo(ev_bundle))
+    assert "door_open" in ev_at["active"]
+    assert "door" in ev_at["sounds"]
+    assert ev_at["next_event"]["event"] == "bell1"
+    ev_reports = {
+        "good": eventsfx_report(ev_good["plan"]),
+        "bad": eventsfx_report(ev_bad["plan"]),
+        "warn": eventsfx_report(ev_warn["plan"]),
+        "at_2_6s": ev_at}
+    ev_report_path = os.path.join(
+        OUT_DIR, "film_eventsfx_report.json")
+    with open(ev_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(ev_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("eventsfx report:", ev_report_path)
+    ev_demo_path = os.path.join(
+        OUT_DIR, "film_eventsfx_demo.json")
+    with open(ev_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(ev_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("eventsfx demo:", ev_demo_path)
+    ev_svg_path = os.path.join(
+        OUT_DIR, "film_eventsfx_board.svg")
+    with open(ev_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(eventsfx_svg_text(
+            "sfx-demo", _eventsfx_sounds_demo(),
+            _eventsfx_events_demo(), 12.0,
+            **_eventsfx_kwargs_demo(ev_bundle)))
+    print("eventsfx svg:", ev_svg_path)
+    ev_chapters_path = os.path.join(
+        OUT_DIR, "film_eventsfx_chapters.txt")
+    with open(ev_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(eventsfx_chapters_text(
+            "sfx-demo", _eventsfx_sounds_demo(),
+            _eventsfx_events_demo(), 12.0,
+            **_eventsfx_kwargs_demo(ev_bundle)))
+    print("eventsfx chapters:", ev_chapters_path)
+    ev_manifest_path = os.path.join(
+        OUT_DIR, "film_eventsfx_manifest.txt")
+    with open(ev_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(eventsfx_manifest_text(
+            "sfx-demo", _eventsfx_sounds_demo(),
+            _eventsfx_events_demo(), 12.0,
+            **_eventsfx_kwargs_demo(ev_bundle)))
+    print("eventsfx manifest:", ev_manifest_path)
+    ev_track_path = os.path.join(
+        OUT_DIR, "film_eventsfx_track.json")
+    with open(ev_track_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(eventsfx_track_json_text(
+            "sfx-demo", _eventsfx_sounds_demo(),
+            _eventsfx_events_demo(), 12.0,
+            **_eventsfx_kwargs_demo(ev_bundle)))
+    print("eventsfx track:", ev_track_path)
+    ev_csv_path = os.path.join(
+        OUT_DIR, "film_eventsfx_track.csv")
+    with open(ev_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(eventsfx_track_csv_text(
+            "sfx-demo", _eventsfx_sounds_demo(),
+            _eventsfx_events_demo(), 12.0,
+            **_eventsfx_kwargs_demo(ev_bundle)))
+    print("eventsfx track csv:", ev_csv_path)
+    ev_sheet_img = _draw_eventsfx_sheet(ev_good)
+    ev_sheet_path = os.path.join(
+        OUT_DIR, "film_eventsfx_sheet.png")
+    ev_sheet_img.save(ev_sheet_path)
+    print("eventsfx sheet:", ev_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -36232,7 +36507,11 @@ def main():
                  rc_report_path, rc_demo_path,
                  rc_svg_path, rc_chapters_path,
                  rc_manifest_path, rc_cuesheet_path,
-                 rc_csv_path, rc_sheet_path):
+                 rc_csv_path, rc_sheet_path,
+                 ev_report_path, ev_demo_path,
+                 ev_svg_path, ev_chapters_path,
+                 ev_manifest_path, ev_track_path,
+                 ev_csv_path, ev_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
