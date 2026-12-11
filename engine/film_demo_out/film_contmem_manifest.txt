@@ -1,0 +1,10 @@
+# contmem contmem-demo 12.000s 2 references 5 rules 6 shots 1 corrections match 1.00 captions 100% sha ce266bace7eb952e
+reference ref-ana ana attributes {'braid': 'left-shoulder', 'coat': 'burgundy', 'ring_hand': 'right'} rules r1,r2,r5 ana reference
+reference ref-omar omar attributes {'glasses': 'black', 'scarf': 'maroon'} rules r3,r4 omar reference
+rule r1 ana.ring_hand=right reference from 1 checked 6 passed 6 applied sh1,sh2,sh3,sh4,sh5,sh6 ring stays right
+rule r2 ana.coat=burgundy reference from 1 checked 6 passed 6 applied sh1,sh2,sh3,sh4,sh5,sh6 burgundy coat
+rule r3 omar.scarf=maroon reference from 1 checked 6 passed 6 applied sh1,sh2,sh3,sh4,sh5,sh6 maroon scarf
+rule r4 omar.glasses=black reference from 1 checked 6 passed 6 applied sh1,sh2,sh3,sh4,sh5,sh6 black glasses
+rule r5 ana.braid=left-shoulder correction from 4 checked 3 passed 3 applied sh4,sh5,sh6 braid left shoulder
+correction c1 shot sh3 ana.braid right-shoulder->left-shoulder rule r5 closed True braid side fix
+memory violations none missing-prompt none unclosed none not-applied-later none duplicate-orders none

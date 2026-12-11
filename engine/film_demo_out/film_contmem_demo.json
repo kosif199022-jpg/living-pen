@@ -1,0 +1,689 @@
+{
+  "title": "contmem-demo",
+  "duration_s": 12.0,
+  "references": [
+    {
+      "id": "ref-ana",
+      "label": "ana reference",
+      "subject": "ana",
+      "attributes": {
+        "braid": "left-shoulder",
+        "coat": "burgundy",
+        "ring_hand": "right"
+      },
+      "rule_ids": [
+        "r1",
+        "r2",
+        "r5"
+      ],
+      "observed_in": [
+        "sh1",
+        "sh2",
+        "sh3",
+        "sh4",
+        "sh5",
+        "sh6"
+      ]
+    },
+    {
+      "id": "ref-omar",
+      "label": "omar reference",
+      "subject": "omar",
+      "attributes": {
+        "glasses": "black",
+        "scarf": "maroon"
+      },
+      "rule_ids": [
+        "r3",
+        "r4"
+      ],
+      "observed_in": [
+        "sh1",
+        "sh2",
+        "sh3",
+        "sh4",
+        "sh5",
+        "sh6"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "id": "r1",
+      "label": "ring stays right",
+      "subject": "ana",
+      "attribute": "ring_hand",
+      "expected": "right",
+      "source": "reference",
+      "from_order": 1,
+      "checked": 6,
+      "passed": 6,
+      "violations": 0,
+      "applied_in": [
+        "sh1",
+        "sh2",
+        "sh3",
+        "sh4",
+        "sh5",
+        "sh6"
+      ]
+    },
+    {
+      "id": "r2",
+      "label": "burgundy coat",
+      "subject": "ana",
+      "attribute": "coat",
+      "expected": "burgundy",
+      "source": "reference",
+      "from_order": 1,
+      "checked": 6,
+      "passed": 6,
+      "violations": 0,
+      "applied_in": [
+        "sh1",
+        "sh2",
+        "sh3",
+        "sh4",
+        "sh5",
+        "sh6"
+      ]
+    },
+    {
+      "id": "r3",
+      "label": "maroon scarf",
+      "subject": "omar",
+      "attribute": "scarf",
+      "expected": "maroon",
+      "source": "reference",
+      "from_order": 1,
+      "checked": 6,
+      "passed": 6,
+      "violations": 0,
+      "applied_in": [
+        "sh1",
+        "sh2",
+        "sh3",
+        "sh4",
+        "sh5",
+        "sh6"
+      ]
+    },
+    {
+      "id": "r4",
+      "label": "black glasses",
+      "subject": "omar",
+      "attribute": "glasses",
+      "expected": "black",
+      "source": "reference",
+      "from_order": 1,
+      "checked": 6,
+      "passed": 6,
+      "violations": 0,
+      "applied_in": [
+        "sh1",
+        "sh2",
+        "sh3",
+        "sh4",
+        "sh5",
+        "sh6"
+      ]
+    },
+    {
+      "id": "r5",
+      "label": "braid left shoulder",
+      "subject": "ana",
+      "attribute": "braid",
+      "expected": "left-shoulder",
+      "source": "correction",
+      "from_order": 4,
+      "checked": 3,
+      "passed": 3,
+      "violations": 0,
+      "applied_in": [
+        "sh4",
+        "sh5",
+        "sh6"
+      ]
+    }
+  ],
+  "shots": [
+    {
+      "id": "sh1",
+      "label": "shot 1",
+      "order": 1,
+      "scene": "s1",
+      "observations": {
+        "ana": {
+          "braid": "left-shoulder",
+          "coat": "burgundy",
+          "ring_hand": "right"
+        },
+        "omar": {
+          "glasses": "black",
+          "scarf": "maroon"
+        }
+      },
+      "prompt_rules": [
+        "r1",
+        "r2",
+        "r3",
+        "r4"
+      ],
+      "active_rules": [
+        "r1",
+        "r2",
+        "r3",
+        "r4"
+      ],
+      "checks": [
+        {
+          "rule": "r1",
+          "subject": "ana",
+          "attribute": "ring_hand",
+          "expected": "right",
+          "observed": "right",
+          "ok": true
+        },
+        {
+          "rule": "r2",
+          "subject": "ana",
+          "attribute": "coat",
+          "expected": "burgundy",
+          "observed": "burgundy",
+          "ok": true
+        },
+        {
+          "rule": "r3",
+          "subject": "omar",
+          "attribute": "scarf",
+          "expected": "maroon",
+          "observed": "maroon",
+          "ok": true
+        },
+        {
+          "rule": "r4",
+          "subject": "omar",
+          "attribute": "glasses",
+          "expected": "black",
+          "observed": "black",
+          "ok": true
+        }
+      ],
+      "checked": 4,
+      "passed": 4,
+      "violations": [],
+      "match_score": 1.0
+    },
+    {
+      "id": "sh2",
+      "label": "shot 2",
+      "order": 2,
+      "scene": "s1",
+      "observations": {
+        "ana": {
+          "braid": "left-shoulder",
+          "coat": "burgundy",
+          "ring_hand": "right"
+        },
+        "omar": {
+          "glasses": "black",
+          "scarf": "maroon"
+        }
+      },
+      "prompt_rules": [
+        "r1",
+        "r2",
+        "r3",
+        "r4"
+      ],
+      "active_rules": [
+        "r1",
+        "r2",
+        "r3",
+        "r4"
+      ],
+      "checks": [
+        {
+          "rule": "r1",
+          "subject": "ana",
+          "attribute": "ring_hand",
+          "expected": "right",
+          "observed": "right",
+          "ok": true
+        },
+        {
+          "rule": "r2",
+          "subject": "ana",
+          "attribute": "coat",
+          "expected": "burgundy",
+          "observed": "burgundy",
+          "ok": true
+        },
+        {
+          "rule": "r3",
+          "subject": "omar",
+          "attribute": "scarf",
+          "expected": "maroon",
+          "observed": "maroon",
+          "ok": true
+        },
+        {
+          "rule": "r4",
+          "subject": "omar",
+          "attribute": "glasses",
+          "expected": "black",
+          "observed": "black",
+          "ok": true
+        }
+      ],
+      "checked": 4,
+      "passed": 4,
+      "violations": [],
+      "match_score": 1.0
+    },
+    {
+      "id": "sh3",
+      "label": "shot 3",
+      "order": 3,
+      "scene": "s1",
+      "observations": {
+        "ana": {
+          "braid": "right-shoulder",
+          "coat": "burgundy",
+          "ring_hand": "right"
+        },
+        "omar": {
+          "glasses": "black",
+          "scarf": "maroon"
+        }
+      },
+      "prompt_rules": [
+        "r1",
+        "r2",
+        "r3",
+        "r4"
+      ],
+      "active_rules": [
+        "r1",
+        "r2",
+        "r3",
+        "r4"
+      ],
+      "checks": [
+        {
+          "rule": "r1",
+          "subject": "ana",
+          "attribute": "ring_hand",
+          "expected": "right",
+          "observed": "right",
+          "ok": true
+        },
+        {
+          "rule": "r2",
+          "subject": "ana",
+          "attribute": "coat",
+          "expected": "burgundy",
+          "observed": "burgundy",
+          "ok": true
+        },
+        {
+          "rule": "r3",
+          "subject": "omar",
+          "attribute": "scarf",
+          "expected": "maroon",
+          "observed": "maroon",
+          "ok": true
+        },
+        {
+          "rule": "r4",
+          "subject": "omar",
+          "attribute": "glasses",
+          "expected": "black",
+          "observed": "black",
+          "ok": true
+        }
+      ],
+      "checked": 4,
+      "passed": 4,
+      "violations": [],
+      "match_score": 1.0
+    },
+    {
+      "id": "sh4",
+      "label": "shot 4",
+      "order": 4,
+      "scene": "s2",
+      "observations": {
+        "ana": {
+          "braid": "left-shoulder",
+          "coat": "burgundy",
+          "ring_hand": "right"
+        },
+        "omar": {
+          "glasses": "black",
+          "scarf": "maroon"
+        }
+      },
+      "prompt_rules": [
+        "r1",
+        "r2",
+        "r3",
+        "r4",
+        "r5"
+      ],
+      "active_rules": [
+        "r1",
+        "r2",
+        "r3",
+        "r4",
+        "r5"
+      ],
+      "checks": [
+        {
+          "rule": "r1",
+          "subject": "ana",
+          "attribute": "ring_hand",
+          "expected": "right",
+          "observed": "right",
+          "ok": true
+        },
+        {
+          "rule": "r2",
+          "subject": "ana",
+          "attribute": "coat",
+          "expected": "burgundy",
+          "observed": "burgundy",
+          "ok": true
+        },
+        {
+          "rule": "r3",
+          "subject": "omar",
+          "attribute": "scarf",
+          "expected": "maroon",
+          "observed": "maroon",
+          "ok": true
+        },
+        {
+          "rule": "r4",
+          "subject": "omar",
+          "attribute": "glasses",
+          "expected": "black",
+          "observed": "black",
+          "ok": true
+        },
+        {
+          "rule": "r5",
+          "subject": "ana",
+          "attribute": "braid",
+          "expected": "left-shoulder",
+          "observed": "left-shoulder",
+          "ok": true
+        }
+      ],
+      "checked": 5,
+      "passed": 5,
+      "violations": [],
+      "match_score": 1.0
+    },
+    {
+      "id": "sh5",
+      "label": "shot 5",
+      "order": 5,
+      "scene": "s2",
+      "observations": {
+        "ana": {
+          "braid": "left-shoulder",
+          "coat": "burgundy",
+          "ring_hand": "right"
+        },
+        "omar": {
+          "glasses": "black",
+          "scarf": "maroon"
+        }
+      },
+      "prompt_rules": [
+        "r1",
+        "r2",
+        "r3",
+        "r4",
+        "r5"
+      ],
+      "active_rules": [
+        "r1",
+        "r2",
+        "r3",
+        "r4",
+        "r5"
+      ],
+      "checks": [
+        {
+          "rule": "r1",
+          "subject": "ana",
+          "attribute": "ring_hand",
+          "expected": "right",
+          "observed": "right",
+          "ok": true
+        },
+        {
+          "rule": "r2",
+          "subject": "ana",
+          "attribute": "coat",
+          "expected": "burgundy",
+          "observed": "burgundy",
+          "ok": true
+        },
+        {
+          "rule": "r3",
+          "subject": "omar",
+          "attribute": "scarf",
+          "expected": "maroon",
+          "observed": "maroon",
+          "ok": true
+        },
+        {
+          "rule": "r4",
+          "subject": "omar",
+          "attribute": "glasses",
+          "expected": "black",
+          "observed": "black",
+          "ok": true
+        },
+        {
+          "rule": "r5",
+          "subject": "ana",
+          "attribute": "braid",
+          "expected": "left-shoulder",
+          "observed": "left-shoulder",
+          "ok": true
+        }
+      ],
+      "checked": 5,
+      "passed": 5,
+      "violations": [],
+      "match_score": 1.0
+    },
+    {
+      "id": "sh6",
+      "label": "shot 6",
+      "order": 6,
+      "scene": "s2",
+      "observations": {
+        "ana": {
+          "braid": "left-shoulder",
+          "coat": "burgundy",
+          "ring_hand": "right"
+        },
+        "omar": {
+          "glasses": "black",
+          "scarf": "maroon"
+        }
+      },
+      "prompt_rules": [
+        "r1",
+        "r2",
+        "r3",
+        "r4",
+        "r5"
+      ],
+      "active_rules": [
+        "r1",
+        "r2",
+        "r3",
+        "r4",
+        "r5"
+      ],
+      "checks": [
+        {
+          "rule": "r1",
+          "subject": "ana",
+          "attribute": "ring_hand",
+          "expected": "right",
+          "observed": "right",
+          "ok": true
+        },
+        {
+          "rule": "r2",
+          "subject": "ana",
+          "attribute": "coat",
+          "expected": "burgundy",
+          "observed": "burgundy",
+          "ok": true
+        },
+        {
+          "rule": "r3",
+          "subject": "omar",
+          "attribute": "scarf",
+          "expected": "maroon",
+          "observed": "maroon",
+          "ok": true
+        },
+        {
+          "rule": "r4",
+          "subject": "omar",
+          "attribute": "glasses",
+          "expected": "black",
+          "observed": "black",
+          "ok": true
+        },
+        {
+          "rule": "r5",
+          "subject": "ana",
+          "attribute": "braid",
+          "expected": "left-shoulder",
+          "observed": "left-shoulder",
+          "ok": true
+        }
+      ],
+      "checked": 5,
+      "passed": 5,
+      "violations": [],
+      "match_score": 1.0
+    }
+  ],
+  "corrections": [
+    {
+      "id": "c1",
+      "label": "braid side fix",
+      "shot": "sh3",
+      "subject": "ana",
+      "attribute": "braid",
+      "observed": "right-shoulder",
+      "expected": "left-shoulder",
+      "rule_id": "r5",
+      "closed": true
+    }
+  ],
+  "subjects": [
+    {
+      "subject": "ana",
+      "references": [
+        "ref-ana"
+      ],
+      "rules": [
+        "r1",
+        "r2",
+        "r5"
+      ],
+      "checked": 15,
+      "passed": 15,
+      "violations": 0,
+      "match_score": 1.0
+    },
+    {
+      "subject": "omar",
+      "references": [
+        "ref-omar"
+      ],
+      "rules": [
+        "r3",
+        "r4"
+      ],
+      "checked": 12,
+      "passed": 12,
+      "violations": 0,
+      "match_score": 1.0
+    }
+  ],
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 6.0,
+      "text": "confirmed details stay consistent",
+      "words_per_s": 0.666667
+    },
+    {
+      "start_s": 6.0,
+      "end_s": 12.0,
+      "text": "correction saved for next shots",
+      "words_per_s": 0.833333
+    }
+  ],
+  "stats": {
+    "references": 2,
+    "rules": 5,
+    "shots": 6,
+    "corrections": 1,
+    "subjects": 2,
+    "source_mix": {
+      "correction": 1,
+      "reference": 4
+    },
+    "scene_mix": {
+      "s1": 3,
+      "s2": 3
+    },
+    "checks": 27,
+    "passed": 27,
+    "violations": [],
+    "violation_count": 0,
+    "match_score": 1.0,
+    "missing_prompt_rules": [],
+    "unclosed_corrections": [],
+    "closed_corrections": 1,
+    "rule_not_applied_later": [],
+    "duplicate_orders": [],
+    "unknown_shots": [],
+    "unknown_rules": [],
+    "unknown_subjects": [],
+    "unused_references": [],
+    "rules_never_checked": [],
+    "reference_no_rule": [],
+    "bad_references": [],
+    "bad_rules": [],
+    "bad_shots": [],
+    "bad_corrections": [],
+    "duplicate_references": [],
+    "duplicate_rules": [],
+    "duplicate_shots": [],
+    "duplicate_corrections": [],
+    "timeline_outside": [],
+    "unlabelled": [],
+    "duplicate_labels": {},
+    "caption_coverage": 1.0,
+    "fast_captions": [],
+    "no_references": false,
+    "no_rules": false,
+    "no_shots": false
+  },
+  "sha256": "ce266bace7eb952e68301cbe91456b9d8af0cd76e1efd21ee27e0d4a671e5efc"
+}

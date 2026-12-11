@@ -1,0 +1,320 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "contmem_ready": true,
+    "complete": true,
+    "contmem_verified": true,
+    "facts": {
+      "references": 2,
+      "rules": 5,
+      "shots": 6,
+      "corrections": 1,
+      "match_score": 1.0,
+      "sha256": "ce266bace7eb952e68301cbe91456b9d8af0cd76e1efd21ee27e0d4a671e5efc"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "references",
+        "rules",
+        "monitor",
+        "corrections",
+        "memory",
+        "captioned"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "production memory, contract-only licence"
+        },
+        {
+          "stage": "references",
+          "status": "covered",
+          "note": "subjects, confirmed attributes"
+        },
+        {
+          "stage": "rules",
+          "status": "covered",
+          "note": "source, from-order, prompt application"
+        },
+        {
+          "stage": "monitor",
+          "status": "covered",
+          "note": "per-shot checks, match score"
+        },
+        {
+          "stage": "corrections",
+          "status": "covered",
+          "note": "correction becomes a reusable rule"
+        },
+        {
+          "stage": "memory",
+          "status": "covered",
+          "note": "auditable loop, unknown/duplicate refs"
+        },
+        {
+          "stage": "captioned",
+          "status": "covered",
+          "note": "coverage, reading speed, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "contmem: 0 error(s), 0 warning(s), contmem_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "contmem-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (Scripty AI script supervisor, licence UNVERIFIED, record-only lead; house pattern keeps the host and its AI outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "contmem-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the timeline",
+        "hint": "caption at least half the timeline",
+        "guarantee": "captioned"
+      }
+    ],
+    "waived": [],
+    "contmem_ready": false,
+    "complete": true,
+    "contmem_verified": true,
+    "facts": {
+      "references": 2,
+      "rules": 5,
+      "shots": 6,
+      "corrections": 1,
+      "match_score": 1.0,
+      "sha256": "11239a61498e3f8166e6c6961e61411c7e6c6f95aaccc5c18626358d0e573076"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "references",
+        "rules",
+        "monitor",
+        "corrections",
+        "memory",
+        "captioned"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "production memory, contract-only licence"
+        },
+        {
+          "stage": "references",
+          "status": "covered",
+          "note": "subjects, confirmed attributes"
+        },
+        {
+          "stage": "rules",
+          "status": "covered",
+          "note": "source, from-order, prompt application"
+        },
+        {
+          "stage": "monitor",
+          "status": "covered",
+          "note": "per-shot checks, match score"
+        },
+        {
+          "stage": "corrections",
+          "status": "covered",
+          "note": "correction becomes a reusable rule"
+        },
+        {
+          "stage": "memory",
+          "status": "covered",
+          "note": "auditable loop, unknown/duplicate refs"
+        },
+        {
+          "stage": "captioned",
+          "status": "covered",
+          "note": "coverage, reading speed, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "contmem-licence": 1,
+      "contmem-caption-coverage": 1
+    },
+    "text": "contmem: 2 error(s), 0 warning(s), contmem_ready=False — BLOCKED\n[contmem-licence] licence 'MIT' is not contract-only (Scripty AI script supervisor, licence UNVERIFIED, record-only lead; house pattern keeps the host and its AI outside, no code or text copied)\n[contmem-caption-coverage] captions cover only 0% of the timeline"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "contmem-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled id(s) ['ref-ana', 'ref-omar']",
+        "hint": "label every reference/rule/shot/correction",
+        "guarantee": "references"
+      }
+    ],
+    "waived": [],
+    "contmem_ready": true,
+    "complete": true,
+    "contmem_verified": true,
+    "facts": {
+      "references": 2,
+      "rules": 5,
+      "shots": 6,
+      "corrections": 1,
+      "match_score": 1.0,
+      "sha256": "145b9b29867b11d5c46c061403921772fec3247c42543502142e813669a7d514"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "references",
+        "rules",
+        "monitor",
+        "corrections",
+        "memory",
+        "captioned"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "production memory, contract-only licence"
+        },
+        {
+          "stage": "references",
+          "status": "covered",
+          "note": "subjects, confirmed attributes"
+        },
+        {
+          "stage": "rules",
+          "status": "covered",
+          "note": "source, from-order, prompt application"
+        },
+        {
+          "stage": "monitor",
+          "status": "covered",
+          "note": "per-shot checks, match score"
+        },
+        {
+          "stage": "corrections",
+          "status": "covered",
+          "note": "correction becomes a reusable rule"
+        },
+        {
+          "stage": "memory",
+          "status": "covered",
+          "note": "auditable loop, unknown/duplicate refs"
+        },
+        {
+          "stage": "captioned",
+          "status": "covered",
+          "note": "coverage, reading speed, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "contmem-unlabelled": 1
+    },
+    "text": "contmem: 0 error(s), 1 warning(s), contmem_ready=True — SHIPS\n[contmem-unlabelled] unlabelled id(s) ['ref-ana', 'ref-omar']"
+  },
+  "at_sh4": {
+    "shot": {
+      "id": "sh4",
+      "label": "shot 4",
+      "order": 4,
+      "scene": "s2",
+      "observations": {
+        "ana": {
+          "braid": "left-shoulder",
+          "coat": "burgundy",
+          "ring_hand": "right"
+        },
+        "omar": {
+          "glasses": "black",
+          "scarf": "maroon"
+        }
+      },
+      "prompt_rules": [
+        "r1",
+        "r2",
+        "r3",
+        "r4",
+        "r5"
+      ],
+      "active_rules": [
+        "r1",
+        "r2",
+        "r3",
+        "r4",
+        "r5"
+      ],
+      "checks": [
+        {
+          "rule": "r1",
+          "subject": "ana",
+          "attribute": "ring_hand",
+          "expected": "right",
+          "observed": "right",
+          "ok": true
+        },
+        {
+          "rule": "r2",
+          "subject": "ana",
+          "attribute": "coat",
+          "expected": "burgundy",
+          "observed": "burgundy",
+          "ok": true
+        },
+        {
+          "rule": "r3",
+          "subject": "omar",
+          "attribute": "scarf",
+          "expected": "maroon",
+          "observed": "maroon",
+          "ok": true
+        },
+        {
+          "rule": "r4",
+          "subject": "omar",
+          "attribute": "glasses",
+          "expected": "black",
+          "observed": "black",
+          "ok": true
+        },
+        {
+          "rule": "r5",
+          "subject": "ana",
+          "attribute": "braid",
+          "expected": "left-shoulder",
+          "observed": "left-shoulder",
+          "ok": true
+        }
+      ],
+      "checked": 5,
+      "passed": 5,
+      "violations": [],
+      "match_score": 1.0
+    },
+    "corrections": []
+  }
+}

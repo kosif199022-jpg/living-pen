@@ -1,0 +1,7 @@
+shot sh1 order 1 s1 checks 4 passed 4 match 1.00 violations none prompt r1,r2,r3,r4 shot 1
+shot sh2 order 2 s1 checks 4 passed 4 match 1.00 violations none prompt r1,r2,r3,r4 shot 2
+shot sh3 order 3 s1 checks 4 passed 4 match 1.00 violations none prompt r1,r2,r3,r4 shot 3
+shot sh4 order 4 s2 checks 5 passed 5 match 1.00 violations none prompt r1,r2,r3,r4,r5 shot 4
+shot sh5 order 5 s2 checks 5 passed 5 match 1.00 violations none prompt r1,r2,r3,r4,r5 shot 5
+shot sh6 order 6 s2 checks 5 passed 5 match 1.00 violations none prompt r1,r2,r3,r4,r5 shot 6
+references 2 rules 5 shots 6 corrections 1 checks 27 match 1.00 unclosed none captions 100%
