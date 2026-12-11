@@ -3988,3 +3988,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1474/1474** (was 1461, 13 new; gate-plan 95->96, gate-report 116->117, gate-text 107->108, gate-check 95->96, gate-apply 87->88, gate-evaluate 95->96, errors_first 47->48, gate-coverage 115->116, top_level_defs 1718->1735; film_check.py 75,097 lines, line budget 75000->76000, dead 0/dup 0), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Tooncraft symbol/bone cel gate (2026-12-11 ~05:05 +03)
+- **Slice:** tooncraft Apache-2.0 per listing, contract only (host outside, no code copied; claimed other licence blocks): `tooncraft_compile/at/png_bytes/svg_text/chapters_text/manifest_text` + `TOONCRAFT_GUARANTEES` (7) + `tooncraft_plan/check/report/text/coverage` in film_check.py — declared symbols (id/label/size/pivot) bound to bones (id/parent/length/rest angle/symbol/joint limits), keyframe poses interpolated per frame and solved by forward kinematics, roots/depth/end effectors/reuse/unposed/joint violations measured, orphan/cycle/unknown references blocking; wired opt-in `tooncraft`, demo section 159 (2 symbols, 3 bones, 3 poses, 48 frames, depth 2, violations 0, captions 100%, SHIPS 0/0; bad GPL-3.0+outside 2 BLOCKED; warn unlabelled).
+- **Proof:** `film_tooncraft_report.json` sha256 `d4461f78…` + demo `2cf42936…` + svg `dfe6c9ca…` + chapters `566ecbfb…` + manifest `cac15a23…` + sheet `0a3fb20a…` byte-identical build==skill==program; sheet visually checked. Audit/deadcode proofs regenerated.
+- **Tests:** check_v2 **1487/1487** (was 1474, 13 new; gate-plan 96->97, gate-report 117->118, gate-text 108->109, gate-check 96->97, gate-apply 88->89, gate-evaluate 96->97, errors_first 48->49, gate-coverage 116->117, top_level_defs 1735->1752; film_check.py 76,010 lines, line budget 76000->77000, dead 0/dup 0), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
