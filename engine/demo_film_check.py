@@ -917,6 +917,17 @@ from film_check import (
     winfollow_report,
     winfollow_text,
     WINFOLLOW_GUARANTEES,
+    silencecut_compile,
+    silencecut_at,
+    silencecut_png_bytes,
+    silencecut_svg_text,
+    silencecut_chapters_text,
+    silencecut_manifest_text,
+    silencecut_plan,
+    silencecut_check,
+    silencecut_report,
+    silencecut_text,
+    SILENCECUT_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -19133,6 +19144,95 @@ def _draw_winfollow_sheet(good):
     return img
 
 
+def _silencecut_intervals_demo():
+    return [
+        {"id": "p1", "label": "thinking", "start_s": 3,
+         "end_s": 5, "peak_db": -52},
+        {"id": "p2", "label": "breath", "start_s": 8,
+         "end_s": 9.6, "peak_db": -49},
+        {"id": "p3", "label": "beat", "start_s": 12,
+         "end_s": 12.5, "peak_db": -47},
+        {"id": "p4", "label": "loading", "start_s": 15,
+         "end_s": 18, "peak_db": -55}]
+
+
+def _silencecut_captions_demo():
+    return [
+        {"start_s": 0, "end_s": 3,
+         "text": "dawn over the harbour"},
+        {"start_s": 5, "end_s": 8,
+         "text": "we open the editor"},
+        {"start_s": 9.6, "end_s": 12,
+         "text": "the build starts"},
+        {"start_s": 12.5, "end_s": 15,
+         "text": "tests go green"},
+        {"start_s": 18, "end_s": 20,
+         "text": "ship the film"}]
+
+
+def _silencecut_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "intervals": _silencecut_intervals_demo(),
+              "duration_s": 20.0, "fps": 30,
+              "threshold_s": 0.8, "keep_pad_s": 0.35,
+              "min_kept_s": 0.4, "max_cut_fraction": 0.6,
+              "captions": _silencecut_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = silencecut_compile(
+            bundle["title"], bundle["intervals"],
+            bundle["duration_s"], fps=bundle["fps"],
+            threshold_s=bundle["threshold_s"],
+            keep_pad_s=bundle["keep_pad_s"],
+            min_kept_s=bundle["min_kept_s"],
+            max_cut_fraction=bundle["max_cut_fraction"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_silencecut():
+    return {"plan": silencecut_plan(_silencecut_bundle())}
+
+
+def bad_silencecut():
+    intervals = _silencecut_intervals_demo()
+    intervals[3] = dict(intervals[3], end_s=21)
+    return {"plan": silencecut_plan(
+        _silencecut_bundle(licence="MIT",
+                           intervals=intervals))}
+
+
+def warn_silencecut():
+    intervals = _silencecut_intervals_demo()
+    for item in intervals:
+        item["label"] = ""
+    return {"plan": silencecut_plan(
+        _silencecut_bundle(intervals=intervals))}
+
+
+def _draw_silencecut_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    strip = Image.open(io.BytesIO(silencecut_png_bytes(
+        "dawn-demo", _silencecut_intervals_demo(), 20.0,
+        captions=_silencecut_captions_demo())))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in SILENCECUT_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -26486,7 +26586,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 111
+    assert _fc_src.count("return _gate_report(") == 112
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -26746,7 +26846,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 102
+    assert _gt_src.count("return _gate_text(") == 103
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -27034,7 +27134,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 90
+    assert _gp_src.count("return _gate_plan(") == 91
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -27436,7 +27536,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 90
+    assert _gc_src.count("return _gate_check(") == 91
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -27848,8 +27948,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 82
-    assert _ga_src.count("errors_first=True") == 42
+    assert _ga_src.count("return _gate_apply_accepted(") == 83
+    assert _ga_src.count("errors_first=True") == 43
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -28300,7 +28400,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 90
+    assert _ge_src.count("return _gate_evaluate(") == 91
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -28763,7 +28863,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 110
+    assert _gcov_src.count("return _gate_coverage(") == 111
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -28771,7 +28871,8 @@ def main():
         n for n in dir(_gcov_fc)
         if n.endswith("_coverage")
         and n not in ("suggestzoom_coverage",
-                          "winfollow_coverage")
+                          "winfollow_coverage",
+                          "silencecut_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -28786,7 +28887,7 @@ def main():
         OUT_DIR, "film_gate_coverage_audit_report.json")
     with open(gcov_audit_path, "w", encoding="utf-8") as fh:
         json.dump({
-            "delegates": 110,
+            "delegates": 111,
             "coverage_implementations": 1,
             "lines_before": 69771,
             "lines_after": _gcov_src.count("\n"),
@@ -28973,6 +29074,89 @@ def main():
         OUT_DIR, "film_winfollow_sheet.png")
     wf_sheet_img.save(wf_sheet_path)
     print("winfollow sheet:", wf_sheet_path)
+    # 152. OhMyShot silent-pause removal gate
+    # (GPL-3.0 record-only, contract only): pauses
+    # cut to a kept pad, captions remapped.
+    sc_good = good_silencecut()
+    sc_bad = bad_silencecut()
+    sc_warn = warn_silencecut()
+    for label, bundle in (("good", sc_good),
+                          ("bad", sc_bad),
+                          ("warn", sc_warn)):
+        print("silencecut", label,
+              silencecut_text(
+                  bundle["plan"]).splitlines()[0])
+    assert silencecut_check(sc_good["plan"])["ok"]
+    assert silencecut_check(
+        sc_good["plan"])["warnings"] == 0
+    assert silencecut_check(sc_bad["plan"])["errors"] == 2
+    assert silencecut_check(sc_warn["plan"])["ok"]
+    sc_rendered = sc_good["plan"]["rendered"]
+    assert sc_rendered["stats"]["intervals"] == 4
+    assert sc_rendered["stats"]["cuts"] == 3
+    assert sc_rendered["stats"]["kept_segments"] == 4
+    assert sc_rendered["stats"]["removed_s"] == 5.55
+    assert sc_rendered["stats"]["output_duration_s"] == 14.45
+    assert sc_rendered["stats"]["cut_fraction"] == 0.2775
+    assert sc_rendered["stats"]["captions_dropped"] == []
+    assert sc_rendered["stats"]["caption_coverage"] > 0.89
+    sc_at = silencecut_at(
+        "dawn-demo", _silencecut_intervals_demo(), 20.0, 6.0,
+        captions=_silencecut_captions_demo())
+    assert sc_at["output_s"] == 4.35
+    assert sc_at["segment_id"] == "keep-2"
+    sc_cut_at = silencecut_at(
+        "dawn-demo", _silencecut_intervals_demo(), 20.0, 4.0,
+        captions=_silencecut_captions_demo())
+    assert sc_cut_at["kept"] is False
+    assert sc_cut_at["cut_id"] == "cut-1"
+    sc_reports = {
+        "good": silencecut_report(sc_good["plan"]),
+        "bad": silencecut_report(sc_bad["plan"]),
+        "warn": silencecut_report(sc_warn["plan"]),
+        "at_6_0": sc_at,
+        "at_4_0_cut": sc_cut_at,
+    }
+    sc_report_path = os.path.join(
+        OUT_DIR, "film_silencecut_report.json")
+    with open(sc_report_path, "w", encoding="utf-8") as fh:
+        json.dump(sc_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("silencecut report:", sc_report_path)
+    sc_demo_path = os.path.join(
+        OUT_DIR, "film_silencecut_demo.json")
+    with open(sc_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(sc_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("silencecut demo:", sc_demo_path)
+    sc_svg_path = os.path.join(
+        OUT_DIR, "film_silencecut_dawn.svg")
+    with open(sc_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(silencecut_svg_text(
+            "dawn-demo", _silencecut_intervals_demo(), 20.0,
+            captions=_silencecut_captions_demo()))
+    print("silencecut svg:", sc_svg_path)
+    sc_chapters_path = os.path.join(
+        OUT_DIR, "film_silencecut_chapters.txt")
+    with open(sc_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(silencecut_chapters_text(
+            "dawn-demo", _silencecut_intervals_demo(), 20.0,
+            captions=_silencecut_captions_demo()))
+    print("silencecut chapters:", sc_chapters_path)
+    sc_manifest_path = os.path.join(
+        OUT_DIR, "film_silencecut_manifest.txt")
+    with open(sc_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(silencecut_manifest_text(
+            "dawn-demo", _silencecut_intervals_demo(), 20.0,
+            captions=_silencecut_captions_demo()))
+    print("silencecut manifest:", sc_manifest_path)
+    sc_sheet_img = _draw_silencecut_sheet(sc_good)
+    sc_sheet_path = os.path.join(
+        OUT_DIR, "film_silencecut_sheet.png")
+    sc_sheet_img.save(sc_sheet_path)
+    print("silencecut sheet:", sc_sheet_path)
     align_reports = {
         "good": lyric_align_report(align_good["plan"]),
         "bad": lyric_align_report(align_bad["plan"]),
