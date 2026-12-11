@@ -1143,6 +1143,17 @@ from film_check import (
     storycanvas_report,
     storycanvas_text,
     STORYCANVAS_GUARANTEES,
+    spookygroup_compile,
+    spookygroup_at,
+    spookygroup_png_bytes,
+    spookygroup_svg_text,
+    spookygroup_chapters_text,
+    spookygroup_manifest_text,
+    spookygroup_plan,
+    spookygroup_check,
+    spookygroup_report,
+    spookygroup_text,
+    SPOOKYGROUP_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -21442,6 +21453,122 @@ def _draw_storycanvas_sheet(good):
 
 
 
+def _spookygroup_parts_demo():
+    return [
+        {"id": "body", "label": "body", "parent": None,
+         "pivot": [0, 0]},
+        {"id": "head", "label": "head", "parent": "body",
+         "pivot": [0, -40]},
+        {"id": "arm-left", "label": "left arm",
+         "parent": "body", "pivot": [-30, 0]},
+        {"id": "arm-right", "label": "right arm",
+         "parent": "body", "pivot": [30, 0]},
+        {"id": "scarf", "label": "scarf",
+         "parent": "head", "pivot": [0, 10]}]
+
+
+def _spookygroup_groups_demo():
+    return [
+        {"id": "g-sway", "label": "body sway",
+         "kind": "sway", "targets": ["body"],
+         "amplitude": 6, "period_s": 3, "phase": 0,
+         "start_s": 0, "end_s": 6, "easing": "sine"},
+        {"id": "g-bob", "label": "gentle bob",
+         "kind": "bob", "targets": ["body", "head"],
+         "amplitude": 10, "period_s": 2, "phase": 0.25,
+         "start_s": 0, "end_s": 6, "easing": "linear"},
+        {"id": "g-wave", "label": "arm wave",
+         "kind": "sway",
+         "targets": ["arm-left", "arm-right"],
+         "amplitude": 18, "period_s": 1.5, "phase": 0.5,
+         "start_s": 0, "end_s": 6,
+         "easing": "smoothstep"},
+        {"id": "g-pulse", "label": "head pulse",
+         "kind": "pulse", "targets": ["head"],
+         "amplitude": 0.06, "period_s": 2, "phase": 0,
+         "start_s": 0, "end_s": 6, "easing": "linear"},
+        {"id": "g-drift", "label": "scarf drift",
+         "kind": "drift", "targets": ["scarf"],
+         "amplitude": 14, "period_s": 4, "phase": 0.125,
+         "start_s": 0, "end_s": 6,
+         "easing": "smoothstep"}]
+
+
+def _spookygroup_captions_demo():
+    return [{"start_s": 0, "end_s": 3,
+             "text": "sway bob wave"},
+            {"start_s": 3, "end_s": 6,
+             "text": "pulse drift settle"}]
+
+
+def _spookygroup_kwargs_demo(bundle):
+    return {"captions": bundle["captions"],
+            "fps": bundle["fps"]}
+
+
+def _spookygroup_bundle(**over):
+    bundle = {"board": {"name": "ghost-demo"},
+              "licence": "contract-only",
+              "title": "ghost-demo",
+              "parts": _spookygroup_parts_demo(),
+              "groups": _spookygroup_groups_demo(),
+              "duration_s": 6.0,
+              "captions": _spookygroup_captions_demo(),
+              "fps": 30,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = spookygroup_compile(
+            bundle["title"], bundle["parts"],
+            bundle["groups"], bundle["duration_s"],
+            **_spookygroup_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_spookygroup():
+    return {"plan": spookygroup_plan(
+        _spookygroup_bundle())}
+
+
+def bad_spookygroup():
+    return {"plan": spookygroup_plan(
+        _spookygroup_bundle(licence="MIT",
+                            captions=[]))}
+
+
+def warn_spookygroup():
+    parts = _spookygroup_parts_demo()
+    for part in parts:
+        part["label"] = ""
+    return {"plan": spookygroup_plan(
+        _spookygroup_bundle(parts=parts))}
+
+
+def _draw_spookygroup_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _spookygroup_bundle()
+    strip = Image.open(io.BytesIO(
+        spookygroup_png_bytes(
+            "ghost-demo", _spookygroup_parts_demo(),
+            _spookygroup_groups_demo(), 6.0,
+            **_spookygroup_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in SPOOKYGROUP_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -28795,7 +28922,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 131
+    assert _fc_src.count("return _gate_report(") == 132
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -29055,7 +29182,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 122
+    assert _gt_src.count("return _gate_text(") == 123
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -29343,7 +29470,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 110
+    assert _gp_src.count("return _gate_plan(") == 111
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -29745,7 +29872,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 110
+    assert _gc_src.count("return _gate_check(") == 111
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -30157,8 +30284,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 128
-    assert _ga_src.count("errors_first=True") == 64
+    assert _ga_src.count("return _gate_apply_accepted(") == 129
+    assert _ga_src.count("errors_first=True") == 65
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -30609,7 +30736,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 110
+    assert _ge_src.count("return _gate_evaluate(") == 111
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -31072,7 +31199,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 130
+    assert _gcov_src.count("return _gate_coverage(") == 131
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -31100,7 +31227,8 @@ def main():
                           "cinedeck_coverage",
                           "gridforge_coverage",
                           "pincel_coverage",
-                          "storycanvas_coverage")
+                          "storycanvas_coverage",
+                          "spookygroup_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -31597,8 +31725,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 63
-    assert _gfn_src.count("return _gate_normalise(") == 54
+        "add = _gate_finding_adder_declared(findings)") == 64
+    assert _gfn_src.count("return _gate_normalise(") == 55
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -32580,7 +32708,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 128
+        "return _gate_apply_accepted(") == 129
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -33237,6 +33365,97 @@ def main():
         OUT_DIR, "film_storycanvas_sheet.png")
     sc_sheet_img.save(sc_sheet_path)
     print("storycanvas sheet:", sc_sheet_path)
+    # 175. Spookygroup procedural-animation-group gate
+    # (SpookyGhost2D/SpookyGhost MIT per listing only,
+    # licence unverified, contract only): declared parts
+    # + procedural groups compiled into exact per-frame
+    # local/world transforms with conflict accounting.
+    sg_good = good_spookygroup()
+    sg_bad = bad_spookygroup()
+    sg_warn = warn_spookygroup()
+    for label, bundle in (("good", sg_good),
+                          ("bad", sg_bad),
+                          ("warn", sg_warn)):
+        print("spookygroup", label,
+              spookygroup_text(
+                  bundle["plan"]).splitlines()[0])
+    assert spookygroup_check(sg_good["plan"])["ok"]
+    assert spookygroup_check(
+        sg_good["plan"])["warnings"] == 0
+    assert spookygroup_check(sg_bad["plan"])["errors"] == 2
+    assert spookygroup_check(sg_warn["plan"])["ok"]
+    sg_rendered = sg_good["plan"]["rendered"]
+    assert sg_rendered["stats"]["parts"] == 5
+    assert sg_rendered["stats"]["groups"] == 5
+    assert sg_rendered["stats"]["frames"] == 181
+    assert sg_rendered["stats"]["conflict_count"] == 0
+    assert sg_rendered["stats"]["part_coverage"] == 1.0
+    assert sg_rendered["stats"]["window_coverage"] == 1.0
+    assert sg_rendered["stats"][
+        "caption_coverage"] == 1.0
+    assert sg_rendered["stats"]["peaks"]["body"][
+        "rotation_deg"] == 6.0
+    assert sg_rendered["stats"]["peaks"]["head"][
+        "scale_deviation"] == 0.06
+    sg_bundle = _spookygroup_bundle()
+    sg_at = spookygroup_at(
+        "ghost-demo", _spookygroup_parts_demo(),
+        _spookygroup_groups_demo(), 6.0, 1.0,
+        **_spookygroup_kwargs_demo(sg_bundle))
+    assert sg_at["frame"] == 30
+    assert len(sg_at["active_groups"]) == 5
+    assert sg_at["transforms"]["body"]["dy"] == -10.0
+    sg_reports = {
+        "good": spookygroup_report(sg_good["plan"]),
+        "bad": spookygroup_report(sg_bad["plan"]),
+        "warn": spookygroup_report(sg_warn["plan"]),
+        "at_1_0s": sg_at}
+    sg_report_path = os.path.join(
+        OUT_DIR, "film_spookygroup_report.json")
+    with open(sg_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(sg_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("spookygroup report:", sg_report_path)
+    sg_demo_path = os.path.join(
+        OUT_DIR, "film_spookygroup_demo.json")
+    with open(sg_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(sg_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("spookygroup demo:", sg_demo_path)
+    sg_svg_path = os.path.join(
+        OUT_DIR, "film_spookygroup_traces.svg")
+    with open(sg_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(spookygroup_svg_text(
+            "ghost-demo", _spookygroup_parts_demo(),
+            _spookygroup_groups_demo(), 6.0,
+            **_spookygroup_kwargs_demo(sg_bundle)))
+    print("spookygroup svg:", sg_svg_path)
+    sg_chapters_path = os.path.join(
+        OUT_DIR, "film_spookygroup_chapters.txt")
+    with open(sg_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(spookygroup_chapters_text(
+            "ghost-demo", _spookygroup_parts_demo(),
+            _spookygroup_groups_demo(), 6.0,
+            **_spookygroup_kwargs_demo(sg_bundle)))
+    print("spookygroup chapters:", sg_chapters_path)
+    sg_manifest_path = os.path.join(
+        OUT_DIR, "film_spookygroup_manifest.txt")
+    with open(sg_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(spookygroup_manifest_text(
+            "ghost-demo", _spookygroup_parts_demo(),
+            _spookygroup_groups_demo(), 6.0,
+            **_spookygroup_kwargs_demo(sg_bundle)))
+    print("spookygroup manifest:", sg_manifest_path)
+    sg_sheet_img = _draw_spookygroup_sheet(sg_good)
+    sg_sheet_path = os.path.join(
+        OUT_DIR, "film_spookygroup_sheet.png")
+    sg_sheet_img.save(sg_sheet_path)
+    print("spookygroup sheet:", sg_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -33543,7 +33762,10 @@ def main():
                  pc_manifest_path, pc_sheet_path,
                  sc_report_path, sc_demo_path,
                  sc_svg_path, sc_chapters_path,
-                 sc_manifest_path, sc_sheet_path):
+                 sc_manifest_path, sc_sheet_path,
+                 sg_report_path, sg_demo_path,
+                 sg_svg_path, sg_chapters_path,
+                 sg_manifest_path, sg_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
