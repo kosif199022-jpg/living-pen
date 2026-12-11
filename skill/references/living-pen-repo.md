@@ -4037,3 +4037,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1555/1555** (was 1542, 13 new; gate-plan 101->102, gate-report 122->123, gate-text 113->114, gate-check 101->102, gate-apply 93->94, gate-evaluate 101->102, errors_first 53->54, gate-coverage 121->122, gate-normalise 45->46, top_level_defs 1823->1840; film_check.py 80,605 lines, budget 80000->81000, dead 0/dup 0), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Vecavatar vector-avatar gesture/lip-sync gate (dev-10min run 125, 2026-12-11 ~07:00 +03)
+- **Slice:** grmchn/vector-avatar licence Other/NOASSERTION per listing, unverified, contract only (host outside, no code copied; claimed non-contract licence blocks): `vecavatar_compile/at/png_bytes/svg_text/chapters_text/manifest_text` + `VECAVATAR_GUARANTEES` (7) + `vecavatar_plan/check/report/text/coverage` in film_check.py — declared avatar rig (parts/pivots/parents, visemes, gesture keyframes) + speech/gesture cues compiled to per-frame avatar state (eased poses, coarticulated visemes, blinks, head bob/sway, parent-chain transforms, apex alignment); wired opt-in `vecavatar`, demo section 166.
+- **Proof:** `film_vecavatar_report.json` sha256 `4136aed5…` + demo `20fcc9f0…` + svg `66315d7f…` + chapters `475e7817…` + manifest `53cc22ec…` + sheet `979d8f8e…` byte-identical build==skill==program; sheet visually checked. 12 audit/deadcode proofs regenerated.
+- **Tests:** check_v2 **1568/1568** (was 1555, 13 new; gate-plan 102->103, gate-report 123->124, gate-text 114->115, gate-check 102->103, gate-apply 94->95, gate-evaluate 102->103, errors_first 54->55, gate-coverage 122->123, gate-normalise 46->47, top_level_defs 1840->1857; film_check.py 81,715 lines, budget 81000->82000, dead 0/dup 0), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
