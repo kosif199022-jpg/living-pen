@@ -1,0 +1,15 @@
+{
+  "findings_delegates": 113,
+  "adder_required": 67,
+  "adder_declared": 46,
+  "normalise_delegates": 37,
+  "implementations": 3,
+  "lines_before": 73389,
+  "lines_after": 72628,
+  "lines_saved": 761,
+  "dead_count": 0,
+  "duplicate_count": 0,
+  "top_level_defs": 1682,
+  "battery_cases": 5,
+  "battery_sha256": "2e66a693b9b8083958d5a04587341082ce62c4e07ecd41d528c99455fe003da2"
+}
