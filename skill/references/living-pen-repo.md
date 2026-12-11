@@ -4072,3 +4072,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1612/1612** (was 1598, 14 new; gate-plan 105->106, gate-report 126->127, gate-text 117->118, gate-check 105->106, gate-apply 123->124, gate-evaluate 105->106, errors_first 59->60, gate-coverage 125->126, gate-normalise 49->50, top_level_defs 1891->1908; film_check.py 83,753 lines, budget 84000, dead 0/dup 0), py_compile clean, demo exit 0 all three trees.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Cinedeck cinematic lesson-deck gate (dev-10min run 130, 2026-12-11 ~08:35 +03)
+- **Slice:** romanticamaj/cinematic-deck MIT per listing only, licence unverified, contract only (host outside, no code copied; claimed non-contract licence blocks): `cinedeck_compile/at/png_bytes/svg_text/chapters_text/manifest_text` + `CINEDECK_GUARANTEES` (7) + `cinedeck_plan/check/report/text/coverage` via collapsed `_gate_*`, wired opt-in `cinedeck` into `check_storyboard`/`check_report`, demo section 171 (2 lessons, 6 beats, 24.0s, 600000 bytes, captions 100% SHIPS 0/0; bad 2 BLOCKED; warn unlabelled; sheet visually checked). Searched first: focuszone camera beats and checkin approved-fact beats exist; no lesson-outline deck compiler.
+- **Proof:** `film_cinedeck_report.json` sha256 `14e60efb…` + demo `b007c3cc…` + svg `7fb63d15…` + chapters `a80240c4…` + manifest `b1b9aebc…` + sheet `bbc6a186…` byte-identical build==skill==program + 13 regenerated audit/deadcode proofs.
+- **Tests:** check_v2 **1627/1627** (was 1612, 15 new; gate-plan 106->107, gate-report 127->128, gate-text 118->119, gate-check 106->107, gate-apply 124->125, gate-evaluate 106->107, errors_first 60->61, gate-coverage 126->127, gate-normalise 50->51, top_level_defs 1908->1925; film_check.py 84,480 lines, budget 85000, dead 0/dup 0), py_compile clean, demo exit 0 all three trees.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
