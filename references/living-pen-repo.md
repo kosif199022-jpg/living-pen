@@ -4372,3 +4372,17 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **2371/2371** (was 2368, 3 new audit tests). py_compile clean; demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Keeplist sprite-sheet keep-list contract gate (dev-10min run 169, 2026-12-12 ~01:05 +03)
+
+- **Slice:** therwn/limberpix (MIT per README footer/listings, STUDIED 722 in the discovery log — agent skills fixing what an image model's sprite sheet loses between frames: key out ground, split poses onto a pixel grid, propose a keep-list with face marks first for confirmation, name frames dropping a kept mark or sliding feet, redraw from the nearest frame that kept it); house pattern contract-only, host outside, no code, skill text or art copied, claimed non-contract licence blocks. Grep-verified 0 hits for keeplist/keep_list in discovery log + engine before run; searched first — assetgrid = asset versions, rigbridge = skeletal interchange, neither compiles a confirmed keep-list judged per sheet frame.
+
+- **Capability:** `keeplist_compile`/`keeplist_at` — declared marks (id/label/kind face/body/prop/colour, face marks first, confirmed keep-list required to ship) judged against every sheet frame (id/label/t_s/present/foot/ground/repaired_from/untouched_share); per-frame lost marks computed (keep-list minus present), loss share over frame x mark cells, face losses named; repair must come from the nearest frame that kept every lost mark (ties earlier) with untouched-pixel proof (below floor blocks, below 95% warns); grounded foot slide beyond the declared pixel budget measured (severe blocks, any warns); loop seam first vs last frame verified; probes {t_s,expect_mark,expect_present} verified against the computed nearest frame; `keeplist_at` deterministic sheet state, hashed, out-of-range refused; png/svg/chapters/manifest/export-json/export-csv + KEEPLIST_GUARANTEES (7) + plan/check/report/text/coverage via collapsed `_gate_*`; wired opt-in `keeplist` into check_storyboard (one bundle table line)/check_report. Demo section 209: 6 marks, 24 frames @12fps, lost 4/144 cells (2.8%), repaired 3, probes 3/3, at 0.42s f5 lost cheek_mole repaired from f4, captions 100% SHIPS 0/0; bad MIT+no captions 2 BLOCKED; warn unlabelled 1 warning SHIPS; sheet visually checked, amber repaired cells visible.
+
+- **Proof:** `film_keeplist_report.json` sha256 `a30665e9…` + demo `266deb0a…` + svg `1c1c0ce1…` + chapters `1219b5d3…` + manifest `5cb1adc4…` + export json `a5483f8c…` + csv `7baa199f…` + sheet `b0d40b7b…` + regenerated audit/deadcode proofs; all 21 proofs byte-identical build==skill==program (verified by hash).
+
+- **Tests:** check_v2 **2396/2396** all three trees (was 2371, 25 new; gate-plan 144->145, gate-report 165->166, gate-text 156->157, gate-check 144->145, gate-apply 162->163, gate-evaluate 144->145, errors_first 98->99, gate-coverage 164->165, gate-normalise 88->89, adder_declared 97->98; top_level_defs 2622->2642; film_check.py 123,552 lines, budget 123000->124000, deadcode source chars budget 5.0M->5.1M; dead 0/dup 0). py_compile clean; demo exit 0 all three trees.
+
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+
+- **Upload:** @@UPLOAD@@
