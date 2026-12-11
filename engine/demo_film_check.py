@@ -1048,7 +1048,19 @@ from film_check import (
     wordsync_check,
     wordsync_report,
     wordsync_text,
-    WORDSYNC_GUARANTEES,
+        WORDSYNC_GUARANTEES,
+    vecavatar_compile,
+    vecavatar_at,
+    vecavatar_png_bytes,
+    vecavatar_svg_text,
+    vecavatar_chapters_text,
+    vecavatar_manifest_text,
+    vecavatar_plan,
+    vecavatar_check,
+    vecavatar_report,
+    vecavatar_text,
+    vecavatar_coverage,
+    VECAVATAR_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -20427,6 +20439,148 @@ def _draw_wordsync_sheet(good):
     return img
 
 
+
+def _vecavatar_rig_demo():
+    return {
+        "parts": [
+            {"id": "torso", "label": "torso",
+             "parent": None, "pivot": [540, 900],
+             "layer": 1, "rest_angle": 0},
+            {"id": "head", "label": "head",
+             "parent": "torso", "pivot": [0, -320],
+             "layer": 3, "rest_angle": 0},
+            {"id": "mouth", "label": "mouth",
+             "parent": "head", "pivot": [0, 60],
+             "layer": 4, "rest_angle": 0},
+            {"id": "arm_l", "label": "left arm",
+             "parent": "torso", "pivot": [-180, -220],
+             "layer": 2, "rest_angle": 10},
+            {"id": "arm_r", "label": "right arm",
+             "parent": "torso", "pivot": [180, -220],
+             "layer": 2, "rest_angle": -10}],
+        "visemes": [
+            {"id": "rest", "label": "rest",
+             "mouth_open": 0.0, "mouth_width": 0.3},
+            {"id": "open", "label": "open",
+             "mouth_open": 0.9, "mouth_width": 0.5},
+            {"id": "wide", "label": "wide",
+             "mouth_open": 0.3, "mouth_width": 1.0},
+            {"id": "round", "label": "round",
+             "mouth_open": 0.5, "mouth_width": 0.2}],
+        "gestures": [
+            {"id": "wave", "label": "wave",
+             "keyframes": [
+                 {"at": 0.0, "ease": "smooth",
+                  "angles": {"arm_r": -10}},
+                 {"at": 0.5, "ease": "smooth",
+                  "angles": {"arm_r": -140}},
+                 {"at": 1.0, "ease": "smooth",
+                  "angles": {"arm_r": -10}}]},
+            {"id": "point", "label": "point",
+             "keyframes": [
+                 {"at": 0.0, "ease": "out",
+                  "angles": {"arm_l": 10}},
+                 {"at": 0.5, "ease": "smooth",
+                  "angles": {"arm_l": 80}},
+                 {"at": 1.0, "ease": "smooth",
+                  "angles": {"arm_l": 10}}]}]}
+
+
+def _vecavatar_cues_demo():
+    visemes = ["open", "wide", "round", "rest",
+               "open", "wide", "round", "open"]
+    cues = []
+    for i, viseme in enumerate(visemes):
+        cues.append(
+            {"id": "s%d" % (i + 1),
+             "label": "syllable %d" % (i + 1),
+             "kind": "speech", "start_s": i,
+             "end_s": i + 1, "viseme": viseme,
+             "phoneme": viseme,
+             "stressed": i in (1, 5)})
+    cues.append(
+        {"id": "g1", "label": "wave hello",
+         "kind": "gesture", "start_s": 0, "end_s": 2,
+         "gesture": "wave"})
+    cues.append(
+        {"id": "g2", "label": "point here",
+         "kind": "gesture", "start_s": 4, "end_s": 6,
+         "gesture": "point"})
+    return cues
+
+
+def _vecavatar_captions_demo():
+    return [{"start_s": 0, "end_s": 4,
+             "text": "good morning friend learn"},
+            {"start_s": 4, "end_s": 8,
+             "text": "three steps today now"}]
+
+
+def _vecavatar_kwargs_demo(bundle):
+    return {"captions": bundle["captions"]}
+
+
+def _vecavatar_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "rig": _vecavatar_rig_demo(),
+              "cues": _vecavatar_cues_demo(),
+              "duration_s": 8.0,
+              "captions": _vecavatar_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = vecavatar_compile(
+            bundle["title"], bundle["rig"],
+            bundle["cues"], bundle["duration_s"],
+            **_vecavatar_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_vecavatar():
+    return {"plan": vecavatar_plan(_vecavatar_bundle())}
+
+
+def bad_vecavatar():
+    cues = _vecavatar_cues_demo()
+    cues[7] = dict(cues[7], end_s=9.5)
+    return {"plan": vecavatar_plan(
+        _vecavatar_bundle(licence="Other", cues=cues))}
+
+
+def warn_vecavatar():
+    rig = _vecavatar_rig_demo()
+    cues = _vecavatar_cues_demo()
+    for item in rig["parts"] + rig["visemes"] \
+            + rig["gestures"] + cues:
+        item["label"] = ""
+    return {"plan": vecavatar_plan(
+        _vecavatar_bundle(rig=rig, cues=cues))}
+
+
+def _draw_vecavatar_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _vecavatar_bundle()
+    strip = Image.open(io.BytesIO(vecavatar_png_bytes(
+        "dawn-demo", _vecavatar_rig_demo(),
+        _vecavatar_cues_demo(), 8.0,
+        **_vecavatar_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in VECAVATAR_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -27780,7 +27934,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 123
+    assert _fc_src.count("return _gate_report(") == 124
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -28040,7 +28194,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 114
+    assert _gt_src.count("return _gate_text(") == 115
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -28328,7 +28482,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 102
+    assert _gp_src.count("return _gate_plan(") == 103
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -28730,7 +28884,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 102
+    assert _gc_src.count("return _gate_check(") == 103
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -29142,8 +29296,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 94
-    assert _ga_src.count("errors_first=True") == 54
+    assert _ga_src.count("return _gate_apply_accepted(") == 95
+    assert _ga_src.count("errors_first=True") == 55
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -29594,7 +29748,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 102
+    assert _ge_src.count("return _gate_evaluate(") == 103
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -30057,7 +30211,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 122
+    assert _gcov_src.count("return _gate_coverage(") == 123
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -30077,7 +30231,8 @@ def main():
                           "bisub_coverage",
                           "narrsync_coverage",
                           "voiceprof_coverage",
-                          "wordsync_coverage")
+                          "wordsync_coverage",
+                          "vecavatar_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -30574,8 +30729,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 55
-    assert _gfn_src.count("return _gate_normalise(") == 46
+        "add = _gate_finding_adder_declared(findings)") == 56
+    assert _gfn_src.count("return _gate_normalise(") == 47
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -31452,6 +31607,95 @@ def main():
         OUT_DIR, "film_wordsync_sheet.png")
     ws_sheet_img.save(ws_sheet_path)
     print("wordsync sheet:", ws_sheet_path)
+    # 166. Vecavatar vector-avatar gesture/lip-sync
+    # gate (grmchn/vector-avatar licence
+    # Other/NOASSERTION per listing, unverified,
+    # contract only): declared rig (parts/pivots,
+    # visemes, gesture keyframes) + speech/gesture
+    # cues compiled to per-frame avatar state.
+    va_good = good_vecavatar()
+    va_bad = bad_vecavatar()
+    va_warn = warn_vecavatar()
+    for label, bundle in (("good", va_good),
+                          ("bad", va_bad),
+                          ("warn", va_warn)):
+        print("vecavatar", label,
+              vecavatar_text(
+                  bundle["plan"]).splitlines()[0])
+    assert vecavatar_check(va_good["plan"])["ok"]
+    assert vecavatar_check(
+        va_good["plan"])["warnings"] == 0
+    assert vecavatar_check(va_bad["plan"])["errors"] == 2
+    assert vecavatar_check(va_warn["plan"])["ok"]
+    va_rendered = va_good["plan"]["rendered"]
+    assert va_rendered["stats"]["parts"] == 5
+    assert va_rendered["stats"]["visemes"] == 4
+    assert va_rendered["stats"]["gestures"] == 2
+    assert va_rendered["stats"]["total_frames"] == 240
+    assert va_rendered["stats"]["blink_count"] == 3
+    assert va_rendered["stats"][
+        "max_apex_offset_ms"] == 0.0
+    assert va_rendered["stats"][
+        "caption_coverage"] == 1.0
+    va_bundle = _vecavatar_bundle()
+    va_at = vecavatar_at(
+        "dawn-demo", _vecavatar_rig_demo(),
+        _vecavatar_cues_demo(), 8.0, 1.0,
+        **_vecavatar_kwargs_demo(va_bundle))
+    assert va_at["viseme"] == "wide"
+    assert va_at["gesture"] == "wave"
+    assert va_at["angles"]["arm_r"] == -140.0
+    va_reports = {
+        "good": vecavatar_report(va_good["plan"]),
+        "bad": vecavatar_report(va_bad["plan"]),
+        "warn": vecavatar_report(va_warn["plan"]),
+        "at_1_0s": va_at}
+    va_report_path = os.path.join(
+        OUT_DIR, "film_vecavatar_report.json")
+    with open(va_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(va_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("vecavatar report:", va_report_path)
+    va_demo_path = os.path.join(
+        OUT_DIR, "film_vecavatar_demo.json")
+    with open(va_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(va_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("vecavatar demo:", va_demo_path)
+    va_svg_path = os.path.join(
+        OUT_DIR, "film_vecavatar_dawn.svg")
+    with open(va_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(vecavatar_svg_text(
+            "dawn-demo", _vecavatar_rig_demo(),
+            _vecavatar_cues_demo(), 8.0,
+            **_vecavatar_kwargs_demo(va_bundle)))
+    print("vecavatar svg:", va_svg_path)
+    va_chapters_path = os.path.join(
+        OUT_DIR, "film_vecavatar_chapters.txt")
+    with open(va_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(vecavatar_chapters_text(
+            "dawn-demo", _vecavatar_rig_demo(),
+            _vecavatar_cues_demo(), 8.0,
+            **_vecavatar_kwargs_demo(va_bundle)))
+    print("vecavatar chapters:", va_chapters_path)
+    va_manifest_path = os.path.join(
+        OUT_DIR, "film_vecavatar_manifest.txt")
+    with open(va_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(vecavatar_manifest_text(
+            "dawn-demo", _vecavatar_rig_demo(),
+            _vecavatar_cues_demo(), 8.0,
+            **_vecavatar_kwargs_demo(va_bundle)))
+    print("vecavatar manifest:", va_manifest_path)
+    va_sheet_img = _draw_vecavatar_sheet(va_good)
+    va_sheet_path = os.path.join(
+        OUT_DIR, "film_vecavatar_sheet.png")
+    va_sheet_img.save(va_sheet_path)
+    print("vecavatar sheet:", va_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -31733,7 +31977,10 @@ def main():
                  vp_manifest_path, vp_sheet_path,
                  ws_report_path, ws_demo_path,
                  ws_svg_path, ws_chapters_path,
-                 ws_manifest_path, ws_sheet_path):
+                 ws_manifest_path, ws_sheet_path,
+                 va_report_path, va_demo_path,
+                 va_svg_path, va_chapters_path,
+                 va_manifest_path, va_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
