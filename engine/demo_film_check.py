@@ -1005,6 +1005,17 @@ from film_check import (
     subdub_report,
     subdub_text,
     SUBDUB_GUARANTEES,
+    bisub_compile,
+    bisub_at,
+    bisub_png_bytes,
+    bisub_svg_text,
+    bisub_chapters_text,
+    bisub_manifest_text,
+    bisub_plan,
+    bisub_check,
+    bisub_report,
+    bisub_text,
+    BISUB_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -19983,6 +19994,111 @@ def _draw_subdub_sheet(good):
     return img
 
 
+def _bisub_source_demo():
+    return [{"id": "s1", "start_s": 0, "end_s": 3,
+             "label": "greeting",
+             "text": "sabah al-khayr, ya sadiqi"},
+            {"id": "s2", "start_s": 3, "end_s": 5.5,
+             "label": "promise",
+             "text": "sa-ataallam 3 khutuwat "
+                     "bi-l-qalam"},
+            {"id": "s3", "start_s": 5.5, "end_s": 8,
+             "label": "close",
+             "text": "ila al-liqa ghadan"}]
+
+
+def _bisub_target_demo():
+    return [{"id": "t1", "start_s": 0, "end_s": 3,
+             "label": "greeting",
+             "text": "Good morning, my friend"},
+            {"id": "t2", "start_s": 3, "end_s": 5.5,
+             "label": "promise",
+             "text": "I will learn 3 steps "
+                     "with the pen"},
+            {"id": "t3", "start_s": 5.5, "end_s": 8,
+             "label": "close",
+             "text": "See you tomorrow"}]
+
+
+def _bisub_glossary_demo():
+    return [{"source": "qalam", "target": "pen"}]
+
+
+def _bisub_captions_demo():
+    return [{"start_s": 0, "end_s": 4,
+             "text": "good morning friend"},
+            {"start_s": 4, "end_s": 8,
+             "text": "learn steps see you"}]
+
+
+def _bisub_kwargs_demo(bundle):
+    return {"glossary": bundle["glossary"],
+            "captions": bundle["captions"]}
+
+
+def _bisub_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "source_cues": _bisub_source_demo(),
+              "target_cues": _bisub_target_demo(),
+              "duration_s": 8.0,
+              "glossary": _bisub_glossary_demo(),
+              "captions": _bisub_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = bisub_compile(
+            bundle["title"], bundle["source_cues"],
+            bundle["target_cues"],
+            bundle["duration_s"],
+            **_bisub_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_bisub():
+    return {"plan": bisub_plan(_bisub_bundle())}
+
+
+def bad_bisub():
+    targets = _bisub_target_demo()
+    targets[-1] = dict(targets[-1], start_s=7,
+                       end_s=9.5)
+    return {"plan": bisub_plan(
+        _bisub_bundle(licence="MIT",
+                      target_cues=targets))}
+
+
+def warn_bisub():
+    sources = _bisub_source_demo()
+    for item in sources:
+        item["label"] = ""
+    return {"plan": bisub_plan(
+        _bisub_bundle(source_cues=sources))}
+
+
+def _draw_bisub_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _bisub_bundle()
+    strip = Image.open(io.BytesIO(bisub_png_bytes(
+        "dawn-demo", _bisub_source_demo(),
+        _bisub_target_demo(), 8.0,
+        **_bisub_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in BISUB_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -27336,7 +27452,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 119
+    assert _fc_src.count("return _gate_report(") == 120
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -27596,7 +27712,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 110
+    assert _gt_src.count("return _gate_text(") == 111
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -27884,7 +28000,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 98
+    assert _gp_src.count("return _gate_plan(") == 99
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -28286,7 +28402,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 98
+    assert _gc_src.count("return _gate_check(") == 99
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -28698,8 +28814,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 90
-    assert _ga_src.count("errors_first=True") == 50
+    assert _ga_src.count("return _gate_apply_accepted(") == 91
+    assert _ga_src.count("errors_first=True") == 51
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -29150,7 +29266,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 98
+    assert _ge_src.count("return _gate_evaluate(") == 99
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -29613,7 +29729,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 118
+    assert _gcov_src.count("return _gate_coverage(") == 119
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -29629,7 +29745,8 @@ def main():
                           "textzoom_coverage",
                           "inkstudio_coverage",
                           "tooncraft_coverage",
-                          "subdub_coverage")
+                          "subdub_coverage",
+                          "bisub_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -30126,8 +30243,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 51
-    assert _gfn_src.count("return _gate_normalise(") == 42
+        "add = _gate_finding_adder_declared(findings)") == 52
+    assert _gfn_src.count("return _gate_normalise(") == 43
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -30642,6 +30759,100 @@ def main():
                 "ea9f3083858cfdb2ab408e4a"),
         }, fh, indent=2, ensure_ascii=False)
     print("gate accepted audit:", ga_audit_path)
+    # 162. Bisub bilingual-subtitle review gate
+    # (joeseesun/qiaomu-screen2video licence
+    # unverified, MIT per article only, contract
+    # only): two declared cue tracks paired by
+    # overlap, reviewed for offset, ratios, numbers,
+    # glossary, untranslated targets, reading speed.
+    bs_good = good_bisub()
+    bs_bad = bad_bisub()
+    bs_warn = warn_bisub()
+    for label, bundle in (("good", bs_good),
+                          ("bad", bs_bad),
+                          ("warn", bs_warn)):
+        print("bisub", label,
+              bisub_text(
+                  bundle["plan"]).splitlines()[0])
+    assert bisub_check(bs_good["plan"])["ok"]
+    assert bisub_check(
+        bs_good["plan"])["warnings"] == 0
+    assert bisub_check(bs_bad["plan"])["errors"] == 2
+    assert bisub_check(bs_warn["plan"])["ok"]
+    bs_rendered = bs_good["plan"]["rendered"]
+    assert bs_rendered["stats"]["source_cues"] == 3
+    assert bs_rendered["stats"]["target_cues"] == 3
+    assert bs_rendered["stats"]["pairs"] == 3
+    assert bs_rendered["stats"][
+        "paired_source_coverage"] == 1.0
+    assert bs_rendered["stats"]["glossary_hits"] == 1
+    assert bs_rendered["stats"][
+        "max_source_cps"] == 13.2
+    assert bs_rendered["stats"][
+        "max_target_cps"] == 13.2
+    assert bs_rendered["stats"][
+        "caption_coverage"] == 1.0
+    assert bs_rendered["pairs"][1][
+        "numbers_match"]
+    bs_bundle = _bisub_bundle()
+    bs_at = bisub_at(
+        "dawn-demo", _bisub_source_demo(),
+        _bisub_target_demo(), 8.0, 4.0,
+        **_bisub_kwargs_demo(bs_bundle))
+    assert bs_at["source"] == "s2"
+    assert bs_at["target"] == "t2"
+    assert bs_at["char_ratio"] == 1.0
+    bs_reports = {
+        "good": bisub_report(bs_good["plan"]),
+        "bad": bisub_report(bs_bad["plan"]),
+        "warn": bisub_report(bs_warn["plan"]),
+        "at_4s": bs_at}
+    bs_report_path = os.path.join(
+        OUT_DIR, "film_bisub_report.json")
+    with open(bs_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(bs_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("bisub report:", bs_report_path)
+    bs_demo_path = os.path.join(
+        OUT_DIR, "film_bisub_demo.json")
+    with open(bs_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(bs_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("bisub demo:", bs_demo_path)
+    bs_svg_path = os.path.join(
+        OUT_DIR, "film_bisub_dawn.svg")
+    with open(bs_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(bisub_svg_text(
+            "dawn-demo", _bisub_source_demo(),
+            _bisub_target_demo(), 8.0,
+            **_bisub_kwargs_demo(bs_bundle)))
+    print("bisub svg:", bs_svg_path)
+    bs_chapters_path = os.path.join(
+        OUT_DIR, "film_bisub_chapters.txt")
+    with open(bs_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(bisub_chapters_text(
+            "dawn-demo", _bisub_source_demo(),
+            _bisub_target_demo(), 8.0,
+            **_bisub_kwargs_demo(bs_bundle)))
+    print("bisub chapters:", bs_chapters_path)
+    bs_manifest_path = os.path.join(
+        OUT_DIR, "film_bisub_manifest.txt")
+    with open(bs_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(bisub_manifest_text(
+            "dawn-demo", _bisub_source_demo(),
+            _bisub_target_demo(), 8.0,
+            **_bisub_kwargs_demo(bs_bundle)))
+    print("bisub manifest:", bs_manifest_path)
+    bs_sheet_img = _draw_bisub_sheet(bs_good)
+    bs_sheet_path = os.path.join(
+        OUT_DIR, "film_bisub_sheet.png")
+    bs_sheet_img.save(bs_sheet_path)
+    print("bisub sheet:", bs_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -30911,7 +31122,10 @@ def main():
                  sd_report_path, sd_demo_path,
                  sd_svg_path, sd_chapters_path,
                  sd_manifest_path, sd_sheet_path,
-                 ga_audit_path):
+                 ga_audit_path,
+                 bs_report_path, bs_demo_path,
+                 bs_svg_path, bs_chapters_path,
+                 bs_manifest_path, bs_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

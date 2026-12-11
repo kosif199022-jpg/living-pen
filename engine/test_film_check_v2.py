@@ -19681,7 +19681,7 @@ def test_gate_report_feedback_delegate():
 def test_gate_report_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_report(") == 119
+    assert src.count("return _gate_report(") == 120
     assert src.count('by_code[f["code"]]') == 1
     assert src.count("\n") < 78000  # vertfilm gate growth
 
@@ -20719,7 +20719,7 @@ def test_gate_text_report_wiring_unchanged():
 def test_gate_text_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_text(") == 110
+    assert src.count("return _gate_text(") == 111
     assert src.count('result[kind + "_ready"]') == 1
     assert src.count("\n") < 78000  # demostudio gate growth
 
@@ -20934,7 +20934,7 @@ def test_coordgrid_warn_tamper_and_wiring():
     assert "coordgrid_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "coordgrid=coordgrid" in src
-    assert src.count("return _gate_text(") == 110
+    assert src.count("return _gate_text(") == 111
 
 
 from film_check import (algostory_compile,
@@ -21130,8 +21130,8 @@ def test_algostory_tamper_and_wiring():
     assert "algostory_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "algostory=algostory" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
 
 
 from film_check import (liveboard_compile,
@@ -21347,8 +21347,8 @@ def test_liveboard_tamper_and_wiring():
     assert "liveboard_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "liveboard=liveboard" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
 
 
 
@@ -21550,8 +21550,8 @@ def test_vertfilm_tamper_and_wiring():
     assert "vertfilm_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "vertfilm=vertfilm" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
 
 
 
@@ -21767,8 +21767,8 @@ def test_demostudio_tamper_and_wiring():
     assert "demostudio_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demostudio=demostudio" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
 
 
 # --- audit run 84: gate *_plan collapse ---------------------------
@@ -21820,7 +21820,7 @@ def test_gate_plan_demostudio_exact_equivalence():
 def test_gate_plan_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 98
+    assert src.count("return _gate_plan(") == 99
     assert src.count('kind + "_ready":') == 2
     assert src.count("\n") < 78000
 
@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1771
+    assert audit["top_level_defs"] == 1789
 
 
 
@@ -22084,9 +22084,9 @@ def test_animatic_tamper_and_wiring():
     assert "animatic_seek" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "animatic=animatic" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
 
 
 from film_check import (aidemo_compile,
@@ -22295,9 +22295,9 @@ def test_aidemo_tamper_and_wiring():
     assert "aidemo_cursor_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "aidemo=aidemo" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
 
 
 
@@ -22524,9 +22524,9 @@ def test_demoreel_tamper_and_wiring():
     assert "demoreel_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "demoreel=demoreel" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
 
 
 from film_check import (autokast_compile,
@@ -22727,9 +22727,9 @@ def test_autokast_tamper_and_wiring():
     assert "autokast_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "autokast=autokast" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
 
 
 from film_check import (openscreen_compile,
@@ -22968,9 +22968,9 @@ def test_openscreen_tamper_and_wiring():
     assert "openscreen_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "openscreen=openscreen" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
 
 
 
@@ -23203,10 +23203,10 @@ def test_recordly_tamper_and_wiring():
     assert "recordly_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "recordly=recordly" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
 
 
 
@@ -23444,10 +23444,10 @@ def test_focuszone_tamper_and_wiring():
     assert "focuszone_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "focuszone=focuszone" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
 
 
 
@@ -23505,7 +23505,7 @@ def test_gate_check_exact_error_messages():
 def test_gate_check_single_implementation():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_check(") == 98
+    assert src.count("return _gate_check(") == 99
     assert src.count('kind + "_verified":') == 2
     assert src.count("\n") < 78000
 
@@ -23517,7 +23517,7 @@ def test_gate_check_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1771
+    assert audit["top_level_defs"] == 1789
 
 
 # --- run 93: idle-speedup + spring-camera gate -------------------
@@ -23727,10 +23727,10 @@ def test_springcam_tamper_and_wiring():
     assert "springcam_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "springcam=springcam" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
 
 
 # --- run 94: multi-track timeline layout gate --------------------
@@ -23959,10 +23959,10 @@ def test_tracklay_tamper_and_wiring():
     assert "tracklay_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "tracklay=tracklay" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
 
 
 # --- run 95: caret-tracking auto-zoom gate -----------------------
@@ -24194,10 +24194,10 @@ def test_caretzoom_tamper_and_wiring():
     assert "caretzoom_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "caretzoom=caretzoom" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
 
 
 # --- run 97: element-aware zoom gate -----------------------------
@@ -24501,10 +24501,10 @@ def test_elemzoom_tamper_and_wiring():
     assert "elemzoom_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "elemzoom=elemzoom" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
 
 
 
@@ -24808,10 +24808,10 @@ def test_settlezoom_tamper_and_wiring():
     assert "settlezoom_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "settlezoom=settlezoom" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
 
 
 # --- run 99: tahadx/reel click-block zoom gate -------------------
@@ -25125,10 +25125,10 @@ def test_clickblock_excessive_out_of_order_tamper_wiring():
     assert "clickblock_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "clickblock=clickblock" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
 
 
 # --- run 100: velvet-cast spring-segment merge gate --------------
@@ -25397,10 +25397,10 @@ def test_springseg_excessive_out_of_order_tamper_wiring():
     assert "springseg_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "springseg=springseg" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
 
 
 
@@ -25680,10 +25680,10 @@ def test_activeregion_excessive_out_of_order_tamper_wiring():
     assert "activeregion_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "activeregion=activeregion" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
 
 
 # --- run 103: gpu-recorder-rs edge-settle gate -----------
@@ -25957,10 +25957,10 @@ def test_edgesettle_warn_unlabelled_tamper_wiring():
     assert "edgesettle_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "edgesettle=edgesettle" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
 
 
 # --- run 104: agentcut accessibility-named targets ------
@@ -26290,10 +26290,10 @@ def test_a11ytarget_warn_unlabelled_tamper_wiring():
     assert "a11ytarget_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "a11ytarget=a11ytarget" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
 
 
 # --- run 105: tilo camera-keyframe track -----------
@@ -26598,10 +26598,10 @@ def test_camkey_warn_unlabelled_tamper_wiring():
     assert "camkey_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "camkey=camkey" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
 
 
 # --- run 106: EdSimz look-ahead spring cursor -------
@@ -26867,10 +26867,10 @@ def test_lookspring_warn_unlabelled_tamper_wiring():
     assert "lookspring_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "lookspring=lookspring" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
 
 # --- run 107: Booya click-cluster/cooldown zoom ----
 from film_check import (clickcluster_compile,
@@ -27192,10 +27192,10 @@ def test_clickcluster_warn_unlabelled_tamper_wiring():
     assert "clickcluster_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
     assert "clickcluster=clickcluster" in src
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
 
 
 
@@ -27213,8 +27213,8 @@ def _gate_apply_raw_t():
 def test_gate_apply_accepted_delegate_counts():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_apply_accepted(") == 90
-    assert src.count("errors_first=True") == 50
+    assert src.count("return _gate_apply_accepted(") == 91
+    assert src.count("errors_first=True") == 51
 
 
 def test_gate_apply_accepted_default_shape_exact():
@@ -27283,14 +27283,14 @@ def test_gate_apply_accepted_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1771
-    assert src.count("\n") == 76805
+    assert audit["top_level_defs"] == 1789
+    assert src.count("\n") == 77853
 
 
 def test_gate_evaluate_delegate_counts():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_evaluate(") == 98
+    assert src.count("return _gate_evaluate(") == 99
     assert src.count("guard_dict=True") == 48
     assert src.count("def _gate_evaluate(") == 1
 
@@ -27342,14 +27342,14 @@ def test_gate_evaluate_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1771
-    assert src.count("\n") == 76805
+    assert audit["top_level_defs"] == 1789
+    assert src.count("\n") == 77853
 
 
 def test_gate_coverage_delegate_counts():
     import film_check as fc
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_coverage(") == 118
+    assert src.count("return _gate_coverage(") == 119
     assert src.count("def _gate_coverage(") == 1
 
 
@@ -27371,7 +27371,8 @@ def test_gate_coverage_battery_identical():
                   "textzoom_coverage",
                   "inkstudio_coverage",
                   "tooncraft_coverage",
-                  "subdub_coverage")
+                  "subdub_coverage",
+                  "bisub_coverage")
         and not n.startswith("_")
         and callable(getattr(fc, n)))
     assert len(names) == 108
@@ -27420,8 +27421,8 @@ def test_gate_coverage_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1771
-    assert src.count("\n") == 76805
+    assert audit["top_level_defs"] == 1789
+    assert src.count("\n") == 77853
 
 
 from film_check import (suggestzoom_compile,
@@ -27726,11 +27727,11 @@ def test_suggestzoom_coverage_shape():
         "declared", "tracked", "suggested", "framed",
         "eased", "captioned", "rendered"]
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_coverage(") == 118
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_coverage(") == 119
 
 
 from film_check import (winfollow_compile,
@@ -27952,11 +27953,11 @@ def test_winfollow_coverage_shape():
         "declared", "tracked", "followed", "framed",
         "eased", "captioned", "rendered"]
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_coverage(") == 118
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_coverage(") == 119
 
 
 from film_check import (silencecut_compile,
@@ -28219,11 +28220,11 @@ def test_silencecut_coverage_shape():
         "declared", "tracked", "detected", "cut",
         "remapped", "captioned", "rendered"]
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_coverage(") == 118
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_coverage(") == 119
 
 
 from film_check import (talkingcut_compile,
@@ -28512,11 +28513,11 @@ def test_talkingcut_coverage_shape():
         "declared", "tracked", "classified", "cut",
         "remapped", "captioned", "rendered"]
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_coverage(") == 118
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_coverage(") == 119
 
 
 from film_check import (undostack_compile,
@@ -28789,11 +28790,11 @@ def test_undostack_coverage_shape():
         "declared", "tracked", "edited", "stacked",
         "remapped", "captioned", "rendered"]
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_coverage(") == 118
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_coverage(") == 119
 
 
 from film_check import (cursorloop_compile,
@@ -29047,11 +29048,11 @@ def test_cursorloop_coverage_shape():
         "declared", "tracked", "looped", "seamed",
         "measured", "captioned", "rendered"]
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_coverage(") == 118
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_coverage(") == 119
 
 
 
@@ -29294,11 +29295,11 @@ def test_textzoom_coverage_shape():
         "declared", "tracked", "magnified", "legible",
         "read", "captioned", "rendered"]
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_coverage(") == 118
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_coverage(") == 119
 
 
 from film_check import (inkstudio_compile,
@@ -29539,11 +29540,11 @@ def test_inkstudio_coverage_shape():
         "declared", "tracked", "celled", "studio",
         "exported", "captioned", "rendered"]
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_coverage(") == 118
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_coverage(") == 119
 
 
 
@@ -29828,11 +29829,11 @@ def test_tooncraft_coverage_shape():
         "declared", "tracked", "rigged", "posed",
         "limited", "captioned", "rendered"]
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_coverage(") == 118
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_coverage(") == 119
 
 
 
@@ -30136,11 +30137,310 @@ def test_subdub_coverage_shape():
         "declared", "tracked", "subtitled", "dubbed",
         "panelled", "captioned", "rendered"]
     src = open(fc.__file__, encoding="utf-8").read()
-    assert src.count("return _gate_plan(") == 98
-    assert src.count("return _gate_check(") == 98
-    assert src.count("return _gate_report(") == 119
-    assert src.count("return _gate_text(") == 110
-    assert src.count("return _gate_coverage(") == 118
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_coverage(") == 119
+
+
+
+from film_check import (bisub_compile,
+                        bisub_at,
+                        bisub_png_bytes,
+                        bisub_svg_text,
+                        bisub_chapters_text,
+                        bisub_manifest_text,
+                        bisub_plan,
+                        bisub_check,
+                        bisub_report,
+                        bisub_text)
+
+
+def _bisub_source_t():
+    return [{"id": "s1", "start_s": 0, "end_s": 3,
+             "label": "greeting",
+             "text": "sabah al-khayr, ya sadiqi"},
+            {"id": "s2", "start_s": 3, "end_s": 5.5,
+             "label": "promise",
+             "text": "sa-ataallam 3 khutuwat "
+                     "bi-l-qalam"},
+            {"id": "s3", "start_s": 5.5, "end_s": 8,
+             "label": "close",
+             "text": "ila al-liqa ghadan"}]
+
+
+def _bisub_target_t():
+    return [{"id": "t1", "start_s": 0, "end_s": 3,
+             "label": "greeting",
+             "text": "Good morning, my friend"},
+            {"id": "t2", "start_s": 3, "end_s": 5.5,
+             "label": "promise",
+             "text": "I will learn 3 steps "
+                     "with the pen"},
+            {"id": "t3", "start_s": 5.5, "end_s": 8,
+             "label": "close",
+             "text": "See you tomorrow"}]
+
+
+def _bisub_glossary_t():
+    return [{"source": "qalam", "target": "pen"}]
+
+
+def _bisub_captions_t():
+    return [{"start_s": 0, "end_s": 4,
+             "text": "good morning friend"},
+            {"start_s": 4, "end_s": 8,
+             "text": "learn steps see you"}]
+
+
+def _bisub_good_t(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "source_cues": _bisub_source_t(),
+              "target_cues": _bisub_target_t(),
+              "duration_s": 8.0,
+              "glossary": _bisub_glossary_t(),
+              "captions": _bisub_captions_t(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = bisub_compile(
+            bundle["title"], bundle["source_cues"],
+            bundle["target_cues"],
+            bundle["duration_s"],
+            glossary=bundle["glossary"],
+            captions=bundle["captions"])
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def test_bisub_compile_metrics():
+    req = bisub_compile(
+        "dawn-demo", _bisub_source_t(),
+        _bisub_target_t(), 8.0,
+        glossary=_bisub_glossary_t(),
+        captions=_bisub_captions_t())
+    st = req["stats"]
+    assert st["source_cues"] == 3
+    assert st["target_cues"] == 3
+    assert st["pairs"] == 3
+    assert st["paired_source_coverage"] == 1.0
+    assert st["paired_target_coverage"] == 1.0
+    assert st["glossary_hits"] == 1
+    assert st["max_source_cps"] == 13.2
+    assert st["max_target_cps"] == 13.2
+    assert st["caption_coverage"] == 1.0
+    assert req["pairs"][1]["overlap_ratio"] == 1.0
+    assert req["pairs"][1]["char_ratio"] == 1.0
+    assert req["pairs"][1]["numbers_match"]
+
+
+def test_bisub_at_pair_and_range():
+    hit = bisub_at(
+        "dawn-demo", _bisub_source_t(),
+        _bisub_target_t(), 8.0, 4.0,
+        glossary=_bisub_glossary_t(),
+        captions=_bisub_captions_t())
+    assert hit["source"] == "s2"
+    assert hit["target"] == "t2"
+    assert hit["char_ratio"] == 1.0
+    for bad_t in (8.0, -1.0):
+        try:
+            bisub_at("dawn-demo", _bisub_source_t(),
+                     _bisub_target_t(), 8.0, bad_t)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("out of range must raise")
+
+
+def test_bisub_pairing_by_overlap_greedy():
+    targets = _bisub_target_t()
+    targets[1] = dict(targets[1], start_s=2.8,
+                      end_s=5.6)
+    targets.append({"id": "t4", "start_s": 3.1,
+                    "end_s": 3.4, "label": "extra",
+                    "text": "extra"})
+    req = bisub_compile(
+        "x", _bisub_source_t(), targets, 8.0,
+        glossary=_bisub_glossary_t(),
+        captions=_bisub_captions_t())
+    pair = [p for p in req["pairs"]
+            if p["source"] == "s2"][0]
+    assert pair["target"] == "t2"
+    assert pair["start_offset_s"] == -0.2
+    assert req["stats"]["unpaired_target"] == ["t4"]
+
+
+def test_bisub_numbers_arabic_indic_fold():
+    sources = _bisub_source_t()
+    sources[1] = dict(
+        sources[1],
+        text="sa-ataallam \u0663 khutuwat bi-l-qalam")
+    req = bisub_compile(
+        "x", sources, _bisub_target_t(), 8.0,
+        glossary=_bisub_glossary_t(),
+        captions=_bisub_captions_t())
+    assert req["pairs"][1]["source_numbers"] == ["3"]
+    assert req["pairs"][1]["numbers_match"]
+    targets = _bisub_target_t()
+    targets[1] = dict(
+        targets[1],
+        text="I will learn 4 steps with the pen")
+    req = bisub_compile(
+        "x", _bisub_source_t(), targets, 8.0,
+        glossary=_bisub_glossary_t(),
+        captions=_bisub_captions_t())
+    assert req["stats"]["number_mismatch"] == ["s2"]
+
+
+def test_bisub_glossary_and_ratio_warn():
+    targets = _bisub_target_t()
+    targets[1] = dict(targets[1],
+                      text="I will learn 3 steps")
+    plan = bisub_plan(_bisub_good_t(
+        target_cues=targets))
+    codes = {f["code"]
+             for f in bisub_check(plan)["findings"]}
+    assert "bisub-glossary" in codes
+    targets[0] = dict(targets[0], text="Hi")
+    plan = bisub_plan(_bisub_good_t(
+        target_cues=targets))
+    codes = {f["code"]
+             for f in bisub_check(plan)["findings"]}
+    assert "bisub-ratio" in codes
+
+
+def test_bisub_untranslated_blocks():
+    targets = _bisub_target_t()
+    targets[0] = dict(targets[0],
+                      text=_bisub_source_t()[0]["text"])
+    targets[2] = dict(targets[2], text="")
+    plan = bisub_plan(_bisub_good_t(
+        target_cues=targets))
+    check = bisub_check(plan)
+    codes = {f["code"] for f in check["findings"]}
+    assert "bisub-untranslated" in codes
+    assert not check["ok"]
+
+
+def test_bisub_unpaired_offset_fast_warn():
+    targets = _bisub_target_t()
+    targets[2] = dict(targets[2], start_s=6.4,
+                      end_s=8.0,
+                      text="See you tomorrow, "
+                           "my dear friend, soon")
+    plan = bisub_plan(_bisub_good_t(
+        target_cues=targets))
+    codes = {f["code"]
+             for f in bisub_check(plan)["findings"]}
+    assert "bisub-offset" in codes
+    assert "bisub-fast-reading" in codes
+
+
+def test_bisub_invalid_inputs():
+    for bad in (dict(_bisub_source_t()[0], id=""),
+                dict(_bisub_source_t()[0],
+                     start_s=3, end_s=3)):
+        try:
+            bisub_compile("x", [bad],
+                          _bisub_target_t(), 8.0)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("bad cue must raise")
+    try:
+        bisub_compile(
+            "x", _bisub_source_t(),
+            _bisub_target_t(), 8.0,
+            glossary=[{"source": "qalam"}])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("bad glossary must raise")
+
+
+def test_bisub_renderers():
+    kwargs = {"glossary": _bisub_glossary_t(),
+              "captions": _bisub_captions_t()}
+    args = ("dawn-demo", _bisub_source_t(),
+            _bisub_target_t(), 8.0)
+    png = bisub_png_bytes(*args, **kwargs)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    svg = bisub_svg_text(*args, **kwargs)
+    assert "bisub" in svg and "s2" in svg
+    chapters = bisub_chapters_text(*args, **kwargs)
+    assert chapters.count("\n") == 3
+    assert "s2->t2" in chapters
+    manifest = bisub_manifest_text(*args, **kwargs)
+    assert "pair s2->t2" in manifest
+    assert "glossary" in manifest
+
+
+def test_bisub_plan_ships():
+    plan = bisub_plan(_bisub_good_t())
+    check = bisub_check(plan)
+    assert check["ok"] and check["warnings"] == 0
+    assert "SHIPS" in bisub_text(plan)
+    assert bisub_report(plan)["ok"]
+
+
+def test_bisub_bad_blocked():
+    targets = _bisub_target_t()
+    targets[-1] = dict(targets[-1], start_s=7,
+                       end_s=9.5)
+    plan = bisub_plan(_bisub_good_t(
+        licence="MIT", target_cues=targets))
+    check = bisub_check(plan)
+    codes = {f["code"] for f in check["findings"]}
+    assert check["errors"] == 2
+    assert "bisub-licence" in codes
+    assert "bisub-outside" in codes
+
+
+def test_bisub_warn_unlabelled_and_tampered():
+    sources = _bisub_source_t()
+    for item in sources:
+        item["label"] = ""
+    plan = bisub_plan(
+        _bisub_good_t(source_cues=sources))
+    check = bisub_check(plan)
+    assert check["ok"]
+    assert "bisub-unlabelled" in {
+        f["code"] for f in check["findings"]}
+    bundle = _bisub_good_t()
+    bundle["rendered"] = dict(bundle["rendered"],
+                               title="tampered")
+    plan = bisub_plan(bundle)
+    codes = {f["code"]
+             for f in bisub_check(plan)["findings"]}
+    assert "bisub-rendered-mismatch" in codes
+
+
+def test_bisub_wired_and_coverage_shape():
+    import inspect
+    import film_check as fc
+    assert "bisub" in inspect.signature(
+        fc.check_storyboard).parameters
+    assert "bisub" in inspect.signature(
+        fc.check_report).parameters
+    assert "bisub_compile" in fc.__all__
+    cov = fc.bisub_coverage()
+    assert cov["total"] == cov["enforced"] == 7
+    assert cov["guarantees"] == [
+        g[0] for g in fc.BISUB_GUARANTEES]
+    assert [s["stage"] for s in cov["pipeline"]] == [
+        "declared", "tracked", "paired", "faithful",
+        "readable", "captioned", "rendered"]
+    src = open(fc.__file__, encoding="utf-8").read()
+    assert src.count("return _gate_plan(") == 99
+    assert src.count("return _gate_check(") == 99
+    assert src.count("return _gate_report(") == 120
+    assert src.count("return _gate_text(") == 111
+    assert src.count("return _gate_coverage(") == 119
 
 
 
@@ -30150,8 +30450,8 @@ def test_gate_findings_normalise_delegate_counts():
     assert src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert src.count(
-        "add = _gate_finding_adder_declared(findings)") == 51
-    assert src.count("return _gate_normalise(") == 42
+        "add = _gate_finding_adder_declared(findings)") == 52
+    assert src.count("return _gate_normalise(") == 43
     assert src.count("def _gate_finding_adder(") == 1
     assert src.count("def _gate_finding_adder_declared(") == 1
     assert src.count("def _gate_normalise(") == 1
@@ -30205,7 +30505,7 @@ def test_gate_normalise_helper_and_gate_exact():
 
 
 def test_gate_findings_normalise_battery_identical():
-    # 118 findings + 42 normalise functions x 5 cases,
+    # 119 findings + 43 normalise functions x 5 cases,
     # byte-identical to the pre-collapse battery
     # captured in audit run 114.
     import ast
@@ -30245,8 +30545,8 @@ def test_gate_findings_normalise_battery_identical():
                         if isinstance(k, ast.Constant) \
                                 and isinstance(k.value, str):
                             keys.add(k.value)
-    assert len(findings_names) == 118
-    assert len(normalise_names) == 42
+    assert len(findings_names) == 119
+    assert len(normalise_names) == 43
     rich = {k: ("v-" + k) for k in sorted(keys)}
     rich.update({"film": {"name": "dawn"},
                  "board": {"name": "dawn"},
@@ -30273,8 +30573,8 @@ def test_gate_findings_normalise_battery_identical():
                       ensure_ascii=False,
                       default=str).encode("utf-8")
     assert hashlib.sha256(data).hexdigest() == (
-        "105d1b567b88b8c1455ce79c269c355503600cd0"
-        "fb228895d27d6ddb69e27ae8")
+        "b9b865a99cc0c4061cac5f47a5bde2db7188e4bd7"
+        "bb3df61913160ef6dc1be26")
 
 
 def test_gate_accepted_delegate_counts():
@@ -30362,8 +30662,8 @@ def test_gate_findings_normalise_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 1771
-    assert src.count("\n") == 76805
+    assert audit["top_level_defs"] == 1789
+    assert src.count("\n") == 77853
 
 
 

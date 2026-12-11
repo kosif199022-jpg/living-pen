@@ -1819,6 +1819,17 @@ __all__ = [
     "subdub_report",
     "subdub_text",
     "subdub_coverage",
+    "bisub_compile",
+    "bisub_at",
+    "bisub_png_bytes",
+    "bisub_svg_text",
+    "bisub_chapters_text",
+    "bisub_manifest_text",
+    "bisub_plan",
+    "bisub_check",
+    "bisub_report",
+    "bisub_text",
+    "bisub_coverage",
     "A11YTARGET_GUARANTEES",
     "CLICKBLOCK_GUARANTEES",
     "FOCUSZONE_GUARANTEES",
@@ -73323,6 +73334,1027 @@ def subdub_coverage():
          'sheet, SVG, chapters, manifest')])
 
 
+BISUB_GUARANTEES = (
+    ("declared", "board named and licence "
+     "contract-only (qiaomu-screen2video licence "
+     "unverified, MIT per article only; host stays "
+     "outside, no code copied)"),
+    ("tracked", "source and target cues carry id, "
+     "span, label and text; duplicates, empty and "
+     "unlabelled entries named"),
+    ("paired", "source/target cues paired greedily "
+     "by largest time overlap, each target used "
+     "once; overlap, start/end offset and duration "
+     "ratio measured per pair; unpaired named"),
+    ("faithful", "numbers (Latin and Arabic-Indic "
+     "digits normalised) and declared glossary "
+     "terms checked pair by pair; empty or "
+     "untranslated targets block"),
+    ("readable", "chars-per-second both languages "
+     "vs cap and target/source char-length ratio "
+     "vs declared band measured per pair"),
+    ("captioned", "caption coverage of the "
+     "timeline and reading speed measured; "
+     "captions under half the timeline block"),
+    ("rendered", "contact sheet, SVG timeline, "
+     "chapters and manifest compiled "
+     "deterministically and hashed; tampered "
+     "blocks"),
+)
+BISUB_STATUSES = ("completed", "failed")
+BISUB_MAX_ITEMS = 65536
+
+
+def _bisub_num(value, what):
+    out = _gate_num_strict(value)
+    if out is None or out != out or out in (
+            float("inf"), float("-inf")):
+        raise ValueError("%s must be a finite number" % what)
+    return out
+
+
+def _bisub_numbers(text):
+    """Number tokens in text, Arabic-Indic and
+    Eastern Arabic digits folded to Latin, decimal
+    commas folded to points, trailing zeros cut."""
+    import re as _re
+    folded = []
+    for ch in str(text):
+        code = ord(ch)
+        if 0x660 <= code <= 0x669:
+            folded.append(str(code - 0x660))
+        elif 0x6F0 <= code <= 0x6F9:
+            folded.append(str(code - 0x6F0))
+        else:
+            folded.append(ch)
+    out = []
+    for token in _re.findall(
+            r"\d+(?:[.,]\d+)?", "".join(folded)):
+        token = token.replace(",", ".")
+        if "." in token:
+            token = token.rstrip("0").rstrip(".")
+        out.append(token.lstrip("0") or "0")
+    return out
+
+
+def bisub_compile(title, source_cues, target_cues,
+                  duration_s, glossary=None,
+                  captions=None, source_lang="ar",
+                  target_lang="en", max_cps=20.0,
+                  max_offset_s=0.5,
+                  min_char_ratio=0.4,
+                  max_char_ratio=2.5):
+    """Compile a bilingual-subtitle review contract.
+
+    Unlike subdub (source segments + one target cue
+    track + dub takes + panel decisions), subalign
+    (matches heard words against cue text),
+    caption_qa (parses caption files) and
+    word_caption (builds cues from word timings),
+    this gate takes TWO declared cue tracks --
+    source [{id, start_s, end_s, label, text}] and
+    target, same shape -- pairs them greedily by
+    largest time overlap (each target used once),
+    and reviews every pair: overlap seconds/ratio,
+    start/end offset, duration ratio, char-length
+    ratio, reading speed in both languages, number
+    tokens carried across, declared glossary terms
+    [{source, target}] honoured, and empty or
+    untranslated (target identical to source)
+    targets. Unpaired cues on either side are
+    recorded for the gate, never silently dropped.
+    Structural problems raise."""
+    title = str(title or "").strip()
+    if not title:
+        raise ValueError("bisub title required")
+    duration = _bisub_num(duration_s, "duration_s")
+    max_cps = _bisub_num(max_cps, "max_cps")
+    max_offset_s = _bisub_num(max_offset_s,
+                              "max_offset_s")
+    min_char_ratio = _bisub_num(min_char_ratio,
+                                "min_char_ratio")
+    max_char_ratio = _bisub_num(max_char_ratio,
+                                "max_char_ratio")
+    if min(duration, max_cps, min_char_ratio) <= 0 \
+            or max_offset_s < 0 \
+            or max_char_ratio < min_char_ratio:
+        raise ValueError("duration/caps > 0, offset "
+                         ">= 0, ratio band ordered")
+    for name, value in (("source_cues", source_cues),
+                        ("target_cues", target_cues),
+                        ("glossary", glossary),
+                        ("captions", captions)):
+        if value is not None and (
+                not isinstance(value, (list, tuple))
+                or len(value) > BISUB_MAX_ITEMS):
+            raise ValueError("%s must be a list" % name)
+
+    def span_of(raw, what):
+        start = _bisub_num(raw.get("start_s"),
+                           what + " start_s")
+        end = _bisub_num(raw.get("end_s"),
+                         what + " end_s")
+        if end <= start:
+            raise ValueError(what + " span invalid")
+        return start, end
+
+    def parse_track(raw_cues, what):
+        parsed, seen, duplicates = [], set(), []
+        for raw in raw_cues or []:
+            if not isinstance(raw, dict):
+                raise ValueError(
+                    "%s cue must be a dict" % what)
+            cid = str(raw.get("id") or "").strip()
+            if not cid:
+                raise ValueError(
+                    "%s cue id required" % what)
+            if cid in seen and cid not in duplicates:
+                duplicates.append(cid)
+            seen.add(cid)
+            start, end = span_of(raw, what + " cue")
+            text = str(raw.get("text") or "").strip()
+            parsed.append({
+                "id": cid,
+                "label": str(raw.get("label")
+                             or "").strip(),
+                "text": text,
+                "start_s": round(start, 6),
+                "end_s": round(end, 6),
+                "slot_s": round(end - start, 6),
+                "outside": start < 0
+                or end > duration,
+                "chars": len(text),
+                "cps": round(len(text)
+                             / (end - start), 6),
+                "numbers": _bisub_numbers(text)})
+        return parsed, duplicates
+
+    sources, dup_source = parse_track(source_cues,
+                                      "source")
+    targets, dup_target = parse_track(target_cues,
+                                      "target")
+    terms = []
+    for raw in glossary or []:
+        if not isinstance(raw, dict):
+            raise ValueError("glossary term must be "
+                             "a dict")
+        src_term = str(raw.get("source")
+                       or "").strip()
+        tgt_term = str(raw.get("target")
+                       or "").strip()
+        if not src_term or not tgt_term:
+            raise ValueError("glossary term needs "
+                             "source and target")
+        terms.append({"source": src_term,
+                      "target": tgt_term})
+
+    candidates = []
+    for si, src in enumerate(sources):
+        for ti, tgt in enumerate(targets):
+            overlap = min(src["end_s"], tgt["end_s"]) \
+                - max(src["start_s"], tgt["start_s"])
+            if overlap > 1e-9:
+                candidates.append((-overlap, si, ti))
+    candidates.sort()
+    pair_of_source, pair_of_target = {}, {}
+    for neg_overlap, si, ti in candidates:
+        if si in pair_of_source \
+                or ti in pair_of_target:
+            continue
+        pair_of_source[si] = ti
+        pair_of_target[ti] = si
+
+    pairs = []
+    for si, src in enumerate(sources):
+        ti = pair_of_source.get(si)
+        if ti is None:
+            continue
+        tgt = targets[ti]
+        overlap = min(src["end_s"], tgt["end_s"]) \
+            - max(src["start_s"], tgt["start_s"])
+        src_fold = src["text"].casefold()
+        tgt_fold = tgt["text"].casefold()
+        glossary_hits, glossary_misses = [], []
+        for term in terms:
+            if term["source"].casefold() in src_fold:
+                if term["target"].casefold() \
+                        in tgt_fold:
+                    glossary_hits.append(
+                        term["source"])
+                else:
+                    glossary_misses.append(
+                        term["source"])
+        pairs.append({
+            "source": src["id"], "target": tgt["id"],
+            "start_s": src["start_s"],
+            "end_s": src["end_s"],
+            "source_text": src["text"],
+            "target_text": tgt["text"],
+            "overlap_s": round(overlap, 6),
+            "overlap_ratio": round(
+                overlap / min(src["slot_s"],
+                              tgt["slot_s"]), 6),
+            "start_offset_s": round(
+                tgt["start_s"] - src["start_s"], 6),
+            "end_offset_s": round(
+                tgt["end_s"] - src["end_s"], 6),
+            "duration_ratio": round(
+                tgt["slot_s"] / src["slot_s"], 6),
+            "char_ratio": None if not src["chars"]
+            else round(tgt["chars"]
+                       / src["chars"], 6),
+            "source_cps": src["cps"],
+            "target_cps": tgt["cps"],
+            "source_numbers": src["numbers"],
+            "target_numbers": tgt["numbers"],
+            "numbers_match": src["numbers"]
+            == tgt["numbers"],
+            "glossary_hits": glossary_hits,
+            "glossary_misses": glossary_misses,
+            "empty_target": not tgt["text"],
+            "untranslated": bool(
+                tgt["text"] and src_fold == tgt_fold)})
+
+    def track_facts(track):
+        starts = [c["start_s"] for c in track]
+        ordered = sorted(track,
+                         key=lambda c: c["start_s"])
+        overlaps = []
+        for prev, nxt in zip(ordered, ordered[1:]):
+            if nxt["start_s"] < prev["end_s"] - 1e-9:
+                overlaps.append(
+                    [prev["id"], nxt["id"], round(
+                        prev["end_s"]
+                        - nxt["start_s"], 6)])
+        cursor_t = covered = 0.0
+        for cue in ordered:
+            if cue["end_s"] > cursor_t:
+                covered += cue["end_s"] - max(
+                    cursor_t, cue["start_s"])
+                cursor_t = cue["end_s"]
+        return {
+            "overlaps": overlaps,
+            "coverage": round(covered / duration, 6),
+            "out_of_order": sum(
+                1 for a, b in zip(starts, starts[1:])
+                if b < a),
+            "duplicate_starts": len(starts)
+            - len(set(starts))}
+
+    src_facts = track_facts(sources)
+    tgt_facts = track_facts(targets)
+    caption_spans = []
+    for raw in captions or []:
+        if not isinstance(raw, dict):
+            raise ValueError("caption must be a dict")
+        start, end = span_of(raw, "caption")
+        if start < 0 or end > duration:
+            raise ValueError("caption span invalid")
+        caption_spans.append({
+            "start_s": round(start, 6),
+            "end_s": round(end, 6),
+            "text": str(raw.get("text")
+                        or "").strip()})
+    cursor_t = covered = 0.0
+    for cap_item in sorted(caption_spans,
+                           key=lambda c: c["start_s"]):
+        if cap_item["end_s"] > cursor_t:
+            covered += cap_item["end_s"] - max(
+                cursor_t, cap_item["start_s"])
+            cursor_t = cap_item["end_s"]
+    fast_captions = [
+        c["text"][:24] for c in caption_spans
+        if c["text"] and len(c["text"].split())
+        / max(c["end_s"] - c["start_s"], 1e-9) > 4.0]
+    out = {
+        "title": title,
+        "duration_s": round(duration, 6),
+        "source_lang": str(source_lang or "").strip(),
+        "target_lang": str(target_lang or "").strip(),
+        "max_cps": max_cps,
+        "max_offset_s": max_offset_s,
+        "min_char_ratio": min_char_ratio,
+        "max_char_ratio": max_char_ratio,
+        "source_cues": sources,
+        "target_cues": targets,
+        "glossary": terms,
+        "pairs": pairs,
+        "captions": caption_spans,
+        "stats": {
+            "source_cues": len(sources),
+            "target_cues": len(targets),
+            "pairs": len(pairs),
+            "glossary_terms": len(terms),
+            "paired_source_coverage": round(
+                len(pairs) / max(len(sources), 1), 6),
+            "paired_target_coverage": round(
+                len(pairs) / max(len(targets), 1), 6),
+            "source_coverage": src_facts["coverage"],
+            "target_coverage": tgt_facts["coverage"],
+            "unpaired_source": [
+                c["id"] for i, c in enumerate(sources)
+                if i not in pair_of_source],
+            "unpaired_target": [
+                c["id"] for i, c in enumerate(targets)
+                if i not in pair_of_target],
+            "empty_source": [c["id"] for c in sources
+                             if not c["text"]],
+            "empty_target": [p["target"]
+                             for p in pairs
+                             if p["empty_target"]],
+            "untranslated": [p["target"]
+                             for p in pairs
+                             if p["untranslated"]],
+            "offset_pairs": [
+                p["source"] for p in pairs
+                if abs(p["start_offset_s"])
+                > max_offset_s
+                or abs(p["end_offset_s"])
+                > max_offset_s],
+            "max_abs_offset_s": round(max(
+                [max(abs(p["start_offset_s"]),
+                     abs(p["end_offset_s"]))
+                 for p in pairs] or [0.0]), 6),
+            "duration_ratio_out": [
+                p["source"] for p in pairs
+                if p["duration_ratio"]
+                < min_char_ratio
+                or p["duration_ratio"]
+                > max_char_ratio],
+            "char_ratio_out": [
+                p["source"] for p in pairs
+                if p["char_ratio"] is not None
+                and (p["char_ratio"] < min_char_ratio
+                     or p["char_ratio"]
+                     > max_char_ratio)],
+            "number_mismatch": [
+                p["source"] for p in pairs
+                if not p["numbers_match"]],
+            "glossary_misses": [
+                [p["source"], term] for p in pairs
+                for term in p["glossary_misses"]],
+            "glossary_hits": sum(
+                len(p["glossary_hits"])
+                for p in pairs),
+            "fast_source": [c["id"] for c in sources
+                            if c["cps"] > max_cps],
+            "fast_target": [c["id"] for c in targets
+                            if c["cps"] > max_cps],
+            "max_source_cps": round(max(
+                [c["cps"] for c in sources]
+                or [0.0]), 6),
+            "max_target_cps": round(max(
+                [c["cps"] for c in targets]
+                or [0.0]), 6),
+            "source_overlaps": src_facts["overlaps"],
+            "target_overlaps": tgt_facts["overlaps"],
+            "outside_source": [c["id"]
+                               for c in sources
+                               if c["outside"]],
+            "outside_target": [c["id"]
+                               for c in targets
+                               if c["outside"]],
+            "duplicate_source": dup_source,
+            "duplicate_target": dup_target,
+            "unlabelled_source": [
+                c["id"] for c in sources
+                if not c["label"]],
+            "unlabelled_target": [
+                c["id"] for c in targets
+                if not c["label"]],
+            "captions": len(caption_spans),
+            "caption_coverage": round(
+                covered / duration, 6),
+            "fast_captions": fast_captions,
+            "duplicate_starts":
+                src_facts["duplicate_starts"]
+                + tgt_facts["duplicate_starts"],
+            "out_of_order": src_facts["out_of_order"]
+            + tgt_facts["out_of_order"],
+            "no_source": not sources,
+            "no_target": not targets,
+            "no_pairs": not pairs}}
+    import hashlib as _hashlib
+    import json as _json
+    out["sha256"] = _hashlib.sha256(_json.dumps(
+        out, sort_keys=True,
+        separators=(",", ":")).encode()).hexdigest()
+    return out
+
+
+def bisub_at(title, source_cues, target_cues,
+             duration_s, time_s, **kwargs):
+    """Bilingual pair active at one time (source cue
+    span, or None in a gap); out-of-range refused."""
+    req = bisub_compile(title, source_cues,
+                        target_cues, duration_s,
+                        **kwargs)
+    t = _bisub_num(time_s, "time")
+    if t < 0 or t >= req["duration_s"]:
+        raise ValueError("time %ss outside 0..%ss"
+                         % (t, req["duration_s"]))
+    active = None
+    for pair in req["pairs"]:
+        if pair["start_s"] <= t < pair["end_s"]:
+            active = pair
+            break
+    return {"t": round(t, 6),
+            "source": None if active is None
+            else active["source"],
+            "target": None if active is None
+            else active["target"],
+            "source_text": None if active is None
+            else active["source_text"],
+            "target_text": None if active is None
+            else active["target_text"],
+            "start_offset_s": None if active is None
+            else active["start_offset_s"],
+            "char_ratio": None if active is None
+            else active["char_ratio"]}
+
+
+def bisub_chapters_text(title, source_cues,
+                        target_cues, duration_s,
+                        **kwargs):
+    """One chapter line per bilingual pair."""
+    req = bisub_compile(title, source_cues,
+                        target_cues, duration_s,
+                        **kwargs)
+    lines = [
+        "pair %.3f..%.3f %s->%s %s | %s"
+        % (p["start_s"], p["end_s"], p["source"],
+           p["target"], p["source_text"],
+           p["target_text"])
+        for p in req["pairs"]]
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+def bisub_manifest_text(title, source_cues,
+                        target_cues, duration_s,
+                        **kwargs):
+    """Bilingual-subtitle review manifest."""
+    req = bisub_compile(title, source_cues,
+                        target_cues, duration_s,
+                        **kwargs)
+    st = req["stats"]
+    lines = ["# bisub %s %.3fs %s->%s %d source "
+             "%d target %d pairs glossary %d "
+             "paired %.0f%%/%.0f%% captions %.0f%% "
+             "sha %s"
+             % (req["title"], req["duration_s"],
+                req["source_lang"], req["target_lang"],
+                st["source_cues"], st["target_cues"],
+                st["pairs"], st["glossary_terms"],
+                100 * st["paired_source_coverage"],
+                100 * st["paired_target_coverage"],
+                100 * st["caption_coverage"],
+                req["sha256"][:16])]
+    for cue in req["source_cues"]:
+        lines.append(
+            "source %s %.3f..%.3f %s cps %.1f %s"
+            % (cue["id"], cue["start_s"],
+               cue["end_s"], cue["label"],
+               cue["cps"], cue["text"]))
+    for cue in req["target_cues"]:
+        lines.append(
+            "target %s %.3f..%.3f %s cps %.1f %s"
+            % (cue["id"], cue["start_s"],
+               cue["end_s"], cue["label"],
+               cue["cps"], cue["text"]))
+    for pair in req["pairs"]:
+        lines.append(
+            "pair %s->%s overlap %.3fs ratio %.2f "
+            "offset %+.3f/%+.3fs duration %.2fx "
+            "chars %s numbers %s/%s glossary "
+            "hits %s misses %s"
+            % (pair["source"], pair["target"],
+               pair["overlap_s"],
+               pair["overlap_ratio"],
+               pair["start_offset_s"],
+               pair["end_offset_s"],
+               pair["duration_ratio"],
+               pair["char_ratio"],
+               pair["source_numbers"],
+               pair["target_numbers"],
+               pair["glossary_hits"],
+               pair["glossary_misses"]))
+    for cap_item in req["captions"]:
+        lines.append("caption %.3f..%.3f %s"
+                     % (cap_item["start_s"],
+                        cap_item["end_s"],
+                        cap_item["text"]))
+    lines.append(
+        "unpaired %s/%s empty-target %s "
+        "untranslated %s number-mismatch %s "
+        "glossary-misses %s"
+        % (st["unpaired_source"],
+           st["unpaired_target"],
+           st["empty_target"], st["untranslated"],
+           st["number_mismatch"],
+           st["glossary_misses"]))
+    return "\n".join(lines) + "\n"
+
+
+def bisub_png_bytes(title, source_cues, target_cues,
+                    duration_s, **kwargs):
+    """Contact sheet: source/target/pair rows."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = bisub_compile(title, source_cues,
+                        target_cues, duration_s,
+                        **kwargs)
+    st = req["stats"]
+    img = Image.new("RGB", (1100, 640), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    draw.text((30, 20),
+              "bisub %s: %s->%s %d source %d target "
+              "%d pairs glossary %d hits %d"
+              % (req["title"], req["source_lang"],
+                 req["target_lang"],
+                 st["source_cues"],
+                 st["target_cues"], st["pairs"],
+                 st["glossary_terms"],
+                 st["glossary_hits"]),
+              fill=(240, 240, 245))
+    total = max(req["duration_s"], 1e-9)
+
+    def x_of(t):
+        return 130 + t / total * 920
+
+    rows = (("source", 70, (95, 209, 201)),
+            ("target", 170, (150, 190, 255)),
+            ("pair", 270, (120, 220, 140)),
+            ("caption", 370, (200, 120, 220)))
+    for name, y, _colour in rows:
+        draw.text((30, y + 8), name,
+                  fill=(180, 180, 195))
+        draw.line([130, y + 18, 1050, y + 18],
+                  fill=(70, 76, 96))
+    for cue in req["source_cues"]:
+        draw.rectangle(
+            [x_of(cue["start_s"]), 70,
+             x_of(cue["end_s"]), 116],
+            outline=(95, 209, 201), width=2)
+        draw.text((x_of(cue["start_s"]) + 4, 74),
+                  cue["id"] + " " + cue["label"][:14],
+                  fill=(180, 240, 230))
+        draw.text((x_of(cue["start_s"]) + 4, 90),
+                  cue["text"][:30],
+                  fill=(150, 200, 195))
+        draw.text((x_of(cue["start_s"]) + 4, 104),
+                  "%.1fcps" % cue["cps"],
+                  fill=(150, 200, 195))
+    for cue in req["target_cues"]:
+        draw.rectangle(
+            [x_of(cue["start_s"]), 170,
+             x_of(cue["end_s"]), 216],
+            outline=(150, 190, 255), width=2)
+        draw.text((x_of(cue["start_s"]) + 4, 174),
+                  cue["id"] + " " + cue["label"][:14],
+                  fill=(190, 215, 255))
+        draw.text((x_of(cue["start_s"]) + 4, 190),
+                  cue["text"][:30],
+                  fill=(170, 195, 240))
+        draw.text((x_of(cue["start_s"]) + 4, 204),
+                  "%.1fcps" % cue["cps"],
+                  fill=(170, 195, 240))
+    for pair in req["pairs"]:
+        bad = pair["empty_target"] \
+            or pair["untranslated"] \
+            or not pair["numbers_match"] \
+            or pair["glossary_misses"]
+        colour = (240, 140, 140) if bad \
+            else (120, 220, 140)
+        draw.rectangle(
+            [x_of(pair["start_s"]), 270,
+             x_of(pair["end_s"]), 316],
+            outline=colour, width=2)
+        draw.text((x_of(pair["start_s"]) + 4, 274),
+                  "%s->%s ov %.2f"
+                  % (pair["source"], pair["target"],
+                     pair["overlap_ratio"]),
+                  fill=(200, 245, 210))
+        draw.text((x_of(pair["start_s"]) + 4, 290),
+                  "off %+.2fs chars %s"
+                  % (pair["start_offset_s"],
+                     "n/a" if pair["char_ratio"]
+                     is None else "%.2f"
+                     % pair["char_ratio"]),
+                  fill=(180, 230, 195))
+        draw.text((x_of(pair["start_s"]) + 4, 304),
+                  "num %s gloss %d/%d"
+                  % ("ok" if pair["numbers_match"]
+                     else "DIFF",
+                     len(pair["glossary_hits"]),
+                     len(pair["glossary_misses"])),
+                  fill=(180, 230, 195))
+    for cap_item in req["captions"]:
+        draw.rectangle(
+            [x_of(cap_item["start_s"]), 370,
+             x_of(cap_item["end_s"]), 400],
+            outline=(200, 120, 220), width=1)
+        draw.text((x_of(cap_item["start_s"]) + 4, 378),
+                  cap_item["text"][:28],
+                  fill=(225, 190, 245))
+    lines = [
+        "paired %.0f%%/%.0f%% source cov %.0f%% "
+        "target cov %.0f%% captions %.0f%%"
+        % (100 * st["paired_source_coverage"],
+           100 * st["paired_target_coverage"],
+           100 * st["source_coverage"],
+           100 * st["target_coverage"],
+           100 * st["caption_coverage"]),
+        "max cps source %.1f target %.1f max "
+        "offset %.3fs"
+        % (st["max_source_cps"],
+           st["max_target_cps"],
+           st["max_abs_offset_s"]),
+        "unpaired %s/%s untranslated %s "
+        "number-mismatch %s"
+        % (st["unpaired_source"] or "none",
+           st["unpaired_target"] or "none",
+           st["untranslated"] or "none",
+           st["number_mismatch"] or "none"),
+        "rows = source / target / pair / caption; "
+        "red pair = review fault",
+        "bisub sha %s" % req["sha256"][:16]]
+    y = 450
+    for line in lines:
+        draw.text((90, y), line, fill=(180, 240, 200))
+        y += 26
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def bisub_svg_text(title, source_cues, target_cues,
+                   duration_s, **kwargs):
+    """Bilingual pair timeline as SVG."""
+    req = bisub_compile(title, source_cues,
+                        target_cues, duration_s,
+                        **kwargs)
+    st = req["stats"]
+    total = max(req["duration_s"], 1e-9)
+    parts = ['<svg xmlns="http://www.w3.org/2000/svg" '
+             'width="960" height="420">',
+             '<rect width="100%" height="100%" '
+             'fill="#181820"/>']
+    rows = (("source", 40, "#5fd1c9"),
+            ("target", 130, "#96beff"),
+            ("pair", 220, "#78dc8c"))
+    for name, y, _colour in rows:
+        parts.append(
+            '<text x="20" y="%d" fill="#b4b4c3" '
+            'font-size="12">%s</text>' % (y + 16, name))
+
+    def x_of(t):
+        return 120 + t / total * 800
+
+    for cue in req["source_cues"]:
+        parts.append(
+            '<rect x="%.1f" y="40" width="%.1f" '
+            'height="40" fill="none" stroke="#5fd1c9"/>'
+            '<text x="%.1f" y="58" fill="#b4f0e6" '
+            'font-size="11">%s %s</text>'
+            '<text x="%.1f" y="74" fill="#96c8c3" '
+            'font-size="11">%s</text>'
+            % (x_of(cue["start_s"]),
+               x_of(cue["end_s"]) - x_of(cue["start_s"]),
+               x_of(cue["start_s"]) + 4, cue["id"],
+               cue["label"],
+               x_of(cue["start_s"]) + 4,
+               cue["text"][:26]))
+    for cue in req["target_cues"]:
+        parts.append(
+            '<rect x="%.1f" y="130" width="%.1f" '
+            'height="40" fill="none" stroke="#96beff"/>'
+            '<text x="%.1f" y="148" fill="#c3d9ff" '
+            'font-size="11">%s %s</text>'
+            '<text x="%.1f" y="164" fill="#aac3f0" '
+            'font-size="11">%s</text>'
+            % (x_of(cue["start_s"]),
+               x_of(cue["end_s"]) - x_of(cue["start_s"]),
+               x_of(cue["start_s"]) + 4, cue["id"],
+               cue["label"],
+               x_of(cue["start_s"]) + 4,
+               cue["text"][:26]))
+    for pair in req["pairs"]:
+        parts.append(
+            '<rect x="%.1f" y="220" width="%.1f" '
+            'height="36" fill="none" stroke="#78dc8c"/>'
+            '<text x="%.1f" y="242" fill="#c8f5d2" '
+            'font-size="11">%s-&gt;%s ov %.2f '
+            'off %+.2fs</text>'
+            % (x_of(pair["start_s"]),
+               x_of(pair["end_s"])
+               - x_of(pair["start_s"]),
+               x_of(pair["start_s"]) + 4,
+               pair["source"], pair["target"],
+               pair["overlap_ratio"],
+               pair["start_offset_s"]))
+    parts.append(
+        '<text x="40" y="395" fill="#b4b4c3" '
+        'font-size="13">bisub %s: %d source, %d '
+        'target, %d pairs, paired %.0f%%, '
+        'captions %.0f%%</text>'
+        % (req["title"], st["source_cues"],
+           st["target_cues"], st["pairs"],
+           100 * st["paired_source_coverage"],
+           100 * st["caption_coverage"]))
+    parts.append("</svg>")
+    return "\n".join(parts) + "\n"
+
+
+def _bisub_kwargs(d):
+    return {"glossary": d.get("glossary"),
+            "captions": d.get("captions"),
+            "source_lang": d.get("source_lang", "ar"),
+            "target_lang": d.get("target_lang", "en"),
+            "max_cps": d.get("max_cps", 20.0),
+            "max_offset_s": d.get("max_offset_s", 0.5),
+            "min_char_ratio": d.get(
+                "min_char_ratio", 0.4),
+            "max_char_ratio": d.get(
+                "max_char_ratio", 2.5)}
+
+
+def _bisub_raw_findings(d):
+    findings = []
+    add = _gate_finding_adder_declared(findings)
+    board = d.get("board") if isinstance(d, dict) else None
+    if not isinstance(board, dict) \
+            or not str(board.get("name") or "").strip():
+        add("bisub-board-undeclared", "error",
+            "board name not declared",
+            "declare board {name}")
+    licence = str(d.get("licence") or "").strip().lower()
+    if licence != "contract-only":
+        add("bisub-licence", "error",
+            "licence %r is not contract-only "
+            "(qiaomu-screen2video licence unverified, "
+            "MIT per article only; host outside, no "
+            "code copied)" % (d.get("licence"),),
+            "declare contract-only; no code copied")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = bisub_compile(
+            d.get("title"), d.get("source_cues"),
+            d.get("target_cues"), d.get("duration_s"),
+            **_bisub_kwargs(d))
+    except (ValueError, TypeError) as exc:
+        add("bisub-invalid-input", "error", str(exc),
+            "declare cue tracks the compiler "
+            "can hold", "tracked")
+        proof = None
+    if proof is not None:
+        st = proof["stats"]
+        facts = {"source_cues": st["source_cues"],
+                 "target_cues": st["target_cues"],
+                 "pairs": st["pairs"],
+                 "glossary_hits": st["glossary_hits"],
+                 "sha256": proof["sha256"]}
+        if st["no_source"]:
+            add("bisub-no-source", "error",
+                "no source cues declared",
+                "declare the source cue track",
+                "tracked")
+        if st["no_target"]:
+            add("bisub-no-target", "error",
+                "no target cues declared",
+                "declare the target cue track",
+                "tracked")
+        if st["duplicate_source"] \
+                or st["duplicate_target"]:
+            add("bisub-duplicate-id", "error",
+                "duplicate id(s) source %s target %s"
+                % (st["duplicate_source"],
+                   st["duplicate_target"]),
+                "one id per cue per track",
+                "tracked")
+        if st["outside_source"] \
+                or st["outside_target"]:
+            add("bisub-outside", "error",
+                "source cue(s) %s target cue(s) %s "
+                "outside the timeline"
+                % (st["outside_source"],
+                   st["outside_target"]),
+                "keep spans inside the duration",
+                "paired")
+        if st["no_pairs"] and not st["no_source"] \
+                and not st["no_target"]:
+            add("bisub-no-pairs", "error",
+                "no source/target pair overlaps",
+                "align the two tracks in time",
+                "paired")
+        if st["empty_target"] or st["untranslated"]:
+            add("bisub-untranslated", "error",
+                "empty target(s) %s untranslated "
+                "target(s) %s"
+                % (st["empty_target"],
+                   st["untranslated"]),
+                "translate every paired target",
+                "faithful")
+        if st["caption_coverage"] < 0.5:
+            add("bisub-caption-coverage", "error",
+                "captions cover only %.0f%% of the "
+                "timeline"
+                % (100 * st["caption_coverage"]),
+                "caption at least half the timeline",
+                "captioned")
+        if st["unlabelled_source"] \
+                or st["unlabelled_target"]:
+            add("bisub-unlabelled", "warning",
+                "unlabelled source cue(s) %s target "
+                "cue(s) %s"
+                % (st["unlabelled_source"],
+                   st["unlabelled_target"]),
+                "label every cue", "tracked")
+        if st["empty_source"]:
+            add("bisub-empty-source", "warning",
+                "empty source cue(s) %s"
+                % (st["empty_source"],),
+                "fill or drop empty source cues",
+                "tracked")
+        if st["unpaired_source"] \
+                or st["unpaired_target"]:
+            add("bisub-unpaired", "warning",
+                "unpaired source cue(s) %s target "
+                "cue(s) %s"
+                % (st["unpaired_source"],
+                   st["unpaired_target"]),
+                "pair every cue by overlap",
+                "paired")
+        if st["offset_pairs"]:
+            add("bisub-offset", "warning",
+                "pair(s) %s offset over %.3fs"
+                % (st["offset_pairs"],
+                   proof["max_offset_s"]),
+                "retime targets onto sources",
+                "paired")
+        if st["duration_ratio_out"] \
+                or st["char_ratio_out"]:
+            add("bisub-ratio", "warning",
+                "duration-ratio pair(s) %s "
+                "char-ratio pair(s) %s outside "
+                "%.2f..%.2f"
+                % (st["duration_ratio_out"],
+                   st["char_ratio_out"],
+                   proof["min_char_ratio"],
+                   proof["max_char_ratio"]),
+                "rebalance translation length",
+                "readable")
+        if st["number_mismatch"]:
+            add("bisub-number-mismatch", "warning",
+                "pair(s) %s drop or change numbers"
+                % (st["number_mismatch"],),
+                "carry every number across",
+                "faithful")
+        if st["glossary_misses"]:
+            add("bisub-glossary", "warning",
+                "glossary miss(es) %s"
+                % (st["glossary_misses"],),
+                "use the declared glossary terms",
+                "faithful")
+        if st["fast_source"] or st["fast_target"]:
+            add("bisub-fast-reading", "warning",
+                "source cue(s) %s target cue(s) %s "
+                "over %.0f chars/s"
+                % (st["fast_source"],
+                   st["fast_target"],
+                   proof["max_cps"]),
+                "shorten text or widen the slot",
+                "readable")
+        if st["source_overlaps"] \
+                or st["target_overlaps"]:
+            add("bisub-overlap", "warning",
+                "overlapping source pair(s) %s "
+                "target pair(s) %s"
+                % (st["source_overlaps"],
+                   st["target_overlaps"]),
+                "separate overlapping cues",
+                "paired")
+        if st["fast_captions"]:
+            add("bisub-fast-caption", "warning",
+                "caption(s) over 4 words/s: %s"
+                % (st["fast_captions"],),
+                "slow captions to reading speed",
+                "captioned")
+        if st["out_of_order"]:
+            add("bisub-out-of-order", "warning",
+                "%d cue(s) out of time order"
+                % st["out_of_order"],
+                "sort both cue lists", "tracked")
+        if st["duplicate_starts"]:
+            add("bisub-duplicate-start", "warning",
+                "%d duplicate cue start(s)"
+                % st["duplicate_starts"],
+                "one cue per start per track",
+                "tracked")
+        if complete:
+            if rendered != proof:
+                add("bisub-rendered-mismatch", "error",
+                    "rendered bisub compile differs "
+                    "from bisub_compile output",
+                    "ship bisub_compile(...) "
+                    "verbatim", "rendered")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in BISUB_STATUSES:
+        add("bisub-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed", "declared")
+    elif status == "failed":
+        add("bisub-output-failed", "error",
+            "bisub marked failed",
+            "recompile the review; do not ship",
+            "declared")
+    return findings, complete, verified, facts
+
+
+def _bisub_apply_accepted(raw, accepted):
+    return _gate_apply_accepted(
+        'bisub', raw, accepted, errors_first=True)
+
+
+def _bisub_evaluate(d):
+    return _gate_evaluate(
+        _bisub_raw_findings,
+        _bisub_apply_accepted, d)
+
+
+def _bisub_normalise(d):
+    return _gate_normalise(
+        d, 'bisub',
+        ('board', 'licence', 'title', 'source_cues',
+         'target_cues', 'duration_s'),
+        _bisub_kwargs)
+
+
+def bisub_plan(d):
+    """Plan the bisub gate. ``d`` is {"board":
+    {"name"}, "licence": "contract-only", "title",
+    "source_cues", "target_cues", "duration_s",
+    "glossary", "captions", "source_lang",
+    "target_lang", "max_cps", "max_offset_s",
+    "min_char_ratio", "max_char_ratio",
+    "rendered": <bisub_compile output>, "status",
+    "accepted": [...]}. Ready needs zero errors AND
+    completeness AND verification."""
+    return _gate_plan("bisub",
+                      _bisub_normalise,
+                      _bisub_evaluate, d)
+
+
+def bisub_check(plan):
+    """Validate a :func:`bisub_plan` dict; findings
+    are re-derived, never trusted."""
+    return _gate_check("bisub", "a",
+                       _bisub_evaluate,
+                       bisub_coverage, plan)
+
+
+def bisub_report(plan):
+    """Gate result + per-code counts for one job."""
+    return _gate_report(bisub_check,
+                        bisub_text, plan)
+
+
+def bisub_text(plan):
+    """One-line summary + one line per finding."""
+    return _gate_text("bisub", bisub_check, plan)
+
+
+def bisub_coverage():
+    """The seven bisub guarantees, all enforced,
+    plus honest pipeline coverage: the Pen pairs
+    declared source/target cue tracks by overlap
+    and reviews offset, ratios, numbers, glossary,
+    untranslated targets and reading speed itself;
+    the qiaomu-screen2video host (licence
+    unverified, contract only), screen recording,
+    any translation and host file write stay
+    outside."""
+    return _gate_coverage(
+        BISUB_GUARANTEES,
+        [('declared', 'covered',
+          'board, contract-only licence'),
+        ('tracked', 'covered', 'two cue tracks declared'),
+        ('paired', 'covered',
+          'overlap pairing, offset, duration ratio'),
+        ('faithful', 'covered',
+          'numbers, glossary, untranslated'),
+        ('readable', 'covered',
+          'cps both languages, char ratio'),
+        ('captioned', 'covered',
+          'coverage, reading speed'),
+        ('rendered', 'covered',
+         'sheet, SVG, chapters, manifest')])
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -73434,7 +74466,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      textzoom=None,
                      inkstudio=None,
                      tooncraft=None,
-                     subdub=None):
+                     subdub=None,
+                     bisub=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -75807,6 +76840,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if bisub is not None:
+        bundle = bisub
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "bisub must be a dict with a plan")
+        for finding in bisub_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "bisub", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -75924,7 +76970,8 @@ def check_report(board, layers=(), shot_tests=None,
                   textzoom=None,
                   inkstudio=None,
                   tooncraft=None,
-                  subdub=None) -> dict:
+                  subdub=None,
+                  bisub=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -76073,7 +77120,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 textzoom=textzoom,
                                 inkstudio=inkstudio,
                                 tooncraft=tooncraft,
-                                subdub=subdub)
+                                subdub=subdub,
+                                bisub=bisub)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
