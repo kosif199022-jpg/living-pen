@@ -3995,3 +3995,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1487/1487** (was 1474, 13 new; gate-plan 96->97, gate-report 117->118, gate-text 108->109, gate-check 96->97, gate-apply 88->89, gate-evaluate 96->97, errors_first 48->49, gate-coverage 116->117, top_level_defs 1735->1752; film_check.py 76,010 lines, line budget 76000->77000, dead 0/dup 0), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Subdub language-first subtitle/dub panel gate (2026-12-11 ~05:20 +03)
+- **Slice:** notivn/AIEVv2 licence unverified (MIT per article only), contract only (host outside, no code copied; claimed non-contract licence blocks): `subdub_compile/at/png_bytes/svg_text/chapters_text/manifest_text` + `SUBDUB_GUARANTEES` (7) + `subdub_plan/check/report/text/coverage` in film_check.py — declared source segments + target-language cues + dub takes + panel decisions compiled to reading speed, line wrap, timing fit, dub stretch and ship list; wired opt-in `subdub`, demo section 160.
+- **Proof:** `film_subdub_report.json` sha256 `df4c64a0…` + demo `eccd57ba…` + svg `0ed7ef3c…` + chapters `68284ee7…` + manifest `88af1846…` + sheet `306be29b…` byte-identical build==skill==program; sheet visually checked. Audit/deadcode proofs regenerated.
+- **Tests:** check_v2 **1500/1500** (was 1487, 13 new; gate-plan 97->98, gate-report 118->119, gate-text 109->110, gate-check 97->98, gate-apply 89->90, gate-evaluate 97->98, errors_first 49->50, gate-coverage 117->118, top_level_defs 1752->1770; film_check.py 77,050 lines, line budget 77000->78000, dead 0/dup 0), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
