@@ -1326,6 +1326,19 @@ from film_check import (
     xsheet_report,
     xsheet_text,
     XSHEET_GUARANTEES,
+    moviebarcode_compile,
+    moviebarcode_at,
+    moviebarcode_png_bytes,
+    moviebarcode_svg_text,
+    moviebarcode_chapters_text,
+    moviebarcode_manifest_text,
+    moviebarcode_track_json_text,
+    moviebarcode_track_csv_text,
+    moviebarcode_plan,
+    moviebarcode_check,
+    moviebarcode_report,
+    moviebarcode_text,
+    MOVIEBARCODE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -23501,6 +23514,97 @@ def _draw_xsheet_sheet(good):
 
 
 
+def _moviebarcode_samples_demo():
+    rows = [("night open", "#20306E"),
+            ("street blue", "#2B4C9B"),
+            ("river teal", "#2E7FA8"),
+            ("market green", "#35A58C"),
+            ("garden light", "#7FB069"),
+            ("sunset gold", "#E9C46A")]
+    return [{"id": "m%d" % (i + 1), "label": label,
+             "start_s": i * 2, "end_s": i * 2 + 2,
+             "color": colour, "dominant": colour,
+             "dominant_weight": 0.6}
+            for i, (label, colour) in enumerate(rows)]
+
+
+def _moviebarcode_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "night colours drift toward dawn"},
+            {"start_s": 6, "end_s": 12,
+             "text": "gold light closes the piece"}]
+
+
+def _moviebarcode_kwargs_demo(bundle):
+    return {"captions": bundle["captions"],
+            "abrupt_delta": bundle["abrupt_delta"],
+            "low_saturation": bundle["low_saturation"],
+            "strip_width_px": bundle["strip_width_px"]}
+
+
+def _moviebarcode_bundle(**over):
+    bundle = {"barcode": {"name": "barcode-demo"},
+              "licence": "contract-only",
+              "title": "barcode-demo",
+              "samples": _moviebarcode_samples_demo(),
+              "duration_s": 12.0,
+              "captions": _moviebarcode_captions_demo(),
+              "abrupt_delta": 0.45,
+              "low_saturation": 0.12,
+              "strip_width_px": 1000,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = moviebarcode_compile(
+            bundle["title"], bundle["samples"],
+            bundle["duration_s"],
+            **_moviebarcode_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_moviebarcode():
+    return {"plan": moviebarcode_plan(
+        _moviebarcode_bundle())}
+
+
+def bad_moviebarcode():
+    return {"plan": moviebarcode_plan(
+        _moviebarcode_bundle(licence="MIT",
+                             captions=[]))}
+
+
+def warn_moviebarcode():
+    samples = _moviebarcode_samples_demo()
+    for row in samples:
+        row["label"] = ""
+    return {"plan": moviebarcode_plan(
+        _moviebarcode_bundle(samples=samples))}
+
+
+def _draw_moviebarcode_sheet(good):
+    """Barcode strip + guarantees."""
+    import io
+    bundle = _moviebarcode_bundle()
+    strip = Image.open(io.BytesIO(
+        moviebarcode_png_bytes(
+            "barcode-demo",
+            _moviebarcode_samples_demo(), 12.0,
+            **_moviebarcode_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in MOVIEBARCODE_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -30854,7 +30958,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 146
+    assert _fc_src.count("return _gate_report(") == 147
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -31114,7 +31218,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 137
+    assert _gt_src.count("return _gate_text(") == 138
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -31402,7 +31506,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 125
+    assert _gp_src.count("return _gate_plan(") == 126
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -31804,7 +31908,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 125
+    assert _gc_src.count("return _gate_check(") == 126
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -32216,8 +32320,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 143
-    assert _ga_src.count("errors_first=True") == 79
+    assert _ga_src.count("return _gate_apply_accepted(") == 144
+    assert _ga_src.count("errors_first=True") == 80
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -32668,7 +32772,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 125
+    assert _ge_src.count("return _gate_evaluate(") == 126
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -33131,7 +33235,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 145
+    assert _gcov_src.count("return _gate_coverage(") == 146
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -33174,7 +33278,8 @@ def main():
                             "eventsfx_coverage",
                             "motionenergy_coverage",
                             "gitboard_coverage",
-                            "xsheet_coverage")
+                            "xsheet_coverage",
+                            "moviebarcode_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -33671,8 +33776,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 78
-    assert _gfn_src.count("return _gate_normalise(") == 69
+        "add = _gate_finding_adder_declared(findings)") == 79
+    assert _gfn_src.count("return _gate_normalise(") == 70
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -34654,7 +34759,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 143
+        "return _gate_apply_accepted(") == 144
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -36877,6 +36982,105 @@ def main():
         OUT_DIR, "film_xsheet_sheet.png")
     xs_sheet_img.save(xs_sheet_path)
     print("xsheet sheet:", xs_sheet_path)
+    # 190. Moviebarcode colour-DNA gate
+    # (shreyanbruh/moviesigdb, PyPI moviesigdb 0.1.0,
+    # licence UNVERIFIED; house pattern keeps contract
+    # only, host outside, no code copied): declared
+    # per-moment average colours compile into a barcode
+    # timeline — strip geometry proportional to
+    # duration, HSL/HSV + luminance + temperature, hue
+    # histogram, hue-family clusters, transition
+    # deltas, dark/bright shares.
+    mb_good = good_moviebarcode()
+    mb_bad = bad_moviebarcode()
+    mb_warn = warn_moviebarcode()
+    for label, bundle in (("good", mb_good),
+                          ("bad", mb_bad),
+                          ("warn", mb_warn)):
+        print("moviebarcode", label,
+              moviebarcode_text(
+                  bundle["plan"]).splitlines()[0])
+    assert moviebarcode_check(mb_good["plan"])["ok"]
+    assert moviebarcode_check(
+        mb_good["plan"])["warnings"] == 0
+    assert moviebarcode_check(mb_bad["plan"])["errors"] == 2
+    assert moviebarcode_check(mb_warn["plan"])["ok"]
+    mb_rendered = mb_good["plan"]["rendered"]
+    assert mb_rendered["stats"]["samples"] == 6
+    assert mb_rendered["stats"]["tiling_coverage"] == 1.0
+    assert mb_rendered["stats"]["abrupt_cuts"] == []
+    assert mb_rendered["stats"][
+        "caption_coverage"] == 1.0
+    mb_bundle = _moviebarcode_bundle()
+    mb_at = moviebarcode_at(
+        "barcode-demo", _moviebarcode_samples_demo(),
+        12.0, 5.0, **_moviebarcode_kwargs_demo(mb_bundle))
+    assert mb_at["sample"]["id"] == "m3"
+    assert mb_at["sample"]["color"] == "#2E7FA8"
+    mb_reports = {
+        "good": moviebarcode_report(mb_good["plan"]),
+        "bad": moviebarcode_report(mb_bad["plan"]),
+        "warn": moviebarcode_report(mb_warn["plan"]),
+        "at_5s": mb_at}
+    mb_report_path = os.path.join(
+        OUT_DIR, "film_moviebarcode_report.json")
+    with open(mb_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(mb_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("moviebarcode report:", mb_report_path)
+    mb_demo_path = os.path.join(
+        OUT_DIR, "film_moviebarcode_demo.json")
+    with open(mb_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(mb_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("moviebarcode demo:", mb_demo_path)
+    mb_svg_path = os.path.join(
+        OUT_DIR, "film_moviebarcode_sheet.svg")
+    with open(mb_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(moviebarcode_svg_text(
+            "barcode-demo", _moviebarcode_samples_demo(),
+            12.0, **_moviebarcode_kwargs_demo(mb_bundle)))
+    print("moviebarcode svg:", mb_svg_path)
+    mb_chapters_path = os.path.join(
+        OUT_DIR, "film_moviebarcode_chapters.txt")
+    with open(mb_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(moviebarcode_chapters_text(
+            "barcode-demo", _moviebarcode_samples_demo(),
+            12.0, **_moviebarcode_kwargs_demo(mb_bundle)))
+    print("moviebarcode chapters:", mb_chapters_path)
+    mb_manifest_path = os.path.join(
+        OUT_DIR, "film_moviebarcode_manifest.txt")
+    with open(mb_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(moviebarcode_manifest_text(
+            "barcode-demo", _moviebarcode_samples_demo(),
+            12.0, **_moviebarcode_kwargs_demo(mb_bundle)))
+    print("moviebarcode manifest:", mb_manifest_path)
+    mb_track_path = os.path.join(
+        OUT_DIR, "film_moviebarcode_track.json")
+    with open(mb_track_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(moviebarcode_track_json_text(
+            "barcode-demo", _moviebarcode_samples_demo(),
+            12.0, **_moviebarcode_kwargs_demo(mb_bundle)))
+    print("moviebarcode track:", mb_track_path)
+    mb_csv_path = os.path.join(
+        OUT_DIR, "film_moviebarcode_track.csv")
+    with open(mb_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(moviebarcode_track_csv_text(
+            "barcode-demo", _moviebarcode_samples_demo(),
+            12.0, **_moviebarcode_kwargs_demo(mb_bundle)))
+    print("moviebarcode track csv:", mb_csv_path)
+    mb_sheet_img = _draw_moviebarcode_sheet(mb_good)
+    mb_sheet_path = os.path.join(
+        OUT_DIR, "film_moviebarcode_sheet.png")
+    mb_sheet_img.save(mb_sheet_path)
+    print("moviebarcode sheet:", mb_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -37237,7 +37441,11 @@ def main():
                  xs_report_path, xs_demo_path,
                  xs_svg_path, xs_chapters_path,
                  xs_manifest_path, xs_frames_path,
-                 xs_csv_path, xs_sheet_path):
+                 xs_csv_path, xs_sheet_path,
+                 mb_report_path, mb_demo_path,
+                 mb_svg_path, mb_chapters_path,
+                 mb_manifest_path, mb_track_path,
+                 mb_csv_path, mb_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
