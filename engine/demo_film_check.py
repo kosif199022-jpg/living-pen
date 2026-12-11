@@ -1261,6 +1261,19 @@ from film_check import (
     stripboard_report,
     stripboard_text,
     STRIPBOARD_GUARANTEES,
+    reelcue_compile,
+    reelcue_at,
+    reelcue_png_bytes,
+    reelcue_svg_text,
+    reelcue_chapters_text,
+    reelcue_manifest_text,
+    reelcue_cuesheet_json_text,
+    reelcue_cuesheet_csv_text,
+    reelcue_plan,
+    reelcue_check,
+    reelcue_report,
+    reelcue_text,
+    REELCUE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -22826,6 +22839,120 @@ def _draw_stripboard_sheet(good):
     return img
 
 
+def _reelcue_cues_demo():
+    return [
+        {"id": "amb1", "label": "room tone",
+         "kind": "ambience", "start_s": 0, "end_s": 12,
+         "gain_db": -30, "fade_in_s": 0.5,
+         "fade_out_s": 0.5},
+        {"id": "score1", "label": "opening theme",
+         "kind": "score", "start_s": 0, "end_s": 6,
+         "tempo_bpm": 120, "beats_per_bar": 4,
+         "key": "C", "mode": "major", "gain_db": -14,
+         "fade_in_s": 0.25, "fade_out_s": 0.25,
+         "duck_under_dialogue": True, "duck_db": -12,
+         "hit_points": [
+             {"time_s": 0, "label": "downbeat"},
+             {"time_s": 2, "label": "door opens"},
+             {"time_s": 4, "label": "reveal"}]},
+        {"id": "sfx1", "label": "door creak",
+         "kind": "sfx", "start_s": 2, "duration_s": 0.5,
+         "gain_db": -18},
+        {"id": "score2", "label": "closing theme",
+         "kind": "score", "start_s": 6, "end_s": 12,
+         "tempo_bpm": 120, "beats_per_bar": 4,
+         "key": "G", "mode": "major", "gain_db": -16,
+         "fade_in_s": 0.25, "fade_out_s": 0.5,
+         "duck_under_dialogue": True, "duck_db": -12,
+         "hit_points": [
+             {"time_s": 8, "label": "turn"},
+             {"time_s": 10, "label": "farewell"}]},
+        {"id": "sting1", "label": "final sting",
+         "kind": "sting", "start_s": 10, "end_s": 11,
+         "tempo_bpm": 120, "beats_per_bar": 4,
+         "key": "C", "mode": "major", "gain_db": -12,
+         "hit_points": [{"time_s": 10,
+                         "label": "hit"}]}]
+
+
+def _reelcue_dialogue_demo():
+    return [
+        {"id": "dlg1", "label": "greeting",
+         "start_s": 1, "end_s": 3},
+        {"id": "dlg2", "label": "farewell line",
+         "start_s": 7, "end_s": 9}]
+
+
+def _reelcue_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "the theme opens over dialogue"},
+            {"start_s": 6, "end_s": 12,
+             "text": "then closing sting lands"}]
+
+
+def _reelcue_kwargs_demo(bundle):
+    return {"fps": bundle["fps"],
+            "dialogue": bundle["dialogue"],
+            "captions": bundle["captions"]}
+
+
+def _reelcue_bundle(**over):
+    bundle = {"board": {"name": "cue-demo"},
+              "licence": "contract-only",
+              "title": "cue-demo",
+              "cues": _reelcue_cues_demo(),
+              "duration_s": 12.0, "fps": 24,
+              "dialogue": _reelcue_dialogue_demo(),
+              "captions": _reelcue_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = reelcue_compile(
+            bundle["title"], bundle["cues"],
+            bundle["duration_s"],
+            **_reelcue_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_reelcue():
+    return {"plan": reelcue_plan(_reelcue_bundle())}
+
+
+def bad_reelcue():
+    return {"plan": reelcue_plan(
+        _reelcue_bundle(licence="MIT", captions=[]))}
+
+
+def warn_reelcue():
+    cues = _reelcue_cues_demo()
+    for row in cues:
+        row["label"] = ""
+    return {"plan": reelcue_plan(
+        _reelcue_bundle(cues=cues))}
+
+
+def _draw_reelcue_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _reelcue_bundle()
+    strip = Image.open(io.BytesIO(
+        reelcue_png_bytes(
+            "cue-demo", _reelcue_cues_demo(), 12.0,
+            **_reelcue_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in REELCUE_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -30180,7 +30307,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 141
+    assert _fc_src.count("return _gate_report(") == 142
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -30440,7 +30567,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 132
+    assert _gt_src.count("return _gate_text(") == 133
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -30728,7 +30855,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 120
+    assert _gp_src.count("return _gate_plan(") == 121
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -31130,7 +31257,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 120
+    assert _gc_src.count("return _gate_check(") == 121
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -31542,8 +31669,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 138
-    assert _ga_src.count("errors_first=True") == 74
+    assert _ga_src.count("return _gate_apply_accepted(") == 139
+    assert _ga_src.count("errors_first=True") == 75
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -31994,7 +32121,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 120
+    assert _ge_src.count("return _gate_evaluate(") == 121
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -32457,7 +32584,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 140
+    assert _gcov_src.count("return _gate_coverage(") == 141
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -32495,7 +32622,8 @@ def main():
                           "blockingroom_coverage",
                             "camdirector_coverage",
                             "foleychamber_coverage",
-                            "stripboard_coverage")
+                            "stripboard_coverage",
+                            "reelcue_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -32992,8 +33120,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 73
-    assert _gfn_src.count("return _gate_normalise(") == 64
+        "add = _gate_finding_adder_declared(findings)") == 74
+    assert _gfn_src.count("return _gate_normalise(") == 65
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -33975,7 +34103,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 138
+        "return _gate_apply_accepted(") == 139
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -35657,6 +35785,109 @@ def main():
         OUT_DIR, "film_stripboard_sheet.png")
     sb_sheet_img.save(sb_sheet_path)
     print("stripboard sheet:", sb_sheet_path)
+    # 185. Reelcue score/SFX cue gate
+    # (bmz404/ReelCue MIT per listing only, licence
+    # unverified, contract only): declared
+    # score/sfx/sting/ambience cues compiled to a
+    # bar/beat grid with hit offsets, overlap clashes,
+    # dialogue ducking, headroom and score gaps.
+    rc_good = good_reelcue()
+    rc_bad = bad_reelcue()
+    rc_warn = warn_reelcue()
+    for label, bundle in (("good", rc_good),
+                          ("bad", rc_bad),
+                          ("warn", rc_warn)):
+        print("reelcue", label,
+              reelcue_text(
+                  bundle["plan"]).splitlines()[0])
+    assert reelcue_check(rc_good["plan"])["ok"]
+    assert reelcue_check(
+        rc_good["plan"])["warnings"] == 0
+    assert reelcue_check(rc_bad["plan"])["errors"] == 2
+    assert reelcue_check(rc_warn["plan"])["ok"]
+    rc_rendered = rc_good["plan"]["rendered"]
+    assert rc_rendered["stats"]["cues"] == 5
+    assert rc_rendered["stats"]["kinds"]["score"] == 2
+    assert rc_rendered["stats"]["hit_points"] == 6
+    assert rc_rendered["stats"]["max_hit_offset_ms"] == 0.0
+    assert rc_rendered["stats"]["score_coverage"] == 1.0
+    assert rc_rendered["stats"]["clashes"] == []
+    assert rc_rendered["stats"]["masking"] == []
+    assert rc_rendered["stats"]["headroom_db"] > 3.0
+    assert rc_rendered["stats"][
+        "caption_coverage"] == 1.0
+    rc_bundle = _reelcue_bundle()
+    rc_at = reelcue_at(
+        "cue-demo", _reelcue_cues_demo(), 12.0, 2.0,
+        **_reelcue_kwargs_demo(rc_bundle))
+    assert "score1" in rc_at["active"]
+    assert "sfx1" in rc_at["active"]
+    assert rc_at["dialogue"] == ["dlg1"]
+    assert rc_at["ducked"] == ["score1"]
+    rc_reports = {
+        "good": reelcue_report(rc_good["plan"]),
+        "bad": reelcue_report(rc_bad["plan"]),
+        "warn": reelcue_report(rc_warn["plan"]),
+        "at_2s": rc_at}
+    rc_report_path = os.path.join(
+        OUT_DIR, "film_reelcue_report.json")
+    with open(rc_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(rc_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("reelcue report:", rc_report_path)
+    rc_demo_path = os.path.join(
+        OUT_DIR, "film_reelcue_demo.json")
+    with open(rc_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(rc_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("reelcue demo:", rc_demo_path)
+    rc_svg_path = os.path.join(
+        OUT_DIR, "film_reelcue_board.svg")
+    with open(rc_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(reelcue_svg_text(
+            "cue-demo", _reelcue_cues_demo(), 12.0,
+            **_reelcue_kwargs_demo(rc_bundle)))
+    print("reelcue svg:", rc_svg_path)
+    rc_chapters_path = os.path.join(
+        OUT_DIR, "film_reelcue_chapters.txt")
+    with open(rc_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(reelcue_chapters_text(
+            "cue-demo", _reelcue_cues_demo(), 12.0,
+            **_reelcue_kwargs_demo(rc_bundle)))
+    print("reelcue chapters:", rc_chapters_path)
+    rc_manifest_path = os.path.join(
+        OUT_DIR, "film_reelcue_manifest.txt")
+    with open(rc_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(reelcue_manifest_text(
+            "cue-demo", _reelcue_cues_demo(), 12.0,
+            **_reelcue_kwargs_demo(rc_bundle)))
+    print("reelcue manifest:", rc_manifest_path)
+    rc_cuesheet_path = os.path.join(
+        OUT_DIR, "film_reelcue_cuesheet.json")
+    with open(rc_cuesheet_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(reelcue_cuesheet_json_text(
+            "cue-demo", _reelcue_cues_demo(), 12.0,
+            **_reelcue_kwargs_demo(rc_bundle)))
+    print("reelcue cuesheet:", rc_cuesheet_path)
+    rc_csv_path = os.path.join(
+        OUT_DIR, "film_reelcue_cuesheet.csv")
+    with open(rc_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(reelcue_cuesheet_csv_text(
+            "cue-demo", _reelcue_cues_demo(), 12.0,
+            **_reelcue_kwargs_demo(rc_bundle)))
+    print("reelcue cuesheet csv:", rc_csv_path)
+    rc_sheet_img = _draw_reelcue_sheet(rc_good)
+    rc_sheet_path = os.path.join(
+        OUT_DIR, "film_reelcue_sheet.png")
+    rc_sheet_img.save(rc_sheet_path)
+    print("reelcue sheet:", rc_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -35997,7 +36228,11 @@ def main():
                  sb_report_path, sb_demo_path,
                  sb_svg_path, sb_chapters_path,
                  sb_manifest_path, sb_dod_path,
-                 sb_csv_path, sb_sheet_path):
+                 sb_csv_path, sb_sheet_path,
+                 rc_report_path, rc_demo_path,
+                 rc_svg_path, rc_chapters_path,
+                 rc_manifest_path, rc_cuesheet_path,
+                 rc_csv_path, rc_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

@@ -2069,6 +2069,19 @@ __all__ = [
     "stripboard_report",
     "stripboard_text",
     "stripboard_coverage",
+    "reelcue_compile",
+    "reelcue_at",
+    "reelcue_png_bytes",
+    "reelcue_svg_text",
+    "reelcue_chapters_text",
+    "reelcue_manifest_text",
+    "reelcue_cuesheet_json_text",
+    "reelcue_cuesheet_csv_text",
+    "reelcue_plan",
+    "reelcue_check",
+    "reelcue_report",
+    "reelcue_text",
+    "reelcue_coverage",
     "A11YTARGET_GUARANTEES",
     "CLICKBLOCK_GUARANTEES",
     "FOCUSZONE_GUARANTEES",
@@ -94627,6 +94640,949 @@ def stripboard_coverage():
           'coverage, reading speed, renders')])
 
 
+REELCUE_GUARANTEES = (
+    ("declared", "board named and licence contract-only "
+     "(bmz404/ReelCue MIT per listing only, licence "
+     "unverified; host stays outside, no code copied)"),
+    ("cues", "every cue declares an id, a kind "
+     "(score/sfx/sting/ambience), a start and an end "
+     "or duration, gain and fades; duplicate ids and "
+     "malformed cues are measured, never guessed"),
+    ("grid", "score and sting cues declare tempo and "
+     "beats per bar; bar/beat position, hit-point "
+     "snap and offset in milliseconds are compiled, "
+     "and hits off grid beyond tolerance block"),
+    ("overlap", "same-kind cue overlaps clash and "
+     "block; cross-kind overlaps and gaps in score "
+     "coverage are measured across the timeline"),
+    ("ducking", "dialogue windows are declared; a loud "
+     "cue over dialogue without sufficient ducking "
+     "masks dialogue and blocks, duck depth and "
+     "timing are compiled per cue"),
+    ("headroom", "loudness headroom is estimated from "
+     "declared gains at the loudest instant; clipping "
+     "blocks, tight headroom warns, and the cue sheet "
+     "exports as JSON text and CSV text"),
+    ("captioned", "caption coverage and reading speed "
+     "are measured; captions under half block; sheet, "
+     "SVG, chapters and manifest are compiled "
+     "deterministically and hashed"),
+)
+REELCUE_STATUSES = ("completed", "failed")
+REELCUE_MAX_ITEMS = 65536
+REELCUE_KINDS = ("score", "sfx", "sting", "ambience")
+REELCUE_MODES = ("major", "minor", "dorian", "phrygian",
+                 "lydian", "mixolydian", "locrian",
+                 "harmonic-minor", "melodic-minor")
+REELCUE_HIT_TOLERANCE_MS = 50.0
+REELCUE_MASK_GAIN_DB = -18.0
+REELCUE_DUCK_MIN_DB = -6.0
+REELCUE_TIGHT_HEADROOM_DB = 3.0
+REELCUE_GAP_WARN_S = 0.5
+REELCUE_LONG_CUE_S = 20.0
+REELCUE_FAST_TEMPO_BPM = 180.0
+
+
+def _reelcue_num(value, what):
+    out = _gate_num_strict(value)
+    if out is None or out != out or out in (
+            float("inf"), float("-inf")):
+        raise ValueError("%s must be a finite number" % what)
+    return out
+
+
+def reelcue_compile(title, cues, duration_s, fps=24,
+                    dialogue=None, captions=None):
+    """Compile a declared score/SFX cue contract.
+
+    Searched first: beat_sync aligns waveforms,
+    foleychamber stages foley sources in a chamber and
+    subalign re-times subtitle cues; none compiled
+    declared score/SFX/sting/ambience cues into a
+    bar/beat grid with hit-point offsets, same-kind
+    overlap clashes, dialogue ducking, loudness
+    headroom and score-coverage gaps. This gate does
+    that deterministically. Structural problems raise;
+    contract violations are measured in stats."""
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError("reelcue title required")
+    duration = _reelcue_num(duration_s, "duration_s")
+    if duration <= 0:
+        raise ValueError("duration_s must be positive")
+    fps_value = _reelcue_num(fps, "fps")
+    if fps_value != int(fps_value) \
+            or not (1 <= fps_value <= 120):
+        raise ValueError("fps must be an integer 1..120")
+    fps_value = int(fps_value)
+    for name, value in (("cues", cues),
+                        ("dialogue", dialogue),
+                        ("captions", captions)):
+        if value is not None and (
+                not isinstance(value, (list, tuple))
+                or len(value) > REELCUE_MAX_ITEMS):
+            raise ValueError("%s must be a list" % name)
+
+    dialogue_rows, bad_dialogue = [], []
+    for item in dialogue or []:
+        if not isinstance(item, dict):
+            raise ValueError("dialogue element must be a dict")
+        did = str(item.get("id") or "").strip()
+        label = str(item.get("label") or "").strip()
+        start = _reelcue_num(item.get("start_s"),
+                             "dialogue start_s")
+        if item.get("end_s") is not None:
+            end = _reelcue_num(item.get("end_s"),
+                               "dialogue end_s")
+        elif item.get("duration_s") is not None:
+            end = start + _reelcue_num(
+                item.get("duration_s"), "dialogue duration_s")
+        else:
+            raise ValueError(
+                "dialogue needs end_s or duration_s")
+        if not did or end <= start:
+            bad_dialogue.append(did or "?")
+        dialogue_rows.append({
+            "id": did, "label": label,
+            "start_s": round(start, 6),
+            "end_s": round(end, 6),
+            "duration_s": round(end - start, 6)})
+    dialogue_rows.sort(key=lambda r: (r["start_s"], r["id"]))
+
+    cue_rows, bad_cues, bad_tempos = [], [], []
+    hit_off_grid, timeline_outside = [], []
+    for item in cues or []:
+        if not isinstance(item, dict):
+            raise ValueError("cue must be a dict")
+        cid = str(item.get("id") or "").strip()
+        label = str(item.get("label") or "").strip()
+        kind = str(item.get("kind") or "").strip().lower()
+        start = _reelcue_num(item.get("start_s"), "cue start_s")
+        if item.get("end_s") is not None:
+            end = _reelcue_num(item.get("end_s"), "cue end_s")
+        elif item.get("duration_s") is not None:
+            end = start + _reelcue_num(
+                item.get("duration_s"), "cue duration_s")
+        else:
+            raise ValueError("cue needs end_s or duration_s")
+        gain = _reelcue_num(item.get("gain_db", -12.0),
+                            "cue gain_db")
+        fade_in = _reelcue_num(item.get("fade_in_s", 0.0),
+                               "cue fade_in_s")
+        fade_out = _reelcue_num(item.get("fade_out_s", 0.0),
+                                "cue fade_out_s")
+        duck = bool(item.get("duck_under_dialogue"))
+        duck_db = _reelcue_num(item.get("duck_db", -12.0),
+                               "cue duck_db")
+        key = str(item.get("key") or "").strip()
+        mode = str(item.get("mode") or "").strip().lower()
+        tempo_raw = item.get("tempo_bpm")
+        tempo = None
+        beats_per_bar = 4
+        if tempo_raw is not None:
+            tempo = _reelcue_num(tempo_raw, "cue tempo_bpm")
+        if item.get("beats_per_bar") is not None:
+            bpb = _reelcue_num(item.get("beats_per_bar"),
+                               "cue beats_per_bar")
+            beats_per_bar = int(bpb) if bpb == int(bpb) else bpb
+        if kind in ("score", "sting") and tempo is None:
+            bad_tempos.append(cid or "?")
+        if tempo is not None and not (30.0 <= tempo <= 300.0):
+            bad_tempos.append(cid or "?")
+        if not isinstance(beats_per_bar, int) \
+                or not (1 <= beats_per_bar <= 12):
+            bad_tempos.append(cid or "?")
+            beats_per_bar = 4
+        if not cid or kind not in REELCUE_KINDS \
+                or end <= start \
+                or not (-60.0 <= gain <= 6.0) \
+                or fade_in < 0 or fade_out < 0 \
+                or fade_in + fade_out > max(end - start, 0.0) \
+                or duck_db > 0 or duck_db < -36.0 \
+                or (mode and mode not in REELCUE_MODES) \
+                or (key and key[0].upper() not in "ABCDEFG"):
+            bad_cues.append(cid or "?")
+        if start < 0 or end > duration + 1e-9:
+            timeline_outside.append(cid or "?")
+        beat_s = 60.0 / tempo if tempo and tempo > 0 else None
+        bar_s = beat_s * beats_per_bar if beat_s else None
+        hits = []
+        raw_hits = item.get("hit_points") or []
+        if not isinstance(raw_hits, (list, tuple)):
+            raise ValueError("cue hit_points must be a list")
+        for hit in raw_hits:
+            if isinstance(hit, dict):
+                when = _reelcue_num(
+                    hit.get("time_s", hit.get("start_s")),
+                    "hit time_s")
+                hit_label = str(
+                    hit.get("label") or "").strip()
+            else:
+                when = _reelcue_num(hit, "hit time_s")
+                hit_label = ""
+            if beat_s:
+                steps = round((when - start) / beat_s)
+                snapped = start + steps * beat_s
+                offset_ms = (when - snapped) * 1000.0
+                bar = int(steps // beats_per_bar) + 1
+                beat = int(steps % beats_per_bar) + 1
+            else:
+                snapped, offset_ms = when, 0.0
+                bar = beat = None
+            off = abs(offset_ms) > REELCUE_HIT_TOLERANCE_MS
+            if off or when < start - 1e-9 \
+                    or when > end + 1e-9:
+                hit_off_grid.append(
+                    "%s@%.3f" % (cid or "?", when))
+            hits.append({
+                "time_s": round(when, 6), "label": hit_label,
+                "snapped_s": round(snapped, 6),
+                "offset_ms": round(offset_ms, 3),
+                "bar": bar, "beat": beat,
+                "off_grid": bool(off)})
+        if beat_s:
+            start_steps = round(start / beat_s)
+            start_offset_ms = (start - start_steps * beat_s) \
+                * 1000.0
+            bars = (end - start) / bar_s
+        else:
+            start_offset_ms, bars = 0.0, None
+        cue_rows.append({
+            "id": cid, "label": label, "kind": kind,
+            "start_s": round(start, 6),
+            "end_s": round(end, 6),
+            "duration_s": round(end - start, 6),
+            "tempo_bpm": round(tempo, 6) if tempo else None,
+            "beats_per_bar": beats_per_bar,
+            "beat_s": round(beat_s, 6) if beat_s else None,
+            "bar_s": round(bar_s, 6) if bar_s else None,
+            "bars": round(bars, 6) if bars is not None else None,
+            "start_offset_ms": round(start_offset_ms, 3),
+            "key": key, "mode": mode,
+            "gain_db": round(gain, 6),
+            "fade_in_s": round(fade_in, 6),
+            "fade_out_s": round(fade_out, 6),
+            "duck_under_dialogue": duck,
+            "duck_db": round(duck_db, 6),
+            "hit_points": hits})
+    declared_order = [r["id"] for r in cue_rows]
+    cue_rows.sort(key=lambda r: (r["start_s"], r["id"]))
+    out_of_order = declared_order != [r["id"] for r in cue_rows]
+
+    overlaps, clashes = [], []
+    for i, left in enumerate(cue_rows):
+        for right in cue_rows[i + 1:]:
+            lo = max(left["start_s"], right["start_s"])
+            hi = min(left["end_s"], right["end_s"])
+            if hi <= lo:
+                continue
+            clash = left["kind"] == right["kind"]
+            overlaps.append({
+                "a": left["id"], "b": right["id"],
+                "kinds": [left["kind"], right["kind"]],
+                "start_s": round(lo, 6),
+                "end_s": round(hi, 6),
+                "overlap_s": round(hi - lo, 6),
+                "clash": clash})
+            if clash:
+                clashes.append("%s+%s" % (left["id"], right["id"]))
+
+    masking, ducking = [], []
+    dialogue_used = set()
+    for cue in cue_rows:
+        for window in dialogue_rows:
+            lo = max(cue["start_s"], window["start_s"])
+            hi = min(cue["end_s"], window["end_s"])
+            if hi <= lo:
+                continue
+            dialogue_used.add(window["id"])
+            ducked = cue["duck_under_dialogue"] \
+                and cue["duck_db"] <= REELCUE_DUCK_MIN_DB
+            effective = cue["gain_db"] + (
+                cue["duck_db"] if ducked else 0.0)
+            ducking.append({
+                "cue": cue["id"], "dialogue": window["id"],
+                "start_s": round(lo, 6),
+                "end_s": round(hi, 6),
+                "overlap_s": round(hi - lo, 6),
+                "ducked": bool(ducked),
+                "duck_db": cue["duck_db"] if ducked else 0.0,
+                "effective_gain_db": round(effective, 6)})
+            if cue["gain_db"] > REELCUE_MASK_GAIN_DB \
+                    and not ducked:
+                masking.append("%s>%s" % (cue["id"],
+                                          window["id"]))
+    for window in dialogue_rows:
+        if window["start_s"] < 0 \
+                or window["end_s"] > duration + 1e-9:
+            timeline_outside.append(window["id"] or "?")
+
+    import math as _math
+    peak, peak_at = 0.0, 0.0
+    instants = sorted({0.0} | {r["start_s"] for r in cue_rows}
+                      | {w["start_s"] for w in dialogue_rows})
+    for when in instants:
+        if when < 0 or when >= duration:
+            continue
+        total = 0.0
+        in_dialogue = any(w["start_s"] <= when < w["end_s"]
+                          for w in dialogue_rows)
+        for cue in cue_rows:
+            if cue["start_s"] <= when < cue["end_s"]:
+                gain = cue["gain_db"]
+                if in_dialogue and cue["duck_under_dialogue"]:
+                    gain += cue["duck_db"]
+                total += 10.0 ** (gain / 20.0)
+        if total > peak:
+            peak, peak_at = total, when
+    headroom_db = -20.0 * _math.log10(peak) if peak > 0 else None
+
+    def _union(spans):
+        covered, cur = 0.0, None
+        merged = []
+        for start, end in sorted(spans):
+            start, end = max(0.0, start), min(duration, end)
+            if end <= start:
+                continue
+            if cur is None or start > cur[1]:
+                if cur is not None:
+                    merged.append(tuple(cur))
+                    covered += cur[1] - cur[0]
+                cur = [start, end]
+            else:
+                cur[1] = max(cur[1], end)
+        if cur is not None:
+            merged.append(tuple(cur))
+            covered += cur[1] - cur[0]
+        return covered, merged
+
+    score_covered, score_spans = _union(
+        [(r["start_s"], r["end_s"]) for r in cue_rows
+         if r["kind"] == "score"])
+    gaps, cursor = [], 0.0
+    for start, end in score_spans:
+        if start - cursor > REELCUE_GAP_WARN_S:
+            gaps.append({"start_s": round(cursor, 6),
+                         "end_s": round(start, 6),
+                         "gap_s": round(start - cursor, 6)})
+        cursor = max(cursor, end)
+    if duration - cursor > REELCUE_GAP_WARN_S:
+        gaps.append({"start_s": round(cursor, 6),
+                     "end_s": round(duration, 6),
+                     "gap_s": round(duration - cursor, 6)})
+
+    caption_rows, cspans, fast_captions = [], [], []
+    for item in captions or []:
+        if not isinstance(item, dict):
+            raise ValueError("caption must be a dict")
+        start = _reelcue_num(item.get("start_s"),
+                             "caption start_s")
+        end = _reelcue_num(item.get("end_s"), "caption end_s")
+        if end <= start:
+            raise ValueError("caption needs start < end")
+        text = str(item.get("text") or "").strip()
+        if start < 0 or end > duration + 1e-9:
+            timeline_outside.append(text[:24] or "?")
+        wps = len(text.split()) / (end - start)
+        caption_rows.append({
+            "start_s": round(start, 6),
+            "end_s": round(end, 6), "text": text,
+            "words_per_s": round(wps, 6)})
+        cspans.append((start, end))
+        if wps > 4.0:
+            fast_captions.append(text[:24])
+    cap_covered, _merged = _union(cspans)
+
+    seen = {}
+    for row in cue_rows:
+        seen[row["id"]] = seen.get(row["id"], 0) + 1
+    labels = {}
+    for row in cue_rows + dialogue_rows:
+        if row["label"]:
+            labels.setdefault(
+                row["label"].lower(), []).append(row["id"])
+    kinds = {k: sum(1 for r in cue_rows if r["kind"] == k)
+             for k in REELCUE_KINDS}
+    out = {
+        "title": title,
+        "duration_s": round(duration, 6),
+        "fps": fps_value,
+        "cues": cue_rows, "dialogue": dialogue_rows,
+        "overlaps": overlaps, "ducking": ducking,
+        "score_gaps": gaps, "captions": caption_rows,
+        "stats": {
+            "cues": len(cue_rows), "kinds": kinds,
+            "dialogue_windows": len(dialogue_rows),
+            "total_frames": int(round(duration * fps_value)),
+            "hit_points": sum(len(r["hit_points"])
+                              for r in cue_rows),
+            "max_hit_offset_ms": round(max(
+                (abs(h["offset_ms"]) for r in cue_rows
+                 for h in r["hit_points"]), default=0.0), 3),
+            "overlaps": len(overlaps),
+            "clashes": sorted(set(clashes)),
+            "masking": sorted(set(masking)),
+            "ducked_windows": sum(
+                1 for d in ducking if d["ducked"]),
+            "peak_linear": round(peak, 6),
+            "peak_at_s": round(peak_at, 6),
+            "headroom_db": round(headroom_db, 6)
+            if headroom_db is not None else None,
+            "score_coverage": round(
+                score_covered / duration, 6),
+            "score_gap_s": round(
+                sum(g["gap_s"] for g in gaps), 6),
+            "bad_cues": sorted(set(bad_cues)),
+            "bad_tempos": sorted(set(bad_tempos)),
+            "bad_dialogue": sorted(set(bad_dialogue)),
+            "duplicate_cues": sorted(
+                k for k, v in seen.items() if v > 1),
+            "hit_off_grid": sorted(set(hit_off_grid)),
+            "timeline_outside": sorted(set(timeline_outside)),
+            "unlabelled": [r["id"] for r in
+                           cue_rows + dialogue_rows
+                           if not r["label"]],
+            "duplicate_labels": {
+                k: v for k, v in sorted(labels.items())
+                if len(v) > 1},
+            "gap_cues": ["%.2f-%.2f" % (g["start_s"],
+                                        g["end_s"])
+                         for g in gaps],
+            "long_cues": [r["id"] for r in cue_rows
+                          if r["duration_s"]
+                          > REELCUE_LONG_CUE_S],
+            "fast_tempos": [r["id"] for r in cue_rows
+                            if r["tempo_bpm"]
+                            and r["tempo_bpm"]
+                            > REELCUE_FAST_TEMPO_BPM],
+            "tight_headroom": bool(
+                headroom_db is not None
+                and 0.0 <= headroom_db
+                < REELCUE_TIGHT_HEADROOM_DB),
+            "unused_dialogue": [
+                w["id"] for w in dialogue_rows
+                if w["id"] not in dialogue_used],
+            "out_of_order": bool(out_of_order),
+            "caption_coverage": round(
+                cap_covered / duration, 6),
+            "fast_captions": fast_captions,
+            "no_cues": not cue_rows}}
+    import hashlib as _hashlib
+    import json as _json
+    out["sha256"] = _hashlib.sha256(_json.dumps(
+        out, sort_keys=True,
+        separators=(",", ":")).encode()).hexdigest()
+    return out
+
+
+def reelcue_at(title, cues, duration_s, time_s, **kwargs):
+    """Active cues, ducking and next hit at one time;
+    out-of-range refused."""
+    req = reelcue_compile(title, cues, duration_s, **kwargs)
+    when = _reelcue_num(time_s, "time")
+    if when < 0 or when > req["duration_s"]:
+        raise ValueError("time %ss outside 0..%ss"
+                         % (when, req["duration_s"]))
+    active = [r for r in req["cues"]
+              if r["start_s"] <= when < r["end_s"]
+              or (when == req["duration_s"]
+                  and r["end_s"] == when)]
+    windows = [w for w in req["dialogue"]
+               if w["start_s"] <= when < w["end_s"]]
+    hits = [(h["time_s"], r["id"]) for r in req["cues"]
+            for h in r["hit_points"] if h["time_s"] >= when]
+    next_hit = min(hits) if hits else None
+    return {
+        "t": round(when, 6),
+        "frame": int(round(when * req["fps"])),
+        "active": [r["id"] for r in active],
+        "kinds": [r["kind"] for r in active],
+        "dialogue": [w["id"] for w in windows],
+        "ducked": [r["id"] for r in active
+                   if windows and r["duck_under_dialogue"]],
+        "effective_gain_db": {
+            r["id"]: round(r["gain_db"] + (
+                r["duck_db"] if windows
+                and r["duck_under_dialogue"] else 0.0), 6)
+            for r in active},
+        "next_hit": ({"time_s": next_hit[0],
+                      "cue": next_hit[1]}
+                     if next_hit else None)}
+
+
+def reelcue_cuesheet_json_text(title, cues, duration_s,
+                               **kwargs):
+    """Exportable cue sheet as JSON text."""
+    import json as _json
+    req = reelcue_compile(title, cues, duration_s, **kwargs)
+    payload = {"title": req["title"],
+               "duration_s": req["duration_s"],
+               "fps": req["fps"],
+               "headroom_db": req["stats"]["headroom_db"],
+               "score_coverage":
+                   req["stats"]["score_coverage"],
+               "sha256": req["sha256"],
+               "cues": req["cues"],
+               "dialogue": req["dialogue"],
+               "overlaps": req["overlaps"],
+               "ducking": req["ducking"],
+               "score_gaps": req["score_gaps"]}
+    return _json.dumps(payload, indent=2,
+                       ensure_ascii=False) + "\n"
+
+
+def reelcue_cuesheet_csv_text(title, cues, duration_s,
+                              **kwargs):
+    """Cue-sheet rows as CSV text."""
+    import csv as _csv
+    import io as _io
+    import json as _json
+    payload = _json.loads(reelcue_cuesheet_json_text(
+        title, cues, duration_s, **kwargs))
+    buffer = _io.StringIO()
+    writer = _csv.writer(buffer, lineterminator="\n")
+    writer.writerow(["cue", "label", "kind", "start_s",
+                     "end_s", "duration_s", "tempo_bpm",
+                     "beats_per_bar", "key", "mode",
+                     "gain_db", "fade_in_s", "fade_out_s",
+                     "duck_under_dialogue", "duck_db",
+                     "hit_points"])
+    for row in payload["cues"]:
+        writer.writerow([
+            row["id"], row["label"], row["kind"],
+            row["start_s"], row["end_s"], row["duration_s"],
+            row["tempo_bpm"], row["beats_per_bar"],
+            row["key"], row["mode"], row["gain_db"],
+            row["fade_in_s"], row["fade_out_s"],
+            row["duck_under_dialogue"], row["duck_db"],
+            len(row["hit_points"])])
+    return buffer.getvalue()
+
+
+def reelcue_chapters_text(title, cues, duration_s, **kwargs):
+    """One chapter line per cue + dialogue + hit rows."""
+    req = reelcue_compile(title, cues, duration_s, **kwargs)
+    rows = []
+    for cue in req["cues"]:
+        rows.append(
+            "cue %s %s %.2f-%.2f tempo %s key %s %s "
+            "gain %.1f duck %s %s"
+            % (cue["id"], cue["kind"], cue["start_s"],
+               cue["end_s"], cue["tempo_bpm"],
+               cue["key"] or "none", cue["mode"] or "none",
+               cue["gain_db"],
+               cue["duck_db"] if cue["duck_under_dialogue"]
+               else "off", cue["label"]))
+        for hit in cue["hit_points"]:
+            rows.append(
+                "hit %s %.3f bar %s beat %s offset %.1fms %s"
+                % (cue["id"], hit["time_s"], hit["bar"],
+                   hit["beat"], hit["offset_ms"],
+                   hit["label"]))
+    for window in req["dialogue"]:
+        rows.append(
+            "dialogue %s %.2f-%.2f %s"
+            % (window["id"], window["start_s"],
+               window["end_s"], window["label"]))
+    return "\n".join(rows) + "\n"
+
+
+def reelcue_manifest_text(title, cues, duration_s, **kwargs):
+    """Reelcue manifest with cue counts."""
+    req = reelcue_compile(title, cues, duration_s, **kwargs)
+    st = req["stats"]
+    rows = ["# reelcue %s %.3fs %dfps %d cues "
+            "score %d sfx %d sting %d ambience %d "
+            "hits %d headroom %s score-cover %.0f%% "
+            "captions %.0f%% sha %s"
+            % (req["title"], req["duration_s"], req["fps"],
+               st["cues"], st["kinds"]["score"],
+               st["kinds"]["sfx"], st["kinds"]["sting"],
+               st["kinds"]["ambience"], st["hit_points"],
+               st["headroom_db"],
+               100 * st["score_coverage"],
+               100 * st["caption_coverage"],
+               req["sha256"][:16])]
+    for cue in req["cues"]:
+        rows.append(
+            "cue %s %s %.2f-%.2f tempo %s gain %.1f %s"
+            % (cue["id"], cue["kind"], cue["start_s"],
+               cue["end_s"], cue["tempo_bpm"],
+               cue["gain_db"], cue["label"]))
+    rows.append(
+        "clashes %s masking %s gaps %s"
+        % (st["clashes"] or "none",
+           st["masking"] or "none",
+           st["gap_cues"] or "none"))
+    return "\n".join(rows) + "\n"
+
+
+def reelcue_png_bytes(title, cues, duration_s, **kwargs):
+    """Cue lanes per kind + dialogue + hit sheet."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = reelcue_compile(title, cues, duration_s, **kwargs)
+    st = req["stats"]
+    img = Image.new("RGB", (1100, 760), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    draw.text((30, 20),
+              "reelcue %s: %d cues score %d sfx %d "
+              "sting %d ambience %d hits %d"
+              % (req["title"], st["cues"],
+                 st["kinds"]["score"], st["kinds"]["sfx"],
+                 st["kinds"]["sting"],
+                 st["kinds"]["ambience"], st["hit_points"]),
+              fill=(240, 240, 245))
+    colours = {"score": (242, 194, 48),
+               "sfx": (120, 220, 160),
+               "sting": (240, 130, 160),
+               "ambience": (130, 180, 250)}
+    duration = max(req["duration_s"], 0.001)
+    lanes = list(REELCUE_KINDS) + ["dialogue"]
+    for index, lane in enumerate(lanes):
+        y0 = 70 + index * 92
+        draw.rectangle([30, y0, 1070, y0 + 76],
+                       outline=(200, 200, 215), width=2)
+        draw.text((40, y0 + 6), lane, fill=(240, 240, 245))
+        rows = req["dialogue"] if lane == "dialogue" else [
+            r for r in req["cues"] if r["kind"] == lane]
+        for row in rows:
+            x0 = 150 + int(900 * row["start_s"] / duration)
+            x1 = 150 + int(900 * row["end_s"] / duration)
+            colour = (200, 200, 215) if lane == "dialogue" \
+                else colours[lane]
+            draw.rectangle([x0, y0 + 28, max(x1, x0 + 4),
+                            y0 + 62], fill=(52, 72, 110),
+                           outline=colour)
+            draw.text((x0 + 4, y0 + 34),
+                      "%s %s" % (row["id"],
+                                 row["label"][:18]),
+                      fill=(240, 240, 245))
+            for hit in row.get("hit_points") or []:
+                hx = 150 + int(
+                    900 * hit["time_s"] / duration)
+                draw.line([hx, y0 + 24, hx, y0 + 68],
+                          fill=colour, width=2)
+    notes = [
+        "headroom %s dB peak %.3f at %.2fs score-cover "
+        "%.0f%% gaps %s"
+        % (st["headroom_db"], st["peak_linear"],
+           st["peak_at_s"], 100 * st["score_coverage"],
+           st["gap_cues"] or "none"),
+        "clashes %s masking %s ducked %d captions %.0f%%"
+        % (st["clashes"] or "none",
+           st["masking"] or "none", st["ducked_windows"],
+           100 * st["caption_coverage"]),
+        "reelcue sha %s" % req["sha256"][:16]]
+    y = 560
+    for note in notes:
+        draw.text((30, y), note[:88], fill=(180, 240, 200))
+        y += 26
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def reelcue_svg_text(title, cues, duration_s, **kwargs):
+    """Cue lanes + hit marks as SVG."""
+    req = reelcue_compile(title, cues, duration_s, **kwargs)
+    duration = max(req["duration_s"], 0.001)
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'width="1100" height="640">',
+           '<rect width="1100" height="640" '
+           'fill="#181820"/>']
+    colours = {"score": "#f2c230", "sfx": "#78dca0",
+               "sting": "#f082a0", "ambience": "#82b4fa"}
+    lanes = list(REELCUE_KINDS) + ["dialogue"]
+    for index, lane in enumerate(lanes):
+        y0 = 50 + index * 100
+        out.append(
+            '<rect id="lane-%s" x="30" y="%d" width="1040" '
+            'height="84" fill="none" stroke="#c8c8d7" '
+            'stroke-width="2"/>' % (lane, y0))
+        out.append(
+            '<text x="40" y="%d" fill="#f0f0f5" '
+            'font-size="13">%s</text>' % (y0 + 20, lane))
+        rows = req["dialogue"] if lane == "dialogue" else [
+            r for r in req["cues"] if r["kind"] == lane]
+        for row in rows:
+            x0 = 150 + int(900 * row["start_s"] / duration)
+            width = max(4, int(900 * (
+                row["end_s"] - row["start_s"]) / duration))
+            colour = "#c8c8d7" if lane == "dialogue" \
+                else colours[lane]
+            out.append(
+                '<rect id="cue-%s" x="%d" y="%d" width="%d" '
+                'height="40" fill="#34486e" stroke="%s"/>'
+                % (row["id"], x0, y0 + 30, width, colour))
+            out.append(
+                '<text x="%d" y="%d" fill="#f0f0f5" '
+                'font-size="12">%s %s</text>'
+                % (x0 + 4, y0 + 54, row["id"], row["label"]))
+            for hit in row.get("hit_points") or []:
+                hx = 150 + int(
+                    900 * hit["time_s"] / duration)
+                out.append(
+                    '<line id="hit-%s-%.3f" x1="%d" y1="%d" '
+                    'x2="%d" y2="%d" stroke="%s" '
+                    'stroke-width="2"/>'
+                    % (row["id"], hit["time_s"], hx, y0 + 26,
+                       hx, y0 + 76, colour))
+    out.append(
+        '<text x="30" y="590" fill="#b4f0c8" '
+        'font-size="13">reelcue %s: %d cues, hits %d, '
+        'headroom %s dB</text>'
+        % (req["title"], req["stats"]["cues"],
+           req["stats"]["hit_points"],
+           req["stats"]["headroom_db"]))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def _reelcue_kwargs(d):
+    return {"fps": d.get("fps", 24),
+            "dialogue": d.get("dialogue"),
+            "captions": d.get("captions")}
+
+
+def _reelcue_raw_findings(d):
+    findings = []
+    add = _gate_finding_adder_declared(findings)
+    board = d.get("board") if isinstance(d, dict) else None
+    if not isinstance(board, dict) \
+            or not str(board.get("name") or "").strip():
+        add("reelcue-board-undeclared", "error",
+            "board name not declared", "declare board {name}")
+    licence = str(d.get("licence") or "").strip().lower()
+    if licence != "contract-only":
+        add("reelcue-licence", "error",
+            "licence %r is not contract-only "
+            "(bmz404/ReelCue MIT per listing only, licence "
+            "unverified; host outside, no code copied)"
+            % (d.get("licence"),),
+            "declare contract-only; no code copied")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = reelcue_compile(
+            d.get("title"), d.get("cues"),
+            d.get("duration_s"), **_reelcue_kwargs(d))
+    except (ValueError, TypeError) as exc:
+        add("reelcue-invalid-input", "error", str(exc),
+            "declare cues the compiler can hold", "cues")
+        proof = None
+    if proof is not None:
+        st = proof["stats"]
+        facts = {"cues": st["cues"],
+                 "hit_points": st["hit_points"],
+                 "headroom_db": st["headroom_db"],
+                 "sha256": proof["sha256"]}
+        if st["no_cues"]:
+            add("reelcue-empty-cues", "error",
+                "no cues declared",
+                "declare score/SFX cues", "cues")
+        if st["duplicate_cues"]:
+            add("reelcue-duplicate-id", "error",
+                "duplicate cue id(s) %s"
+                % (st["duplicate_cues"],),
+                "one id per cue", "cues")
+        if st["bad_cues"] or st["bad_dialogue"]:
+            add("reelcue-bad-cue", "error",
+                "bad cue(s) %s bad dialogue %s"
+                % (st["bad_cues"], st["bad_dialogue"]),
+                "kind, span, gain, fades, key/mode",
+                "cues")
+        if st["bad_tempos"]:
+            add("reelcue-bad-tempo", "error",
+                "bad or missing tempo on cue(s): %s"
+                % (st["bad_tempos"],),
+                "score/sting tempo 30..300, beats/bar 1..12",
+                "grid")
+        if st["hit_off_grid"]:
+            add("reelcue-hit-off-grid", "error",
+                "hit point(s) off grid beyond %.0fms: %s"
+                % (REELCUE_HIT_TOLERANCE_MS,
+                   st["hit_off_grid"]),
+                "snap hits to the bar/beat grid", "grid")
+        if st["clashes"]:
+            add("reelcue-overlap-clash", "error",
+                "same-kind cue overlap(s): %s"
+                % (st["clashes"],),
+                "separate same-kind cues", "overlap")
+        if st["masking"]:
+            add("reelcue-dialogue-masking", "error",
+                "loud cue(s) mask dialogue: %s"
+                % (st["masking"],),
+                "duck under dialogue or lower gain",
+                "ducking")
+        if st["headroom_db"] is not None \
+                and st["headroom_db"] < 0:
+            add("reelcue-clipping", "error",
+                "estimated peak %.3f clips (headroom "
+                "%.2f dB)" % (st["peak_linear"],
+                               st["headroom_db"]),
+                "lower gains for headroom", "headroom")
+        if st["timeline_outside"]:
+            add("reelcue-timeline-outside", "error",
+                "cue/dialogue/caption outside the %.3fs "
+                "piece: %s" % (proof["duration_s"],
+                               st["timeline_outside"][:8]),
+                "keep cues inside the duration",
+                "captioned")
+        if st["caption_coverage"] < 0.5:
+            add("reelcue-caption-coverage", "error",
+                "captions cover only %.0f%% of the "
+                "timeline"
+                % (100 * st["caption_coverage"]),
+                "caption at least half the timeline",
+                "captioned")
+        if st["unlabelled"]:
+            add("reelcue-unlabelled", "warning",
+                "unlabelled id(s) %s" % (st["unlabelled"],),
+                "label every cue and dialogue window",
+                "cues")
+        if st["gap_cues"]:
+            add("reelcue-score-gap", "warning",
+                "score coverage gap(s): %s"
+                % (st["gap_cues"],),
+                "cover or declare the silence", "overlap")
+        if st["long_cues"]:
+            add("reelcue-long-cue", "warning",
+                "cue(s) over %.0fs: %s"
+                % (REELCUE_LONG_CUE_S, st["long_cues"]),
+                "split long cues", "cues")
+        if st["fast_tempos"]:
+            add("reelcue-fast-tempo", "warning",
+                "tempo over %.0f bpm on: %s"
+                % (REELCUE_FAST_TEMPO_BPM,
+                   st["fast_tempos"]),
+                "check the tempo declaration", "grid")
+        if st["tight_headroom"]:
+            add("reelcue-tight-headroom", "warning",
+                "headroom only %.2f dB"
+                % (st["headroom_db"],),
+                "leave loudness headroom", "headroom")
+        if st["unused_dialogue"]:
+            add("reelcue-unused", "warning",
+                "dialogue window(s) under no cue: %s"
+                % (st["unused_dialogue"],),
+                "use or drop declared windows", "ducking")
+        if st["duplicate_labels"]:
+            add("reelcue-duplicate-label", "warning",
+                "label(s) shared: %s"
+                % (st["duplicate_labels"],),
+                "one label per item", "cues")
+        if st["out_of_order"]:
+            add("reelcue-out-of-order", "warning",
+                "cues declared out of start order",
+                "declare cues in timeline order", "cues")
+        if st["fast_captions"]:
+            add("reelcue-fast-caption", "warning",
+                "caption(s) over 4 words/s: %s"
+                % (st["fast_captions"],),
+                "slow captions to reading speed",
+                "captioned")
+        if complete:
+            if rendered != proof:
+                add("reelcue-rendered-mismatch", "error",
+                    "rendered reelcue compile differs "
+                    "from reelcue_compile output",
+                    "ship reelcue_compile(...) verbatim",
+                    "rendered")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in REELCUE_STATUSES:
+        add("reelcue-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed", "declared")
+    elif status == "failed":
+        add("reelcue-output-failed", "error",
+            "reelcue marked failed",
+            "recompile the cues; do not ship", "declared")
+    return findings, complete, verified, facts
+
+
+def _reelcue_apply_accepted(raw, accepted):
+    return _gate_apply_accepted(
+        'reelcue', raw, accepted, errors_first=True)
+
+
+def _reelcue_evaluate(d):
+    return _gate_evaluate(_reelcue_raw_findings,
+                          _reelcue_apply_accepted, d)
+
+
+def _reelcue_normalise(d):
+    return _gate_normalise(
+        d, 'reelcue',
+        ('board', 'licence', 'title', 'cues',
+         'duration_s'),
+        _reelcue_kwargs)
+
+
+def reelcue_plan(d):
+    """Plan the reelcue gate. ``d`` is {"board":
+    {"name"}, "licence": "contract-only", "title",
+    "cues", "duration_s", "fps", "dialogue",
+    "captions", "rendered":
+    <reelcue_compile output>, "status",
+    "accepted": [...]}. Ready needs zero errors AND
+    completeness AND verification."""
+    return _gate_plan("reelcue",
+                      _reelcue_normalise,
+                      _reelcue_evaluate, d)
+
+
+def reelcue_check(plan):
+    """Validate a :func:`reelcue_plan` dict; findings
+    are re-derived, never trusted."""
+    return _gate_check("reelcue", "a",
+                       _reelcue_evaluate,
+                       reelcue_coverage, plan)
+
+
+def reelcue_report(plan):
+    """Gate result + per-code counts for one piece."""
+    return _gate_report(reelcue_check,
+                        reelcue_text, plan)
+
+
+def reelcue_text(plan):
+    """One-line summary + one line per finding."""
+    return _gate_text("reelcue",
+                      reelcue_check, plan)
+
+
+def reelcue_coverage():
+    """The seven reelcue guarantees, all enforced,
+    plus honest pipeline coverage: the Pen compiles
+    the declared cues itself (kinds, spans, tempo
+    bar/beat grid, hit offsets, overlaps, dialogue
+    ducking, headroom, score gaps, cue-sheet JSON/CSV
+    export, caption coverage); the cue host
+    (bmz404/ReelCue MIT per listing only, licence
+    unverified, contract only), audio rendering and
+    host file write stay outside."""
+    return _gate_coverage(
+        REELCUE_GUARANTEES,
+        [('declared', 'covered',
+          'board, contract-only licence'),
+         ('cues', 'covered',
+          'kinds, spans, gain, fades, key/mode'),
+         ('grid', 'covered',
+          'tempo, bars/beats, hit offsets'),
+         ('overlap', 'covered',
+          'same-kind clashes, score gaps'),
+         ('ducking', 'covered',
+          'dialogue windows, duck depth/timing'),
+         ('headroom', 'covered',
+          'peak estimate, cue-sheet JSON/CSV'),
+         ('captioned', 'covered',
+          'coverage, reading speed, renders')])
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -94760,7 +95716,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      blockingroom=None,
                      camdirector=None,
                      foleychamber=None,
-                     stripboard=None):
+                     stripboard=None,
+                     reelcue=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -97419,6 +98376,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if reelcue is not None:
+        bundle = reelcue
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "reelcue must be a dict with a plan")
+        for finding in reelcue_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "reelcue", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -97558,7 +98528,8 @@ def check_report(board, layers=(), shot_tests=None,
                  blockingroom=None,
                  camdirector=None,
                  foleychamber=None,
-                 stripboard=None) -> dict:
+                 stripboard=None,
+                 reelcue=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -97729,7 +98700,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 blockingroom=blockingroom,
                                 camdirector=camdirector,
                                 foleychamber=foleychamber,
-                                stripboard=stripboard)
+                                stripboard=stripboard,
+                                reelcue=reelcue)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
