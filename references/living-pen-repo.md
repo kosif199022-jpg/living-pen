@@ -4364,3 +4364,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 
 - **Upload:** @@UPLOAD@@
+
+## Audit/refactor run 168 — gate-bundle dispatch collapsed (2026-12-12 ~00:35 +03)
+
+- **Capability:** every-6th-run audit. `check_storyboard`'s 165 copy-pasted uniform gate-bundle blocks (checkin + publish_gate..liveface) collapsed into `_gate_bundle_findings` + `(name, bundle, check)` tables; a new uniform gate is now one table line instead of a copied 12-line block. Behaviour identical (equivalence fingerprint sha256 `a7c411b1…` before/after over 7 gates + empty board + 4 non-bundle errors).
+- **Proof:** audit report sha256 `b25ea99a…` (hidden_files/audit-168/report.json) + 13 regenerated audit/deadcode proofs byte-identical build==skill==program. film_check.py 124,384 -> 122,472 lines (-1,912), 5,060,775 -> 4,981,868 chars; budgets tightened (line 125000->123000, deadcode chars 5.1M->5.0M); top_level_defs 2622, dead 0/dup 0.
+- **Tests:** check_v2 **2371/2371** (was 2368, 3 new audit tests). py_compile clean; demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
