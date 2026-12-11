@@ -1,0 +1,10 @@
+# boardtable boardtable-demo 12.000s 6 shots 2 covers exports markdown,html,word,plain-text ship True captions 100% sha d2e9337ed146dbd4
+shot s-open order 1.0 0.000-2.000 generate approved words 5 wps 2.5 voiceover 0.2+1.6 opening wide
+shot s-walk order 2.0 2.000-4.000 upload approved words 5 wps 2.5 voiceover 0.2+1.6 walk to market
+shot s-hands order 3.0 4.000-6.000 draw approved words 5 wps 2.5 voiceover 0.2+1.6 hands sketching
+shot s-sea order 4.0 6.000-8.000 stock approved words 5 wps 2.5 voiceover 0.2+1.6 sea stock shot
+shot s-face order 5.0 8.000-10.000 generate approved words 5 wps 2.5 voiceover 0.2+1.6 face in window light
+shot s-end order 6.0 10.000-12.000 none none words 0 wps 0.0 voiceover None+None closing card
+cover cover-v vertical 1080.0x1920.0 aspect 0.5625 ok True shot s-open vertical cover
+cover cover-h horizontal 1920.0x1080.0 aspect 1.777778 ok True shot s-face horizontal cover
+missing none draft none spill none covers-missing none exports-missing none

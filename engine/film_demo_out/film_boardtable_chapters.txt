@@ -1,0 +1,7 @@
+shot 0.000 s-open generate approved 2.0s opening wide
+shot 2.000 s-walk upload approved 2.0s walk to market
+shot 4.000 s-hands draw approved 2.0s hands sketching
+shot 6.000 s-sea stock approved 2.0s sea stock shot
+shot 8.000 s-face generate approved 2.0s face in window light
+shot 10.000 s-end none none 2.0s closing card
+shots 6 covers 2 exports 4 approved 5 missing 0 spill 0 captions 100%

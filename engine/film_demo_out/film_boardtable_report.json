@@ -1,0 +1,277 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "boardtable_ready": true,
+    "complete": true,
+    "boardtable_verified": true,
+    "facts": {
+      "rows": 6,
+      "covers": 2,
+      "exports": 4,
+      "approved_assets": 5,
+      "ship_ready": true,
+      "sha256": "d2e9337ed146dbd41acbbc30a27855b6a4a99d82569dec13efaca67f58defdb1"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "table",
+        "dialogue",
+        "assets",
+        "voiceover",
+        "covers",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "table",
+          "status": "covered",
+          "note": "rows tile in order, overlaps block"
+        },
+        {
+          "stage": "dialogue",
+          "status": "covered",
+          "note": "speaking rate measured per row"
+        },
+        {
+          "stage": "assets",
+          "status": "covered",
+          "note": "approved asset required to ship"
+        },
+        {
+          "stage": "voiceover",
+          "status": "covered",
+          "note": "offset plus duration fits the shot"
+        },
+        {
+          "stage": "covers",
+          "status": "covered",
+          "note": "vertical 9:16 and horizontal 16:9"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "format set, captions, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "boardtable: 0 error(s), 0 warning(s), boardtable_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "boardtable-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (Yuuhann1999/agent-storyboard, MIT per reporank listing, 406 stars; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "boardtable-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the timeline",
+        "hint": "caption at least half the timeline",
+        "guarantee": "exports"
+      }
+    ],
+    "waived": [],
+    "boardtable_ready": false,
+    "complete": true,
+    "boardtable_verified": true,
+    "facts": {
+      "rows": 6,
+      "covers": 2,
+      "exports": 4,
+      "approved_assets": 5,
+      "ship_ready": true,
+      "sha256": "e158bf18a597f39b49dcc37b98918a1c596b5d16c29a75aa9e637cd6201dd60a"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "table",
+        "dialogue",
+        "assets",
+        "voiceover",
+        "covers",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "table",
+          "status": "covered",
+          "note": "rows tile in order, overlaps block"
+        },
+        {
+          "stage": "dialogue",
+          "status": "covered",
+          "note": "speaking rate measured per row"
+        },
+        {
+          "stage": "assets",
+          "status": "covered",
+          "note": "approved asset required to ship"
+        },
+        {
+          "stage": "voiceover",
+          "status": "covered",
+          "note": "offset plus duration fits the shot"
+        },
+        {
+          "stage": "covers",
+          "status": "covered",
+          "note": "vertical 9:16 and horizontal 16:9"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "format set, captions, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "boardtable-licence": 1,
+      "boardtable-caption-coverage": 1
+    },
+    "text": "boardtable: 2 error(s), 0 warning(s), boardtable_ready=False — BLOCKED\n[boardtable-licence] licence 'MIT' is not contract-only (Yuuhann1999/agent-storyboard, MIT per reporank listing, 406 stars; house pattern contract-only, host outside, no code or text copied)\n[boardtable-caption-coverage] captions cover only 0% of the timeline"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "boardtable-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled row/cover(s) ['s-open', 's-walk', 's-hands', 's-sea', 's-face', 's-end']",
+        "hint": "label every row and cover",
+        "guarantee": "table"
+      }
+    ],
+    "waived": [],
+    "boardtable_ready": true,
+    "complete": true,
+    "boardtable_verified": true,
+    "facts": {
+      "rows": 6,
+      "covers": 2,
+      "exports": 4,
+      "approved_assets": 5,
+      "ship_ready": true,
+      "sha256": "2d46bce0a69bb5146d3b4cac3c9315bce172e967d1ed9b9b2a269c50e0d0a32f"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "table",
+        "dialogue",
+        "assets",
+        "voiceover",
+        "covers",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "table",
+          "status": "covered",
+          "note": "rows tile in order, overlaps block"
+        },
+        {
+          "stage": "dialogue",
+          "status": "covered",
+          "note": "speaking rate measured per row"
+        },
+        {
+          "stage": "assets",
+          "status": "covered",
+          "note": "approved asset required to ship"
+        },
+        {
+          "stage": "voiceover",
+          "status": "covered",
+          "note": "offset plus duration fits the shot"
+        },
+        {
+          "stage": "covers",
+          "status": "covered",
+          "note": "vertical 9:16 and horizontal 16:9"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "format set, captions, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "boardtable-unlabelled": 1
+    },
+    "text": "boardtable: 0 error(s), 1 warning(s), boardtable_ready=True — SHIPS\n[boardtable-unlabelled] unlabelled row/cover(s) ['s-open', 's-walk', 's-hands', 's-sea', 's-face', 's-end']"
+  },
+  "at_s_open": {
+    "row": {
+      "id": "s-open",
+      "label": "opening wide",
+      "order": 1.0,
+      "description": "wide shot of the harbour at dawn",
+      "dialogue": "the harbour wakes at dawn",
+      "notes": "pacing beat 1",
+      "method": "generate",
+      "asset_status": "approved",
+      "start_s": 0.0,
+      "end_s": 2.0,
+      "duration_s": 2.0,
+      "voiceover_offset_s": 0.2,
+      "voiceover_duration_s": 1.6,
+      "dialogue_words": 5,
+      "speaking_wps": 2.5
+    },
+    "covers": [
+      {
+        "id": "cover-v",
+        "label": "vertical cover",
+        "orientation": "vertical",
+        "width": 1080.0,
+        "height": 1920.0,
+        "aspect": 0.5625,
+        "aspect_ok": true,
+        "shot": "s-open"
+      }
+    ],
+    "exports": [
+      "markdown",
+      "html",
+      "word",
+      "plain-text"
+    ]
+  }
+}

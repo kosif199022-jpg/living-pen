@@ -1,0 +1,8 @@
+shot,order,start_s,duration_s,method,asset_status,dialogue_words,speaking_wps
+s-open,1.0,0.0,2.0,generate,approved,5,2.5
+s-walk,2.0,2.0,2.0,upload,approved,5,2.5
+s-hands,3.0,4.0,2.0,draw,approved,5,2.5
+s-sea,4.0,6.0,2.0,stock,approved,5,2.5
+s-face,5.0,8.0,2.0,generate,approved,5,2.5
+s-end,6.0,10.0,2.0,none,none,0,0.0
+total,6,2,4,5,0,0,True
