@@ -1808,6 +1808,17 @@ __all__ = [
     "tooncraft_report",
     "tooncraft_text",
     "tooncraft_coverage",
+    "subdub_compile",
+    "subdub_at",
+    "subdub_png_bytes",
+    "subdub_svg_text",
+    "subdub_chapters_text",
+    "subdub_manifest_text",
+    "subdub_plan",
+    "subdub_check",
+    "subdub_report",
+    "subdub_text",
+    "subdub_coverage",
     "A11YTARGET_GUARANTEES",
     "CLICKBLOCK_GUARANTEES",
     "FOCUSZONE_GUARANTEES",
@@ -72544,6 +72555,1019 @@ def tooncraft_coverage():
 
 
 
+# --- Subdub language-first subtitle/dub panel gate
+# (notivn/AIEVv2, licence unverified => contract
+# only) ---------------------------------------------
+# Declared source segments, target-language subtitle
+# cues, dub takes and non-coder panel decisions
+# compiled for real: reading speed, line wrap, cue
+# timing fit, dub stretch, panel ship list. The
+# AIEVv2 host stays outside the Pen; no code copied,
+# nothing claimed written to a host file, and a
+# claimed non-contract licence blocks.
+SUBDUB_GUARANTEES = (
+    ("declared", "board named and licence "
+     "contract-only (AIEVv2 licence unverified, "
+     "MIT per article only; host stays outside, "
+     "no code copied)"),
+    ("tracked", "source segments and subtitle cues "
+     "carry id, span, label and text; duplicates "
+     "and unlabelled entries named"),
+    ("subtitled", "per-cue chars-per-second vs cap, "
+     "greedy line wrap vs line length/count caps, "
+     "and timing fit vs the source span measured; "
+     "unknown segments and outside cues block"),
+    ("dubbed", "dub take duration vs cue slot: fit "
+     "ratio, required speed-up/slow-down percent "
+     "and out-of-tolerance takes measured"),
+    ("panelled", "panel decisions approve/edit/"
+     "reject/pending summarised; only approved or "
+     "edited cues ship, with final text; unknown "
+     "decision targets block"),
+    ("captioned", "caption coverage of the "
+     "timeline and reading speed measured; "
+     "captions under half the timeline block"),
+    ("rendered", "contact sheet, SVG timeline, "
+     "chapters and manifest compiled "
+     "deterministically and hashed; tampered "
+     "blocks"),
+)
+SUBDUB_STATUSES = ("completed", "failed")
+SUBDUB_DECISIONS = ("approve", "edit", "reject",
+                    "pending")
+SUBDUB_MAX_ITEMS = 65536
+
+
+def _subdub_num(value, what):
+    out = _gate_num_strict(value)
+    if out is None or out != out or out in (
+            float("inf"), float("-inf")):
+        raise ValueError("%s must be a finite number" % what)
+    return out
+
+
+def _subdub_wrap(text, max_chars):
+    lines, current = [], ""
+    for word in str(text).split():
+        trial = word if not current else \
+            current + " " + word
+        if len(trial) <= max_chars or not current:
+            current = trial
+        else:
+            lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+    return lines or [""]
+
+
+def subdub_compile(title, segments, cues, duration_s,
+                   takes=None, decisions=None,
+                   captions=None, source_lang="ar",
+                   target_lang="en", max_cps=20.0,
+                   max_line_chars=42, max_lines=2,
+                   dub_tolerance=0.15):
+    """Compile a subtitle/dub panel contract.
+
+    Unlike subalign (matches heard words against cue
+    text), caption_qa (parses caption files),
+    word_caption (builds cues from word timings),
+    retake (splices voice takes) and talkingcut/
+    silencecut (cut timelines), this gate starts
+    language-first from declared source segments
+    [{id, start_s, end_s, label, text}], declared
+    target-language cues [{id, segment, text, label,
+    start_s, end_s}] (span defaults to the source
+    segment), declared dub takes [{id, cue,
+    duration_s, voice}] and declared panel decisions
+    [{cue, decision, text, reviewer}] where decision
+    is approve/edit/reject/pending and edit carries
+    replacement text. It computes per-cue reading
+    speed, line wrap, timing fit vs the source span,
+    dub fit ratio and required speed change, the
+    panel summary and the shipped cue list (approved
+    and edited only). Unknown references are recorded
+    for the gate to block, never silently dropped.
+    Structural problems raise."""
+    title = str(title or "").strip()
+    if not title:
+        raise ValueError("subdub title required")
+    duration = _subdub_num(duration_s, "duration_s")
+    max_cps = _subdub_num(max_cps, "max_cps")
+    max_line_chars = int(_subdub_num(
+        max_line_chars, "max_line_chars"))
+    max_lines = int(_subdub_num(max_lines, "max_lines"))
+    dub_tolerance = _subdub_num(dub_tolerance,
+                                "dub_tolerance")
+    if min(duration, max_cps) <= 0 \
+            or max_line_chars < 1 or max_lines < 1 \
+            or not 0.0 <= dub_tolerance < 1.0:
+        raise ValueError("duration/caps > 0, "
+                         "tolerance in 0..1")
+    for name, value in (("segments", segments),
+                        ("cues", cues),
+                        ("takes", takes),
+                        ("decisions", decisions)):
+        if value is not None and (
+                not isinstance(value, (list, tuple))
+                or len(value) > SUBDUB_MAX_ITEMS):
+            raise ValueError("%s must be a list" % name)
+
+    def span_of(raw, what):
+        start = _subdub_num(raw.get("start_s"),
+                            what + " start_s")
+        end = _subdub_num(raw.get("end_s"),
+                          what + " end_s")
+        if end <= start:
+            raise ValueError(what + " span invalid")
+        return start, end
+
+    parsed_segments, seen, duplicate_segments = [], set(), []
+    for raw in segments or []:
+        if not isinstance(raw, dict):
+            raise ValueError("segment must be a dict")
+        sid = str(raw.get("id") or "").strip()
+        if not sid:
+            raise ValueError("segment id required")
+        if sid in seen and sid not in duplicate_segments:
+            duplicate_segments.append(sid)
+        seen.add(sid)
+        start, end = span_of(raw, "segment")
+        parsed_segments.append({
+            "id": sid,
+            "label": str(raw.get("label") or "").strip(),
+            "text": str(raw.get("text") or "").strip(),
+            "start_s": round(start, 6),
+            "end_s": round(end, 6),
+            "outside": start < 0 or end > duration})
+    segment_by_id = {}
+    for seg in parsed_segments:
+        segment_by_id.setdefault(seg["id"], seg)
+
+    panel, unknown_decisions, bad_decisions = {}, [], []
+    for raw in decisions or []:
+        if not isinstance(raw, dict):
+            raise ValueError("decision must be a dict")
+        cue_id = str(raw.get("cue") or "").strip()
+        verdict = str(raw.get("decision")
+                      or "").strip().lower()
+        if verdict not in SUBDUB_DECISIONS:
+            if cue_id not in bad_decisions:
+                bad_decisions.append(cue_id or "?")
+            continue
+        panel[cue_id] = {
+            "decision": verdict,
+            "text": str(raw.get("text") or "").strip(),
+            "reviewer": str(raw.get("reviewer")
+                            or "").strip()}
+
+    parsed_cues, seen, duplicate_cues = [], set(), []
+    unknown_segments = []
+    for raw in cues or []:
+        if not isinstance(raw, dict):
+            raise ValueError("cue must be a dict")
+        cid = str(raw.get("id") or "").strip()
+        if not cid:
+            raise ValueError("cue id required")
+        if cid in seen and cid not in duplicate_cues:
+            duplicate_cues.append(cid)
+        seen.add(cid)
+        text = str(raw.get("text") or "").strip()
+        if not text:
+            raise ValueError("cue text required")
+        seg_id = str(raw.get("segment") or "").strip()
+        seg = segment_by_id.get(seg_id)
+        if seg is None and cid not in unknown_segments:
+            unknown_segments.append(cid)
+        if raw.get("start_s") is None \
+                and raw.get("end_s") is None:
+            if seg is None:
+                raise ValueError(
+                    "cue %s needs a span or a known "
+                    "segment" % cid)
+            start, end = seg["start_s"], seg["end_s"]
+        else:
+            start, end = span_of(raw, "cue")
+        verdict = panel.get(cid, {"decision": "pending",
+                                  "text": "",
+                                  "reviewer": ""})
+        final_text = verdict["text"] \
+            if verdict["decision"] == "edit" \
+            and verdict["text"] else text
+        slot = end - start
+        wrapped = _subdub_wrap(final_text,
+                               max_line_chars)
+        parsed_cues.append({
+            "id": cid, "segment": seg_id,
+            "label": str(raw.get("label")
+                         or "").strip(),
+            "text": text, "final_text": final_text,
+            "start_s": round(start, 6),
+            "end_s": round(end, 6),
+            "slot_s": round(slot, 6),
+            "outside": start < 0 or end > duration,
+            "chars": len(final_text),
+            "cps": round(len(final_text) / slot, 6),
+            "lines": wrapped,
+            "line_count": len(wrapped),
+            "longest_line": max(
+                len(line) for line in wrapped),
+            "start_offset_s": None if seg is None
+            else round(start - seg["start_s"], 6),
+            "end_offset_s": None if seg is None
+            else round(end - seg["end_s"], 6),
+            "decision": verdict["decision"],
+            "reviewer": verdict["reviewer"],
+            "ships": verdict["decision"]
+            in ("approve", "edit")})
+    cue_by_id = {}
+    for cue in parsed_cues:
+        cue_by_id.setdefault(cue["id"], cue)
+    for cue_id in panel:
+        if cue_id not in cue_by_id \
+                and cue_id not in unknown_decisions:
+            unknown_decisions.append(cue_id)
+
+    parsed_takes, seen, duplicate_takes = [], set(), []
+    unknown_takes = []
+    take_by_cue = {}
+    for raw in takes or []:
+        if not isinstance(raw, dict):
+            raise ValueError("take must be a dict")
+        tid = str(raw.get("id") or "").strip()
+        if not tid:
+            raise ValueError("take id required")
+        if tid in seen and tid not in duplicate_takes:
+            duplicate_takes.append(tid)
+        seen.add(tid)
+        cue_id = str(raw.get("cue") or "").strip()
+        take_s = _subdub_num(raw.get("duration_s"),
+                             "take duration_s")
+        if take_s <= 0:
+            raise ValueError("take duration_s > 0")
+        cue = cue_by_id.get(cue_id)
+        if cue is None and tid not in unknown_takes:
+            unknown_takes.append(tid)
+        ratio = None if cue is None else \
+            take_s / cue["slot_s"]
+        entry = {
+            "id": tid, "cue": cue_id,
+            "voice": str(raw.get("voice")
+                         or "").strip(),
+            "duration_s": round(take_s, 6),
+            "slot_s": None if cue is None
+            else cue["slot_s"],
+            "fit_ratio": None if ratio is None
+            else round(ratio, 6),
+            "speed_pct": None if ratio is None
+            else round((ratio - 1.0) * 100.0, 6),
+            "out_of_tolerance": bool(
+                ratio is not None
+                and abs(ratio - 1.0) > dub_tolerance)}
+        parsed_takes.append(entry)
+        take_by_cue.setdefault(cue_id, entry)
+    for cue in parsed_cues:
+        take = take_by_cue.get(cue["id"])
+        cue["dub"] = None if take is None else {
+            "take": take["id"], "voice": take["voice"],
+            "fit_ratio": take["fit_ratio"],
+            "speed_pct": take["speed_pct"],
+            "out_of_tolerance":
+                take["out_of_tolerance"]}
+
+    starts = [c["start_s"] for c in parsed_cues]
+    out_of_order = sum(1 for a, b in zip(starts, starts[1:])
+                       if b < a)
+    duplicate_starts = len(starts) - len(set(starts))
+    overlaps, gaps = [], []
+    ordered = sorted(parsed_cues,
+                     key=lambda c: c["start_s"])
+    for prev, nxt in zip(ordered, ordered[1:]):
+        if nxt["start_s"] < prev["end_s"] - 1e-9:
+            overlaps.append([prev["id"], nxt["id"],
+                             round(prev["end_s"]
+                                   - nxt["start_s"], 6)])
+        elif nxt["start_s"] > prev["end_s"] + 1e-9:
+            gaps.append([prev["id"], nxt["id"],
+                         round(nxt["start_s"]
+                               - prev["end_s"], 6)])
+    shipped = [c for c in ordered if c["ships"]]
+    panel_counts = {name: sum(
+        1 for c in parsed_cues
+        if c["decision"] == name)
+        for name in SUBDUB_DECISIONS}
+    covered_segments = sorted(
+        {c["segment"] for c in shipped
+         if c["segment"] in segment_by_id})
+    cursor_t = shipped_covered = 0.0
+    for cue in shipped:
+        if cue["end_s"] > cursor_t:
+            shipped_covered += cue["end_s"] - max(
+                cursor_t, cue["start_s"])
+            cursor_t = cue["end_s"]
+    caption_spans = []
+    for raw in captions or []:
+        if not isinstance(raw, dict):
+            raise ValueError("caption must be a dict")
+        start, end = span_of(raw, "caption")
+        if start < 0 or end > duration:
+            raise ValueError("caption span invalid")
+        caption_spans.append({
+            "start_s": round(start, 6),
+            "end_s": round(end, 6),
+            "text": str(raw.get("text") or "").strip()})
+    cursor_t = covered = 0.0
+    for cap_item in sorted(caption_spans,
+                           key=lambda c: c["start_s"]):
+        if cap_item["end_s"] > cursor_t:
+            covered += cap_item["end_s"] - max(
+                cursor_t, cap_item["start_s"])
+            cursor_t = cap_item["end_s"]
+    fast_captions = [
+        c["text"][:24] for c in caption_spans
+        if c["text"] and len(c["text"].split())
+        / max(c["end_s"] - c["start_s"], 1e-9) > 4.0]
+    out = {
+        "title": title, "duration_s": round(duration, 6),
+        "source_lang": str(source_lang or "").strip(),
+        "target_lang": str(target_lang or "").strip(),
+        "max_cps": max_cps,
+        "max_line_chars": max_line_chars,
+        "max_lines": max_lines,
+        "dub_tolerance": dub_tolerance,
+        "segments": parsed_segments,
+        "cues": parsed_cues,
+        "takes": parsed_takes,
+        "captions": caption_spans,
+        "shipped": [{
+            "id": c["id"], "segment": c["segment"],
+            "start_s": c["start_s"],
+            "end_s": c["end_s"],
+            "text": c["final_text"],
+            "decision": c["decision"]}
+            for c in shipped],
+        "stats": {
+            "segments": len(parsed_segments),
+            "cues": len(parsed_cues),
+            "takes": len(parsed_takes),
+            "shipped": len(shipped),
+            "panel": panel_counts,
+            "covered_segments": covered_segments,
+            "uncovered_segments": sorted(
+                s["id"] for s in parsed_segments
+                if s["id"] not in covered_segments),
+            "source_coverage": round(
+                len(covered_segments)
+                / max(len(parsed_segments), 1), 6),
+            "shipped_coverage": round(
+                shipped_covered / duration, 6),
+            "max_cps_seen": round(max(
+                [c["cps"] for c in parsed_cues]
+                or [0.0]), 6),
+            "fast_reading": [c["id"]
+                             for c in parsed_cues
+                             if c["cps"] > max_cps],
+            "long_lines": [c["id"]
+                           for c in parsed_cues
+                           if c["longest_line"]
+                           > max_line_chars
+                           or c["line_count"]
+                           > max_lines],
+            "early_cues": [c["id"]
+                           for c in parsed_cues
+                           if c["start_offset_s"]
+                           is not None
+                           and c["start_offset_s"]
+                           < -0.001],
+            "late_cues": [c["id"]
+                          for c in parsed_cues
+                          if c["end_offset_s"]
+                          is not None
+                          and c["end_offset_s"] > 0.001],
+            "overlaps": overlaps, "gaps": gaps,
+            "dub_stretch": [t["id"]
+                            for t in parsed_takes
+                            if t["out_of_tolerance"]],
+            "missing_dub": [c["id"]
+                            for c in shipped
+                            if c["dub"] is None],
+            "pending": [c["id"] for c in parsed_cues
+                        if c["decision"] == "pending"],
+            "rejected": [c["id"] for c in parsed_cues
+                         if c["decision"] == "reject"],
+            "unknown_segments": unknown_segments,
+            "unknown_decisions": sorted(
+                unknown_decisions),
+            "bad_decisions": sorted(bad_decisions),
+            "unknown_takes": unknown_takes,
+            "outside_segments": [
+                s["id"] for s in parsed_segments
+                if s["outside"]],
+            "outside_cues": [c["id"]
+                             for c in parsed_cues
+                             if c["outside"]],
+            "duplicate_segments": duplicate_segments,
+            "duplicate_cues": duplicate_cues,
+            "duplicate_takes": duplicate_takes,
+            "unlabelled_segments": [
+                s["id"] for s in parsed_segments
+                if not s["label"]],
+            "unlabelled_cues": [
+                c["id"] for c in parsed_cues
+                if not c["label"]],
+            "captions": len(caption_spans),
+            "caption_coverage": round(
+                covered / duration, 6),
+            "fast_captions": fast_captions,
+            "duplicate_starts": duplicate_starts,
+            "out_of_order": out_of_order,
+            "no_segments": not parsed_segments,
+            "no_cues": not parsed_cues,
+            "no_shipped": not shipped}}
+    import hashlib as _hashlib
+    import json as _json
+    out["sha256"] = _hashlib.sha256(_json.dumps(
+        out, sort_keys=True,
+        separators=(",", ":")).encode()).hexdigest()
+    return out
+
+
+def subdub_at(title, segments, cues, duration_s,
+              time_s, **kwargs):
+    """Shipped cue active at one time (or None in a
+    gap); out-of-range times are refused."""
+    req = subdub_compile(title, segments, cues,
+                         duration_s, **kwargs)
+    t = _subdub_num(time_s, "time")
+    if t < 0 or t >= req["duration_s"]:
+        raise ValueError("time %ss outside 0..%ss"
+                         % (t, req["duration_s"]))
+    active = None
+    for cue in req["cues"]:
+        if cue["ships"] and cue["start_s"] <= t \
+                < cue["end_s"]:
+            active = cue
+            break
+    return {"t": round(t, 6),
+            "cue": None if active is None
+            else active["id"],
+            "segment": None if active is None
+            else active["segment"],
+            "text": None if active is None
+            else active["final_text"],
+            "decision": None if active is None
+            else active["decision"],
+            "dub": None if active is None
+            else active["dub"]}
+
+
+def subdub_chapters_text(title, segments, cues,
+                         duration_s, **kwargs):
+    """One chapter line per shipped cue."""
+    req = subdub_compile(title, segments, cues,
+                         duration_s, **kwargs)
+    lines = [
+        "cue %.3f..%.3f %s [%s] %s"
+        % (c["start_s"], c["end_s"], c["id"],
+           c["decision"], c["text"])
+        for c in req["shipped"]]
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+def subdub_manifest_text(title, segments, cues,
+                         duration_s, **kwargs):
+    """Subtitle/dub panel compile manifest."""
+    req = subdub_compile(title, segments, cues,
+                         duration_s, **kwargs)
+    st = req["stats"]
+    lines = ["# subdub %s %.3fs %s->%s %d segments "
+             "%d cues %d takes shipped %d panel %s "
+             "source %.0f%% captions %.0f%% sha %s"
+             % (req["title"], req["duration_s"],
+                req["source_lang"], req["target_lang"],
+                st["segments"], st["cues"], st["takes"],
+                st["shipped"], st["panel"],
+                100 * st["source_coverage"],
+                100 * st["caption_coverage"],
+                req["sha256"][:16])]
+    for seg in req["segments"]:
+        lines.append(
+            "segment %s %.3f..%.3f %s %s"
+            % (seg["id"], seg["start_s"], seg["end_s"],
+               seg["label"], seg["text"]))
+    for cue in req["cues"]:
+        lines.append(
+            "cue %s segment %s %.3f..%.3f cps %.1f "
+            "lines %d longest %d decision %s ships %s "
+            "dub %s final %s"
+            % (cue["id"], cue["segment"],
+               cue["start_s"], cue["end_s"], cue["cps"],
+               cue["line_count"], cue["longest_line"],
+               cue["decision"], cue["ships"],
+               cue["dub"], cue["final_text"]))
+    for take in req["takes"]:
+        lines.append(
+            "take %s cue %s voice %s %.3fs slot %s "
+            "ratio %s speed %s%% stretch %s"
+            % (take["id"], take["cue"], take["voice"],
+               take["duration_s"], take["slot_s"],
+               take["fit_ratio"], take["speed_pct"],
+               take["out_of_tolerance"]))
+    for cap_item in req["captions"]:
+        lines.append("caption %.3f..%.3f %s"
+                     % (cap_item["start_s"],
+                        cap_item["end_s"],
+                        cap_item["text"]))
+    lines.append(
+        "uncovered %s pending %s rejected %s "
+        "fast-reading %s dub-stretch %s overlaps %s"
+        % (st["uncovered_segments"], st["pending"],
+           st["rejected"], st["fast_reading"],
+           st["dub_stretch"], st["overlaps"]))
+    return "\n".join(lines) + "\n"
+
+
+def subdub_png_bytes(title, segments, cues,
+                     duration_s, **kwargs):
+    """Contact sheet: segment/cue/dub/panel rows."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = subdub_compile(title, segments, cues,
+                         duration_s, **kwargs)
+    st = req["stats"]
+    img = Image.new("RGB", (1100, 640), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    draw.text((30, 20),
+              "subdub %s: %s->%s %d segments %d cues "
+              "%d takes shipped %d panel %s"
+              % (req["title"], req["source_lang"],
+                 req["target_lang"], st["segments"],
+                 st["cues"], st["takes"], st["shipped"],
+                 st["panel"]),
+              fill=(240, 240, 245))
+    total = max(req["duration_s"], 1e-9)
+
+    def x_of(t):
+        return 130 + t / total * 920
+
+    rows = (("source", 70, (95, 209, 201)),
+            ("subtitle", 150, (150, 190, 255)),
+            ("dub", 230, (232, 179, 75)),
+            ("panel", 310, (120, 220, 140)),
+            ("caption", 390, (200, 120, 220)))
+    for name, y, _colour in rows:
+        draw.text((30, y + 8), name,
+                  fill=(180, 180, 195))
+        draw.line([130, y + 18, 1050, y + 18],
+                  fill=(70, 76, 96))
+    for seg in req["segments"]:
+        draw.rectangle(
+            [x_of(seg["start_s"]), 70,
+             x_of(seg["end_s"]), 106],
+            outline=(95, 209, 201), width=2)
+        draw.text((x_of(seg["start_s"]) + 4, 74),
+                  seg["id"] + " " + seg["label"][:14],
+                  fill=(180, 240, 230))
+        draw.text((x_of(seg["start_s"]) + 4, 90),
+                  seg["text"][:24],
+                  fill=(150, 200, 195))
+    decision_colour = {
+        "approve": (120, 220, 140),
+        "edit": (95, 209, 201),
+        "reject": (240, 140, 140),
+        "pending": (232, 179, 75)}
+    for cue in req["cues"]:
+        colour = decision_colour[cue["decision"]]
+        draw.rectangle(
+            [x_of(cue["start_s"]), 150,
+             x_of(cue["end_s"]), 196],
+            outline=(150, 190, 255), width=2)
+        draw.text((x_of(cue["start_s"]) + 4, 154),
+                  cue["id"] + " %.1fcps" % cue["cps"],
+                  fill=(190, 215, 255))
+        for li, line in enumerate(cue["lines"][:2]):
+            draw.text((x_of(cue["start_s"]) + 4,
+                       168 + li * 13), line[:30],
+                       fill=(170, 195, 240))
+        draw.rectangle(
+            [x_of(cue["start_s"]), 310,
+             x_of(cue["end_s"]), 340],
+            fill=colour)
+        draw.text((x_of(cue["start_s"]) + 4, 318),
+                  cue["decision"],
+                  fill=(20, 24, 32))
+        if cue["dub"] is not None:
+            draw.rectangle(
+                [x_of(cue["start_s"]), 230,
+                 x_of(cue["end_s"]), 266],
+                outline=(232, 179, 75), width=2)
+            draw.text(
+                (x_of(cue["start_s"]) + 4, 234),
+                "%s %.2fx %+.0f%%"
+                % (cue["dub"]["voice"],
+                   cue["dub"]["fit_ratio"],
+                   cue["dub"]["speed_pct"]),
+                fill=(245, 215, 160))
+    for cap_item in req["captions"]:
+        draw.rectangle(
+            [x_of(cap_item["start_s"]), 390,
+             x_of(cap_item["end_s"]), 420],
+            outline=(200, 120, 220), width=1)
+        draw.text((x_of(cap_item["start_s"]) + 4, 398),
+                  cap_item["text"][:28],
+                  fill=(225, 190, 245))
+    lines = [
+        "source coverage %.0f%% shipped coverage "
+        "%.0f%% captions %.0f%% max cps %.1f"
+        % (100 * st["source_coverage"],
+           100 * st["shipped_coverage"],
+           100 * st["caption_coverage"],
+           st["max_cps_seen"]),
+        "pending %s rejected %s uncovered %s "
+        "dub-stretch %s"
+        % (st["pending"] or "none",
+           st["rejected"] or "none",
+           st["uncovered_segments"] or "none",
+           st["dub_stretch"] or "none"),
+        "rows = source / subtitle / dub / panel / "
+        "caption; green approve, teal edit",
+        "subdub sha %s" % req["sha256"][:16]]
+    y = 470
+    for line in lines:
+        draw.text((90, y), line, fill=(180, 240, 200))
+        y += 26
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def subdub_svg_text(title, segments, cues,
+                    duration_s, **kwargs):
+    """Subtitle/dub timeline as SVG."""
+    req = subdub_compile(title, segments, cues,
+                         duration_s, **kwargs)
+    st = req["stats"]
+    total = max(req["duration_s"], 1e-9)
+    parts = ['<svg xmlns="http://www.w3.org/2000/svg" '
+             'width="960" height="420">',
+             '<rect width="100%" height="100%" '
+             'fill="#181820"/>']
+    rows = (("source", 40, "#5fd1c9"),
+            ("subtitle", 120, "#96beff"),
+            ("dub", 200, "#e8b34b"),
+            ("panel", 280, "#78dc8c"))
+    for name, y, _colour in rows:
+        parts.append(
+            '<text x="20" y="%d" fill="#b4b4c3" '
+            'font-size="12">%s</text>' % (y + 16, name))
+
+    def x_of(t):
+        return 120 + t / total * 800
+
+    for seg in req["segments"]:
+        parts.append(
+            '<rect x="%.1f" y="40" width="%.1f" '
+            'height="36" fill="none" stroke="#5fd1c9"/>'
+            '<text x="%.1f" y="62" fill="#b4f0e6" '
+            'font-size="11">%s %s</text>'
+            % (x_of(seg["start_s"]),
+               x_of(seg["end_s"]) - x_of(seg["start_s"]),
+               x_of(seg["start_s"]) + 4, seg["id"],
+               seg["label"]))
+    for cue in req["cues"]:
+        parts.append(
+            '<rect x="%.1f" y="120" width="%.1f" '
+            'height="44" fill="none" stroke="#96beff"/>'
+            '<text x="%.1f" y="138" fill="#c3d9ff" '
+            'font-size="11">%s %.1fcps %s</text>'
+            '<rect x="%.1f" y="280" width="%.1f" '
+            'height="28" fill="#78dc8c"/>'
+            '<text x="%.1f" y="298" fill="#142018" '
+            'font-size="11">%s</text>'
+            % (x_of(cue["start_s"]),
+               x_of(cue["end_s"]) - x_of(cue["start_s"]),
+               x_of(cue["start_s"]) + 4, cue["id"],
+               cue["cps"], cue["final_text"][:26],
+               x_of(cue["start_s"]),
+               x_of(cue["end_s"]) - x_of(cue["start_s"]),
+               x_of(cue["start_s"]) + 4,
+               cue["decision"]))
+        if cue["dub"] is not None:
+            parts.append(
+                '<rect x="%.1f" y="200" width="%.1f" '
+                'height="36" fill="none" '
+                'stroke="#e8b34b"/><text x="%.1f" '
+                'y="222" fill="#f5d7a0" '
+                'font-size="11">%s %.2fx</text>'
+                % (x_of(cue["start_s"]),
+                   x_of(cue["end_s"])
+                   - x_of(cue["start_s"]),
+                   x_of(cue["start_s"]) + 4,
+                   cue["dub"]["voice"],
+                   cue["dub"]["fit_ratio"]))
+    parts.append(
+        '<text x="40" y="395" fill="#b4b4c3" '
+        'font-size="13">subdub %s: %d segments, %d '
+        'cues, %d takes, shipped %d, panel %s, '
+        'captions %.0f%%</text>'
+        % (req["title"], st["segments"], st["cues"],
+           st["takes"], st["shipped"], st["panel"],
+           100 * st["caption_coverage"]))
+    parts.append("</svg>")
+    return "\n".join(parts) + "\n"
+
+
+def _subdub_kwargs(d):
+    return {"takes": d.get("takes"),
+            "decisions": d.get("decisions"),
+            "captions": d.get("captions"),
+            "source_lang": d.get("source_lang", "ar"),
+            "target_lang": d.get("target_lang", "en"),
+            "max_cps": d.get("max_cps", 20.0),
+            "max_line_chars": d.get("max_line_chars", 42),
+            "max_lines": d.get("max_lines", 2),
+            "dub_tolerance": d.get("dub_tolerance",
+                                   0.15)}
+
+
+def _subdub_raw_findings(d):
+    findings = []
+    add = _gate_finding_adder_declared(findings)
+    board = d.get("board") if isinstance(d, dict) else None
+    if not isinstance(board, dict) \
+            or not str(board.get("name") or "").strip():
+        add("subdub-board-undeclared", "error",
+            "board name not declared",
+            "declare board {name}")
+    licence = str(d.get("licence") or "").strip().lower()
+    if licence != "contract-only":
+        add("subdub-licence", "error",
+            "licence %r is not contract-only (AIEVv2 "
+            "licence unverified; host outside, no "
+            "code copied)" % (d.get("licence"),),
+            "declare contract-only; no code copied")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = subdub_compile(
+            d.get("title"), d.get("segments"),
+            d.get("cues"), d.get("duration_s"),
+            **_subdub_kwargs(d))
+    except (ValueError, TypeError) as exc:
+        add("subdub-invalid-input", "error", str(exc),
+            "declare segments/cues the compiler "
+            "can hold", "tracked")
+        proof = None
+    if proof is not None:
+        st = proof["stats"]
+        facts = {"segments": st["segments"],
+                 "cues": st["cues"],
+                 "takes": st["takes"],
+                 "shipped": st["shipped"],
+                 "panel": st["panel"],
+                 "sha256": proof["sha256"]}
+        if st["no_segments"]:
+            add("subdub-no-segments", "error",
+                "no source segments declared",
+                "declare the source segments",
+                "tracked")
+        if st["no_cues"]:
+            add("subdub-no-cues", "error",
+                "no subtitle cues declared",
+                "declare at least one cue",
+                "subtitled")
+        if st["duplicate_segments"] \
+                or st["duplicate_cues"] \
+                or st["duplicate_takes"]:
+            add("subdub-duplicate-id", "error",
+                "duplicate id(s) segments %s cues %s "
+                "takes %s"
+                % (st["duplicate_segments"],
+                   st["duplicate_cues"],
+                   st["duplicate_takes"]),
+                "one id per segment, cue and take",
+                "tracked")
+        if st["outside_segments"] or st["outside_cues"]:
+            add("subdub-outside", "error",
+                "segment(s) %s cue(s) %s outside the "
+                "timeline"
+                % (st["outside_segments"],
+                   st["outside_cues"]),
+                "keep spans inside the duration",
+                "subtitled")
+        if st["unknown_segments"]:
+            add("subdub-unknown-segment", "error",
+                "cue(s) %s name an unknown segment"
+                % (st["unknown_segments"],),
+                "bind cues to declared segments",
+                "subtitled")
+        if st["unknown_decisions"] \
+                or st["bad_decisions"] \
+                or st["unknown_takes"]:
+            add("subdub-unknown-decision", "error",
+                "decision(s) for unknown cue(s) %s, "
+                "bad decision(s) %s, take(s) for "
+                "unknown cue(s) %s"
+                % (st["unknown_decisions"],
+                   st["bad_decisions"],
+                   st["unknown_takes"]),
+                "decide and dub only declared cues "
+                "with approve/edit/reject/pending",
+                "panelled")
+        if st["no_shipped"] and not st["no_cues"]:
+            add("subdub-no-shipped", "error",
+                "no cue approved or edited by the "
+                "panel",
+                "approve or edit at least one cue",
+                "panelled")
+        if st["caption_coverage"] < 0.5:
+            add("subdub-caption-coverage", "error",
+                "captions cover only %.0f%% of the "
+                "timeline"
+                % (100 * st["caption_coverage"]),
+                "caption at least half the timeline",
+                "captioned")
+        if st["unlabelled_segments"] \
+                or st["unlabelled_cues"]:
+            add("subdub-unlabelled", "warning",
+                "unlabelled segment(s) %s cue(s) %s"
+                % (st["unlabelled_segments"],
+                   st["unlabelled_cues"]),
+                "label every segment and cue",
+                "tracked")
+        if st["fast_reading"]:
+            add("subdub-fast-reading", "warning",
+                "cue(s) %s over %.0f chars/s"
+                % (st["fast_reading"],
+                   proof["max_cps"]),
+                "shorten text or widen the slot",
+                "subtitled")
+        if st["long_lines"]:
+            add("subdub-long-line", "warning",
+                "cue(s) %s wrap past %d chars x %d "
+                "lines"
+                % (st["long_lines"],
+                   proof["max_line_chars"],
+                   proof["max_lines"]),
+                "split or shorten the cue text",
+                "subtitled")
+        if st["dub_stretch"]:
+            add("subdub-dub-stretch", "warning",
+                "take(s) %s outside dub tolerance "
+                "%.0f%%"
+                % (st["dub_stretch"],
+                   100 * proof["dub_tolerance"]),
+                "re-record or retime the take",
+                "dubbed")
+        if st["missing_dub"]:
+            add("subdub-missing-dub", "warning",
+                "shipped cue(s) %s have no dub take"
+                % (st["missing_dub"],),
+                "declare a dub take per shipped cue",
+                "dubbed")
+        if st["pending"]:
+            add("subdub-pending", "warning",
+                "cue(s) %s still pending panel "
+                "decision" % (st["pending"],),
+                "decide every cue in the panel",
+                "panelled")
+        if st["rejected"]:
+            add("subdub-rejected", "warning",
+                "cue(s) %s rejected by the panel "
+                "(not shipped)" % (st["rejected"],),
+                "replace rejected cues or accept "
+                "the gap", "panelled")
+        if st["uncovered_segments"]:
+            add("subdub-uncovered", "warning",
+                "segment(s) %s have no shipped cue"
+                % (st["uncovered_segments"],),
+                "ship a cue for every segment",
+                "panelled")
+        if st["overlaps"]:
+            add("subdub-overlap", "warning",
+                "overlapping cue pair(s) %s"
+                % (st["overlaps"],),
+                "separate overlapping cues",
+                "subtitled")
+        if st["fast_captions"]:
+            add("subdub-fast-caption", "warning",
+                "caption(s) over 4 words/s: %s"
+                % (st["fast_captions"],),
+                "slow captions to reading speed",
+                "captioned")
+        if st["out_of_order"]:
+            add("subdub-out-of-order", "warning",
+                "%d cue(s) out of time order"
+                % st["out_of_order"],
+                "sort the cue list", "subtitled")
+        if st["duplicate_starts"]:
+            add("subdub-duplicate-start", "warning",
+                "%d duplicate cue start(s)"
+                % st["duplicate_starts"],
+                "one cue per start", "subtitled")
+        if complete:
+            if rendered != proof:
+                add("subdub-rendered-mismatch", "error",
+                    "rendered subdub compile differs "
+                    "from subdub_compile output",
+                    "ship subdub_compile(...) "
+                    "verbatim", "rendered")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in SUBDUB_STATUSES:
+        add("subdub-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed", "declared")
+    elif status == "failed":
+        add("subdub-output-failed", "error",
+            "subdub marked failed",
+            "recompile the panel; do not ship",
+            "declared")
+    return findings, complete, verified, facts
+
+
+def _subdub_apply_accepted(raw, accepted):
+    return _gate_apply_accepted(
+        'subdub', raw, accepted, errors_first=True)
+
+
+def _subdub_evaluate(d):
+    return _gate_evaluate(
+        _subdub_raw_findings,
+        _subdub_apply_accepted, d)
+
+
+def _subdub_normalise(d):
+    return _gate_normalise(
+        d, 'subdub',
+        ('board', 'licence', 'title', 'segments',
+         'cues', 'duration_s'),
+        _subdub_kwargs)
+
+
+def subdub_plan(d):
+    """Plan the subdub gate. ``d`` is {"board":
+    {"name"}, "licence": "contract-only", "title",
+    "segments", "cues", "duration_s", "takes",
+    "decisions", "captions", "source_lang",
+    "target_lang", "max_cps", "max_line_chars",
+    "max_lines", "dub_tolerance",
+    "rendered": <subdub_compile output>, "status",
+    "accepted": [...]}. Ready needs zero errors AND
+    completeness AND verification."""
+    return _gate_plan("subdub",
+                      _subdub_normalise,
+                      _subdub_evaluate, d)
+
+
+def subdub_check(plan):
+    """Validate a :func:`subdub_plan` dict; findings
+    are re-derived, never trusted."""
+    return _gate_check("subdub", "a",
+                       _subdub_evaluate,
+                       subdub_coverage, plan)
+
+
+def subdub_report(plan):
+    """Gate result + per-code counts for one job."""
+    return _gate_report(subdub_check,
+                        subdub_text, plan)
+
+
+def subdub_text(plan):
+    """One-line summary + one line per finding."""
+    return _gate_text("subdub", subdub_check, plan)
+
+
+def subdub_coverage():
+    """The seven subdub guarantees, all enforced,
+    plus honest pipeline coverage: the Pen compiles
+    declared segments/cues/takes/decisions to
+    reading-speed, wrap, timing-fit, dub-stretch and
+    panel ship-list proofs itself; the AIEVv2 host
+    (licence unverified, contract only), any
+    translation, TTS/dub recording and host file
+    write stay outside."""
+    return _gate_coverage(
+        SUBDUB_GUARANTEES,
+        [('declared', 'covered',
+          'board, contract-only licence'),
+        ('tracked', 'covered', 'segments/cues declared'),
+        ('subtitled', 'covered',
+          'cps, wrap, timing fit'),
+        ('dubbed', 'covered',
+          'fit ratio, speed percent, tolerance'),
+        ('panelled', 'covered',
+          'approve/edit/reject/pending ship list'),
+        ('captioned', 'covered',
+          'coverage, reading speed'),
+        ('rendered', 'covered',
+         'sheet, SVG, chapters, manifest')])
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -72654,7 +73678,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      cursorloop=None,
                      textzoom=None,
                      inkstudio=None,
-                     tooncraft=None):
+                     tooncraft=None,
+                     subdub=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -75014,6 +76039,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if subdub is not None:
+        bundle = subdub
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "subdub must be a dict with a plan")
+        for finding in subdub_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "subdub", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -75130,7 +76168,8 @@ def check_report(board, layers=(), shot_tests=None,
                   cursorloop=None,
                   textzoom=None,
                   inkstudio=None,
-                  tooncraft=None) -> dict:
+                  tooncraft=None,
+                  subdub=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -75278,7 +76317,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 cursorloop=cursorloop,
                                 textzoom=textzoom,
                                 inkstudio=inkstudio,
-                                tooncraft=tooncraft)
+                                tooncraft=tooncraft,
+                                subdub=subdub)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

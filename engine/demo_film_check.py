@@ -994,6 +994,17 @@ from film_check import (
     tooncraft_report,
     tooncraft_text,
     TOONCRAFT_GUARANTEES,
+    subdub_compile,
+    subdub_at,
+    subdub_png_bytes,
+    subdub_svg_text,
+    subdub_chapters_text,
+    subdub_manifest_text,
+    subdub_plan,
+    subdub_check,
+    subdub_report,
+    subdub_text,
+    SUBDUB_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -19856,6 +19867,122 @@ def _draw_tooncraft_sheet(good):
     return img
 
 
+def _subdub_segments_demo():
+    return [{"id": "s1", "start_s": 0, "end_s": 3,
+             "label": "greeting",
+             "text": "sabah al-khayr"},
+            {"id": "s2", "start_s": 3, "end_s": 5.5,
+             "label": "promise",
+             "text": "sa-ataallam al-yawm"},
+            {"id": "s3", "start_s": 5.5, "end_s": 8,
+             "label": "close", "text": "ila al-liqa"}]
+
+
+def _subdub_cues_demo():
+    return [{"id": "c1", "segment": "s1",
+             "label": "greeting",
+             "text": "Good morning, friend"},
+            {"id": "c2", "segment": "s2",
+             "label": "promise",
+             "text": "I will learn today"},
+            {"id": "c3", "segment": "s3",
+             "label": "close",
+             "text": "See you soon"}]
+
+
+def _subdub_takes_demo():
+    return [{"id": "t1", "cue": "c1",
+             "duration_s": 2.9, "voice": "narrator"},
+            {"id": "t2", "cue": "c2",
+             "duration_s": 2.6, "voice": "narrator"},
+            {"id": "t3", "cue": "c3",
+             "duration_s": 2.4, "voice": "narrator"}]
+
+
+def _subdub_decisions_demo():
+    return [{"cue": "c1", "decision": "approve",
+             "reviewer": "panel"},
+            {"cue": "c2", "decision": "edit",
+             "text": "I will learn a lot today",
+             "reviewer": "panel"},
+            {"cue": "c3", "decision": "approve",
+             "reviewer": "panel"}]
+
+
+def _subdub_captions_demo():
+    return [{"start_s": 0, "end_s": 4,
+             "text": "good morning friend"},
+            {"start_s": 4, "end_s": 8,
+             "text": "learn today see you"}]
+
+
+def _subdub_kwargs_demo(bundle):
+    return {"takes": bundle["takes"],
+            "decisions": bundle["decisions"],
+            "captions": bundle["captions"]}
+
+
+def _subdub_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "segments": _subdub_segments_demo(),
+              "cues": _subdub_cues_demo(),
+              "duration_s": 8.0,
+              "takes": _subdub_takes_demo(),
+              "decisions": _subdub_decisions_demo(),
+              "captions": _subdub_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = subdub_compile(
+            bundle["title"], bundle["segments"],
+            bundle["cues"], bundle["duration_s"],
+            **_subdub_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_subdub():
+    return {"plan": subdub_plan(_subdub_bundle())}
+
+
+def bad_subdub():
+    cues = _subdub_cues_demo()
+    cues[-1] = dict(cues[-1], start_s=7, end_s=9.5)
+    return {"plan": subdub_plan(
+        _subdub_bundle(licence="MIT", cues=cues))}
+
+
+def warn_subdub():
+    segments = _subdub_segments_demo()
+    for item in segments:
+        item["label"] = ""
+    return {"plan": subdub_plan(
+        _subdub_bundle(segments=segments))}
+
+
+def _draw_subdub_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _subdub_bundle()
+    strip = Image.open(io.BytesIO(subdub_png_bytes(
+        "dawn-demo", _subdub_segments_demo(),
+        _subdub_cues_demo(), 8.0,
+        **_subdub_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in SUBDUB_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -27209,7 +27336,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 118
+    assert _fc_src.count("return _gate_report(") == 119
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -27469,7 +27596,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 109
+    assert _gt_src.count("return _gate_text(") == 110
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -27757,7 +27884,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 97
+    assert _gp_src.count("return _gate_plan(") == 98
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -28159,7 +28286,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 97
+    assert _gc_src.count("return _gate_check(") == 98
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -28571,8 +28698,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 89
-    assert _ga_src.count("errors_first=True") == 49
+    assert _ga_src.count("return _gate_apply_accepted(") == 90
+    assert _ga_src.count("errors_first=True") == 50
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -29023,7 +29150,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 97
+    assert _ge_src.count("return _gate_evaluate(") == 98
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -29486,7 +29613,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 117
+    assert _gcov_src.count("return _gate_coverage(") == 118
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -29501,7 +29628,8 @@ def main():
                           "cursorloop_coverage",
                           "textzoom_coverage",
                           "inkstudio_coverage",
-                          "tooncraft_coverage")
+                          "tooncraft_coverage",
+                          "subdub_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -29998,8 +30126,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 50
-    assert _gfn_src.count("return _gate_normalise(") == 41
+        "add = _gate_finding_adder_declared(findings)") == 51
+    assert _gfn_src.count("return _gate_normalise(") == 42
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -30376,6 +30504,96 @@ def main():
         OUT_DIR, "film_tooncraft_sheet.png")
     tc_sheet_img.save(tc_sheet_path)
     print("tooncraft sheet:", tc_sheet_path)
+    # 160. Subdub language-first subtitle/dub panel
+    # gate (notivn/AIEVv2 licence unverified,
+    # contract only): declared segments/cues/takes/
+    # panel decisions compiled to reading speed,
+    # wrap, timing fit, dub stretch and ship list.
+    sd_good = good_subdub()
+    sd_bad = bad_subdub()
+    sd_warn = warn_subdub()
+    for label, bundle in (("good", sd_good),
+                          ("bad", sd_bad),
+                          ("warn", sd_warn)):
+        print("subdub", label,
+              subdub_text(
+                  bundle["plan"]).splitlines()[0])
+    assert subdub_check(sd_good["plan"])["ok"]
+    assert subdub_check(
+        sd_good["plan"])["warnings"] == 0
+    assert subdub_check(sd_bad["plan"])["errors"] == 2
+    assert subdub_check(sd_warn["plan"])["ok"]
+    sd_rendered = sd_good["plan"]["rendered"]
+    assert sd_rendered["stats"]["segments"] == 3
+    assert sd_rendered["stats"]["cues"] == 3
+    assert sd_rendered["stats"]["takes"] == 3
+    assert sd_rendered["stats"]["shipped"] == 3
+    assert sd_rendered["stats"]["panel"] == \
+        {"approve": 2, "edit": 1, "reject": 0,
+         "pending": 0}
+    assert sd_rendered["stats"]["source_coverage"] == 1.0
+    assert sd_rendered["stats"]["max_cps_seen"] == 9.6
+    assert sd_rendered["stats"][
+        "caption_coverage"] == 1.0
+    assert sd_rendered["shipped"][1]["text"] == \
+        "I will learn a lot today"
+    sd_bundle = _subdub_bundle()
+    sd_at = subdub_at(
+        "dawn-demo", _subdub_segments_demo(),
+        _subdub_cues_demo(), 8.0, 4.0,
+        **_subdub_kwargs_demo(sd_bundle))
+    assert sd_at["cue"] == "c2"
+    assert sd_at["decision"] == "edit"
+    assert sd_at["dub"]["fit_ratio"] == 1.04
+    sd_reports = {
+        "good": subdub_report(sd_good["plan"]),
+        "bad": subdub_report(sd_bad["plan"]),
+        "warn": subdub_report(sd_warn["plan"]),
+        "at_4_0": sd_at,
+    }
+    sd_report_path = os.path.join(
+        OUT_DIR, "film_subdub_report.json")
+    with open(sd_report_path, "w", encoding="utf-8") as fh:
+        json.dump(sd_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("subdub report:", sd_report_path)
+    sd_demo_path = os.path.join(
+        OUT_DIR, "film_subdub_demo.json")
+    with open(sd_demo_path, "w", encoding="utf-8") as fh:
+        json.dump(sd_rendered, fh, ensure_ascii=False,
+                  separators=(",", ":"))
+    print("subdub demo:", sd_demo_path)
+    sd_svg_path = os.path.join(
+        OUT_DIR, "film_subdub_dawn.svg")
+    with open(sd_svg_path, "w", encoding="utf-8") as fh:
+        fh.write(subdub_svg_text(
+            "dawn-demo", _subdub_segments_demo(),
+            _subdub_cues_demo(), 8.0,
+            **_subdub_kwargs_demo(sd_bundle)))
+    print("subdub svg:", sd_svg_path)
+    sd_chapters_path = os.path.join(
+        OUT_DIR, "film_subdub_chapters.txt")
+    with open(sd_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(subdub_chapters_text(
+            "dawn-demo", _subdub_segments_demo(),
+            _subdub_cues_demo(), 8.0,
+            **_subdub_kwargs_demo(sd_bundle)))
+    print("subdub chapters:", sd_chapters_path)
+    sd_manifest_path = os.path.join(
+        OUT_DIR, "film_subdub_manifest.txt")
+    with open(sd_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(subdub_manifest_text(
+            "dawn-demo", _subdub_segments_demo(),
+            _subdub_cues_demo(), 8.0,
+            **_subdub_kwargs_demo(sd_bundle)))
+    print("subdub manifest:", sd_manifest_path)
+    sd_sheet_img = _draw_subdub_sheet(sd_good)
+    sd_sheet_path = os.path.join(
+        OUT_DIR, "film_subdub_sheet.png")
+    sd_sheet_img.save(sd_sheet_path)
+    print("subdub sheet:", sd_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -30641,7 +30859,10 @@ def main():
                  ink_manifest_path, ink_sheet_path,
                  tc_report_path, tc_demo_path,
                  tc_svg_path, tc_chapters_path,
-                 tc_manifest_path, tc_sheet_path):
+                 tc_manifest_path, tc_sheet_path,
+                 sd_report_path, sd_demo_path,
+                 sd_svg_path, sd_chapters_path,
+                 sd_manifest_path, sd_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
