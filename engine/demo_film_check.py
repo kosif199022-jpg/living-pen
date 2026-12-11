@@ -1235,6 +1235,19 @@ from film_check import (
     camdirector_report,
     camdirector_text,
     CAMDIRECTOR_GUARANTEES,
+    foleychamber_compile,
+    foleychamber_at,
+    foleychamber_png_bytes,
+    foleychamber_svg_text,
+    foleychamber_chapters_text,
+    foleychamber_manifest_text,
+    foleychamber_track_json_text,
+    foleychamber_track_csv_text,
+    foleychamber_plan,
+    foleychamber_check,
+    foleychamber_report,
+    foleychamber_text,
+    FOLEYCHAMBER_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -22566,6 +22579,109 @@ def _draw_camdirector_sheet(good):
     return img
 
 
+def _foleychamber_sources_demo():
+    return [
+        {"id": "squeak", "label": "cabinet squeak",
+         "kind": "foley", "gain": 0.7},
+        {"id": "steps", "label": "footsteps",
+         "kind": "foley", "gain": 0.6},
+        {"id": "bell", "label": "small bell",
+         "kind": "prop", "gain": 0.5}]
+
+
+def _foleychamber_cues_demo():
+    return [
+        {"id": "c1", "label": "squeak crosses",
+         "source": "squeak", "start_s": 0,
+         "duration_s": 3, "keyframes": [
+             {"t": 0, "x": 1, "y": 6, "door": 0.2},
+             {"t": 3, "x": 4, "y": 3, "door": 1.0}]},
+        {"id": "c2", "label": "steps approach",
+         "source": "steps", "start_s": 2,
+         "duration_s": 3, "keyframes": [
+             {"t": 0, "x": 5, "y": 7, "door": 0.5},
+             {"t": 3, "x": 3.4, "y": 2, "door": 1.0}]},
+        {"id": "c3", "label": "bell by door",
+         "source": "bell", "start_s": 4.2,
+         "duration_s": 1, "keyframes": [
+             {"t": 0, "x": 3, "y": 7.5, "door": 0.8},
+             {"t": 1, "x": 2.6, "y": 6.5,
+              "door": 1.0}]}]
+
+
+def _foleychamber_captions_demo():
+    return [{"start_s": 0, "end_s": 3,
+             "text": "a squeak crosses the room"},
+            {"start_s": 3, "end_s": 6,
+             "text": "steps approach the door"}]
+
+
+def _foleychamber_kwargs_demo(bundle):
+    return {"fps": bundle["fps"],
+            "captions": bundle["captions"]}
+
+
+def _foleychamber_bundle(**over):
+    bundle = {"board": {"name": "foley-demo"},
+              "licence": "contract-only",
+              "title": "foley-demo",
+              "sources": _foleychamber_sources_demo(),
+              "cues": _foleychamber_cues_demo(),
+              "duration_s": 6.0, "fps": 24,
+              "captions": _foleychamber_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = foleychamber_compile(
+            bundle["title"], bundle["sources"],
+            bundle["cues"], bundle["duration_s"],
+            **_foleychamber_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_foleychamber():
+    return {"plan": foleychamber_plan(
+        _foleychamber_bundle())}
+
+
+def bad_foleychamber():
+    return {"plan": foleychamber_plan(
+        _foleychamber_bundle(licence="MIT",
+                             captions=[]))}
+
+
+def warn_foleychamber():
+    sources = _foleychamber_sources_demo()
+    for row in sources:
+        row["label"] = ""
+    return {"plan": foleychamber_plan(
+        _foleychamber_bundle(sources=sources))}
+
+
+def _draw_foleychamber_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _foleychamber_bundle()
+    strip = Image.open(io.BytesIO(
+        foleychamber_png_bytes(
+            "foley-demo", _foleychamber_sources_demo(),
+            _foleychamber_cues_demo(), 6.0,
+            **_foleychamber_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in FOLEYCHAMBER_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 
 
 def main():
@@ -29921,7 +30037,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 139
+    assert _fc_src.count("return _gate_report(") == 140
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -30181,7 +30297,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 130
+    assert _gt_src.count("return _gate_text(") == 131
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -30469,7 +30585,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 118
+    assert _gp_src.count("return _gate_plan(") == 119
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -30871,7 +30987,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 118
+    assert _gc_src.count("return _gate_check(") == 119
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -31283,8 +31399,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 136
-    assert _ga_src.count("errors_first=True") == 72
+    assert _ga_src.count("return _gate_apply_accepted(") == 137
+    assert _ga_src.count("errors_first=True") == 73
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -31735,7 +31851,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 118
+    assert _ge_src.count("return _gate_evaluate(") == 119
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -32198,7 +32314,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 138
+    assert _gcov_src.count("return _gate_coverage(") == 139
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -32234,7 +32350,8 @@ def main():
                           "bonedry_coverage",
                           "claudepxl_coverage",
                           "blockingroom_coverage",
-                            "camdirector_coverage")
+                            "camdirector_coverage",
+                            "foleychamber_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -32731,8 +32848,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 71
-    assert _gfn_src.count("return _gate_normalise(") == 62
+        "add = _gate_finding_adder_declared(findings)") == 72
+    assert _gfn_src.count("return _gate_normalise(") == 63
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -33714,7 +33831,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 136
+        "return _gate_apply_accepted(") == 137
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -35176,6 +35293,112 @@ def main():
         OUT_DIR, "film_camdirector_sheet.png")
     cd_sheet_img.save(cd_sheet_path)
     print("camdirector sheet:", cd_sheet_path)
+    # 183. Foleychamber foley-chamber gate
+    # (josepha-mayo/foley-seance licence unverified,
+    # contract only): declared sources moving through
+    # a chamber with door and echo, compiled to
+    # per-frame stereo pan, distance gain, brightness,
+    # echo taps and a mix-peak clipping check.
+    fc_good = good_foleychamber()
+    fc_bad = bad_foleychamber()
+    fc_warn = warn_foleychamber()
+    for label, bundle in (("good", fc_good),
+                          ("bad", fc_bad),
+                          ("warn", fc_warn)):
+        print("foleychamber", label,
+              foleychamber_text(
+                  bundle["plan"]).splitlines()[0])
+    assert foleychamber_check(fc_good["plan"])["ok"]
+    assert foleychamber_check(
+        fc_good["plan"])["warnings"] == 0
+    assert foleychamber_check(fc_bad["plan"])["errors"] == 2
+    assert foleychamber_check(fc_warn["plan"])["ok"]
+    fc_rendered = fc_good["plan"]["rendered"]
+    assert fc_rendered["stats"]["sources"] == 3
+    assert fc_rendered["stats"]["cues"] == 3
+    assert fc_rendered["stats"]["keyframes"] == 6
+    assert fc_rendered["stats"]["total_frames"] == 144
+    assert fc_rendered["stats"]["max_active"] == 2
+    assert fc_rendered["stats"]["clipping"] == []
+    assert fc_rendered["stats"][
+        "caption_coverage"] == 1.0
+    fc_bundle = _foleychamber_bundle()
+    fc_at = foleychamber_at(
+        "foley-demo", _foleychamber_sources_demo(),
+        _foleychamber_cues_demo(), 6.0, 2.5,
+        **_foleychamber_kwargs_demo(fc_bundle))
+    assert fc_at["frame"] == 60
+    assert [a["cue"] for a in fc_at["active"]] == [
+        "c1", "c2"]
+    fc_reports = {
+        "good": foleychamber_report(fc_good["plan"]),
+        "bad": foleychamber_report(fc_bad["plan"]),
+        "warn": foleychamber_report(fc_warn["plan"]),
+        "at_2_5s": fc_at}
+    fc_report_path = os.path.join(
+        OUT_DIR, "film_foleychamber_report.json")
+    with open(fc_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(fc_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("foleychamber report:", fc_report_path)
+    fc_demo_path = os.path.join(
+        OUT_DIR, "film_foleychamber_demo.json")
+    with open(fc_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(fc_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("foleychamber demo:", fc_demo_path)
+    fc_svg_path = os.path.join(
+        OUT_DIR, "film_foleychamber_chamber.svg")
+    with open(fc_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(foleychamber_svg_text(
+            "foley-demo", _foleychamber_sources_demo(),
+            _foleychamber_cues_demo(), 6.0,
+            **_foleychamber_kwargs_demo(fc_bundle)))
+    print("foleychamber svg:", fc_svg_path)
+    fc_chapters_path = os.path.join(
+        OUT_DIR, "film_foleychamber_chapters.txt")
+    with open(fc_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(foleychamber_chapters_text(
+            "foley-demo", _foleychamber_sources_demo(),
+            _foleychamber_cues_demo(), 6.0,
+            **_foleychamber_kwargs_demo(fc_bundle)))
+    print("foleychamber chapters:", fc_chapters_path)
+    fc_manifest_path = os.path.join(
+        OUT_DIR, "film_foleychamber_manifest.txt")
+    with open(fc_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(foleychamber_manifest_text(
+            "foley-demo", _foleychamber_sources_demo(),
+            _foleychamber_cues_demo(), 6.0,
+            **_foleychamber_kwargs_demo(fc_bundle)))
+    print("foleychamber manifest:", fc_manifest_path)
+    fc_track_path = os.path.join(
+        OUT_DIR, "film_foleychamber_track.json")
+    with open(fc_track_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(foleychamber_track_json_text(
+            "foley-demo", _foleychamber_sources_demo(),
+            _foleychamber_cues_demo(), 6.0,
+            **_foleychamber_kwargs_demo(fc_bundle)))
+    print("foleychamber track:", fc_track_path)
+    fc_csv_path = os.path.join(
+        OUT_DIR, "film_foleychamber_track.csv")
+    with open(fc_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(foleychamber_track_csv_text(
+            "foley-demo", _foleychamber_sources_demo(),
+            _foleychamber_cues_demo(), 6.0,
+            **_foleychamber_kwargs_demo(fc_bundle)))
+    print("foleychamber track csv:", fc_csv_path)
+    fc_sheet_img = _draw_foleychamber_sheet(fc_good)
+    fc_sheet_path = os.path.join(
+        OUT_DIR, "film_foleychamber_sheet.png")
+    fc_sheet_img.save(fc_sheet_path)
+    print("foleychamber sheet:", fc_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
