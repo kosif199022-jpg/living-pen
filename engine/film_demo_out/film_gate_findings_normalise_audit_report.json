@@ -1,15 +1,15 @@
 {
-  "findings_delegates": 113,
+  "findings_delegates": 114,
   "adder_required": 67,
-  "adder_declared": 46,
-  "normalise_delegates": 37,
+  "adder_declared": 47,
+  "normalise_delegates": 38,
   "implementations": 3,
   "lines_before": 73389,
-  "lines_after": 72628,
-  "lines_saved": 761,
+  "lines_after": 73482,
+  "lines_saved": -93,
   "dead_count": 0,
   "duplicate_count": 0,
-  "top_level_defs": 1682,
+  "top_level_defs": 1701,
   "battery_cases": 5,
-  "battery_sha256": "2e66a693b9b8083958d5a04587341082ce62c4e07ecd41d528c99455fe003da2"
+  "battery_sha256": "8a608726a354da760ad84e5321b68f32781b6dbf2f6eeafd0247a74b3efbe72b"
 }
