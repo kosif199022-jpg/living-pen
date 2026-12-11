@@ -1560,6 +1560,19 @@ from film_check import (
     scrubqa_report,
     scrubqa_text,
     SCRUBQA_GUARANTEES,
+    liveface_compile,
+    liveface_at,
+    liveface_png_bytes,
+    liveface_svg_text,
+    liveface_chapters_text,
+    liveface_manifest_text,
+    liveface_export_json_text,
+    liveface_export_csv_text,
+    liveface_plan,
+    liveface_check,
+    liveface_report,
+    liveface_text,
+    LIVEFACE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -26167,6 +26180,108 @@ def _draw_scrubqa_sheet(good):
     return img
 
 
+def _liveface_frames_demo():
+    cycle = ["aa", "E", "I", "O", "U", "aa", "E", "PP"]
+    frames = []
+    for i in range(121):
+        shape = cycle[i % len(cycle)]
+        frames.append({
+            "id": "f%d" % i, "label": "Frame %d" % i,
+            "t_s": round(i * 0.1, 6),
+            "visemes": {shape: 0.8, "sil": 0.2},
+            "blink": 0.9 if i in (30, 31, 70, 71, 110)
+            else 0.05,
+            "brow": 0.2 if i % 16 < 8 else -0.1,
+            "gaze": [0.1, 0.0],
+            "audio_rms": 0.01 if shape == "PP" else 0.3})
+    return frames
+
+
+def _liveface_probes_demo():
+    return [{"t_s": 0.02, "expect_viseme": "E"},
+            {"t_s": 2.02, "expect_viseme": "aa"},
+            {"t_s": 6.02, "expect_viseme": "aa"}]
+
+
+def _liveface_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "the harbour wakes at dawn"},
+            {"start_s": 6, "end_s": 12,
+             "text": "every line tells a story"}]
+
+
+def _liveface_kwargs_demo(bundle):
+    return {"probes": bundle["probes"],
+            "captions": bundle["captions"],
+            "fps": bundle["fps"],
+            "anticipation_ms": bundle["anticipation_ms"],
+            "smoothing": bundle["smoothing"],
+            "latency_ms": bundle["latency_ms"],
+            "max_latency_ms": bundle["max_latency_ms"],
+            "on_device": bundle["on_device"],
+            "server_required": bundle["server_required"]}
+
+
+def _liveface_bundle(**over):
+    bundle = {"board": {"name": "liveface-demo"},
+              "licence": "contract-only",
+              "title": "liveface-demo",
+              "frames": _liveface_frames_demo(),
+              "duration_s": 12.0,
+              "probes": _liveface_probes_demo(),
+              "captions": _liveface_captions_demo(),
+              "fps": 10, "anticipation_ms": 80,
+              "smoothing": 0.5, "latency_ms": 60,
+              "max_latency_ms": 150,
+              "on_device": True,
+              "server_required": False,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = liveface_compile(
+            bundle["title"], bundle["frames"],
+            bundle["duration_s"],
+            **_liveface_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_liveface():
+    return {"plan": liveface_plan(_liveface_bundle())}
+
+
+def bad_liveface():
+    return {"plan": liveface_plan(
+        _liveface_bundle(licence="MIT", captions=[]))}
+
+
+def warn_liveface():
+    frames = _liveface_frames_demo()
+    frames[-1]["label"] = ""
+    return {"plan": liveface_plan(
+        _liveface_bundle(frames=frames))}
+
+
+def _draw_liveface_sheet(good):
+    """Liveface sheet + guarantees."""
+    import io
+    bundle = _liveface_bundle()
+    strip = Image.open(io.BytesIO(
+        liveface_png_bytes(
+            "liveface-demo", _liveface_frames_demo(),
+            12.0, **_liveface_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in LIVEFACE_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
 
 
 def main():
@@ -33522,7 +33637,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 164
+    assert _fc_src.count("return _gate_report(") == 165
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -33782,7 +33897,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 155
+    assert _gt_src.count("return _gate_text(") == 156
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -34070,7 +34185,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 143
+    assert _gp_src.count("return _gate_plan(") == 144
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -34472,7 +34587,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 143
+    assert _gc_src.count("return _gate_check(") == 144
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -34884,8 +34999,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 161
-    assert _ga_src.count("errors_first=True") ==97
+    assert _ga_src.count("return _gate_apply_accepted(") == 162
+    assert _ga_src.count("errors_first=True") == 98
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -35336,7 +35451,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 143
+    assert _ge_src.count("return _gate_evaluate(") == 144
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -35799,7 +35914,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 163
+    assert _gcov_src.count("return _gate_coverage(") == 164
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -35860,7 +35975,8 @@ def main():
                             "frameeval_coverage",
                             "rigbridge_coverage",
                             "toontime_coverage",
-                            "scrubqa_coverage")
+                            "scrubqa_coverage",
+                            "liveface_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -36357,8 +36473,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 96
-    assert _gfn_src.count("return _gate_normalise(") ==87
+        "add = _gate_finding_adder_declared(findings)") == 97
+    assert _gfn_src.count("return _gate_normalise(") == 88
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -37340,7 +37456,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 161
+        "return _gate_apply_accepted(") == 162
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -41779,6 +41895,118 @@ def main():
         OUT_DIR, "film_scrubqa_sheet.png")
     sq_sheet_img.save(sq_sheet_path)
     print("scrubqa sheet:", sq_sheet_path)
+    # 208. Liveface streaming talking-face contract
+    # gate (interviewflowai/talking-avatar, MIT per
+    # README; real-time audio-driven lip sync in the
+    # browser, on-device model, no server, natural
+    # blinks/brows, mouth anticipation; house pattern
+    # contract only, host outside, no code, weights or
+    # avatar copied): per-frame viseme weights with
+    # computed dominant shape and mouth openness,
+    # mouth/audio sync, measured blink behaviour,
+    # anticipation/latency/on-device stream contract.
+    lf_good = good_liveface()
+    lf_bad = bad_liveface()
+    lf_warn = warn_liveface()
+    for label, bundle in (("good", lf_good),
+                          ("bad", lf_bad),
+                          ("warn", lf_warn)):
+        print("liveface", label,
+              liveface_text(
+                  bundle["plan"]).splitlines()[0])
+    assert liveface_check(lf_good["plan"])["ok"]
+    assert liveface_check(
+        lf_good["plan"])["warnings"] == 0
+    assert liveface_check(lf_bad["plan"])["errors"] == 2
+    assert liveface_check(lf_warn["plan"])["ok"]
+    assert liveface_check(
+        lf_warn["plan"])["warnings"] == 1
+    lf_rendered = lf_good["plan"]["rendered"]
+    assert lf_rendered["stats"]["frames"] == 121
+    assert lf_rendered["stats"]["blink_events"] == 3
+    assert lf_rendered["stats"][
+        "blink_rate_per_min"] == 15.0
+    assert lf_rendered["stats"][
+        "sync_mismatch_share"] == 0.0
+    assert lf_rendered["stats"]["probes_passed"] == 3
+    assert lf_rendered["stats"]["ship_ready"]
+    assert lf_rendered["stats"][
+        "caption_coverage"] == 1.0
+    lf_bundle = _liveface_bundle()
+    lf_at = liveface_at(
+        "liveface-demo", _liveface_frames_demo(),
+        12.0, 2.02, **_liveface_kwargs_demo(lf_bundle))
+    assert lf_at["frame"] == "f21"
+    assert lf_at["dominant"] == "aa"
+    assert lf_at["mouth_t_s"] == 2.1
+    lf_again = liveface_at(
+        "liveface-demo", _liveface_frames_demo(),
+        12.0, 2.02, **_liveface_kwargs_demo(lf_bundle))
+    assert lf_again["sha256"] == lf_at["sha256"]
+    lf_reports = {
+        "good": liveface_report(lf_good["plan"]),
+        "bad": liveface_report(lf_bad["plan"]),
+        "warn": liveface_report(lf_warn["plan"]),
+        "at_2": lf_at}
+    lf_report_path = os.path.join(
+        OUT_DIR, "film_liveface_report.json")
+    with open(lf_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(lf_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("liveface report:", lf_report_path)
+    lf_demo_path = os.path.join(
+        OUT_DIR, "film_liveface_demo.json")
+    with open(lf_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(lf_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("liveface demo:", lf_demo_path)
+    lf_svg_path = os.path.join(
+        OUT_DIR, "film_liveface_sheet.svg")
+    with open(lf_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(liveface_svg_text(
+            "liveface-demo", _liveface_frames_demo(),
+            12.0, **_liveface_kwargs_demo(lf_bundle)))
+    print("liveface svg:", lf_svg_path)
+    lf_chapters_path = os.path.join(
+        OUT_DIR, "film_liveface_chapters.txt")
+    with open(lf_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(liveface_chapters_text(
+            "liveface-demo", _liveface_frames_demo(),
+            12.0, **_liveface_kwargs_demo(lf_bundle)))
+    print("liveface chapters:", lf_chapters_path)
+    lf_manifest_path = os.path.join(
+        OUT_DIR, "film_liveface_manifest.txt")
+    with open(lf_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(liveface_manifest_text(
+            "liveface-demo", _liveface_frames_demo(),
+            12.0, **_liveface_kwargs_demo(lf_bundle)))
+    print("liveface manifest:", lf_manifest_path)
+    lf_export_path = os.path.join(
+        OUT_DIR, "film_liveface_export.json")
+    with open(lf_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(liveface_export_json_text(
+            "liveface-demo", _liveface_frames_demo(),
+            12.0, **_liveface_kwargs_demo(lf_bundle)))
+    print("liveface export:", lf_export_path)
+    lf_csv_path = os.path.join(
+        OUT_DIR, "film_liveface_export.csv")
+    with open(lf_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(liveface_export_csv_text(
+            "liveface-demo", _liveface_frames_demo(),
+            12.0, **_liveface_kwargs_demo(lf_bundle)))
+    print("liveface export csv:", lf_csv_path)
+    lf_sheet_img = _draw_liveface_sheet(lf_good)
+    lf_sheet_path = os.path.join(
+        OUT_DIR, "film_liveface_sheet.png")
+    lf_sheet_img.save(lf_sheet_path)
+    print("liveface sheet:", lf_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -42203,7 +42431,11 @@ def main():
                  sq_report_path, sq_demo_path,
                  sq_svg_path, sq_chapters_path,
                  sq_manifest_path, sq_export_path,
-                 sq_csv_path, sq_sheet_path):
+                 sq_csv_path, sq_sheet_path,
+                 lf_report_path, lf_demo_path,
+                 lf_svg_path, lf_chapters_path,
+                 lf_manifest_path, lf_export_path,
+                 lf_csv_path, lf_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
