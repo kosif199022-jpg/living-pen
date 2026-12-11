@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="320">
+<rect width="1100" height="320" fill="#181820"/>
+<rect id="bone-root" x="50" y="80" width="92" height="140" fill="#35a58c"/>
+<text x="54" y="244" fill="#f0f0f5" font-size="12">root d0</text>
+<text x="54" y="262" fill="#a0a0af" font-size="11">len 0.0 rot 0.0</text>
+<rect id="bone-hips" x="154" y="80" width="92" height="140" fill="#e9c46a"/>
+<text x="158" y="244" fill="#f0f0f5" font-size="12">hips d1</text>
+<text x="158" y="262" fill="#a0a0af" font-size="11">len 40.0 rot 0.0</text>
+<rect id="bone-spine" x="258" y="80" width="92" height="140" fill="#7882a0"/>
+<text x="262" y="244" fill="#f0f0f5" font-size="12">spine d2</text>
+<text x="262" y="262" fill="#a0a0af" font-size="11">len 60.0 rot 0.0</text>
+<rect id="bone-chest" x="362" y="80" width="92" height="140" fill="#9a86c8"/>
+<text x="366" y="244" fill="#f0f0f5" font-size="12">chest d3</text>
+<text x="366" y="262" fill="#a0a0af" font-size="11">len 50.0 rot 0.0</text>
+<rect id="bone-head" x="466" y="80" width="92" height="140" fill="#2a9d8f"/>
+<text x="470" y="244" fill="#f0f0f5" font-size="12">head d4</text>
+<text x="470" y="262" fill="#a0a0af" font-size="11">len 30.0 rot 0.0</text>
+<rect id="bone-arm_l" x="570" y="80" width="92" height="140" fill="#2a9d8f"/>
+<text x="574" y="244" fill="#f0f0f5" font-size="12">arm_l d4</text>
+<text x="574" y="262" fill="#a0a0af" font-size="11">len 45.0 rot -20.0</text>
+<rect id="bone-hand_l" x="674" y="80" width="92" height="140" fill="#e76f51"/>
+<text x="678" y="244" fill="#f0f0f5" font-size="12">hand_l d5</text>
+<text x="678" y="262" fill="#a0a0af" font-size="11">len 35.0 rot 0.0</text>
+<rect id="bone-arm_r" x="778" y="80" width="92" height="140" fill="#2a9d8f"/>
+<text x="782" y="244" fill="#f0f0f5" font-size="12">arm_r d4</text>
+<text x="782" y="262" fill="#a0a0af" font-size="11">len 45.0 rot 20.0</text>
+<rect id="bone-hand_r" x="882" y="80" width="92" height="140" fill="#e76f51"/>
+<text x="886" y="244" fill="#f0f0f5" font-size="12">hand_r d5</text>
+<text x="886" y="262" fill="#a0a0af" font-size="11">len 35.0 rot 0.0</text>
+<rect id="bone-leg_l" x="986" y="80" width="92" height="140" fill="#7882a0"/>
+<text x="990" y="244" fill="#f0f0f5" font-size="12">leg_l d2</text>
+<text x="990" y="262" fill="#a0a0af" font-size="11">len 70.0 rot 5.0</text>
+<text x="30" y="292" fill="#b4f0c8" font-size="13">rigbridge rigbridge-demo: spine_json, 13 bones, probes 3/3</text>
+</svg>

@@ -1,0 +1,15 @@
+bone,label,parent,depth,length,rotation,slots,keys
+root,root,,0,0.0,0.0,0,0
+hips,hips,root,1,40.0,0.0,0,3
+spine,spine,hips,2,60.0,0.0,0,0
+chest,chest,spine,3,50.0,0.0,1,0
+head,head,chest,4,30.0,0.0,1,2
+arm_l,left arm,chest,4,45.0,-20.0,0,2
+hand_l,left hand,arm_l,5,35.0,0.0,1,0
+arm_r,right arm,chest,4,45.0,20.0,0,3
+hand_r,right hand,arm_r,5,35.0,0.0,1,0
+leg_l,left leg,hips,2,70.0,5.0,0,3
+foot_l,left foot,leg_l,3,40.0,0.0,1,0
+leg_r,right leg,hips,2,70.0,-5.0,0,3
+foot_r,right foot,leg_r,3,40.0,0.0,1,0
+total,spine_json,bone-2d,13,6,2,2,16

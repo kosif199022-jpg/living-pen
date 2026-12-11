@@ -1,0 +1,494 @@
+{
+  "title": "rigbridge-demo",
+  "duration_s": 12.0,
+  "format": "spine_json",
+  "project_format": "bone-2d",
+  "atlas": "hero.atlas",
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "total_frames": 360,
+  "bones": [
+    {
+      "id": "root",
+      "label": "root",
+      "parent": null,
+      "length": 0.0,
+      "rotation": 0.0,
+      "x": 0.0,
+      "y": 0.0,
+      "depth": 0
+    },
+    {
+      "id": "hips",
+      "label": "hips",
+      "parent": "root",
+      "length": 40.0,
+      "rotation": 0.0,
+      "x": 0.0,
+      "y": 0.0,
+      "depth": 1
+    },
+    {
+      "id": "spine",
+      "label": "spine",
+      "parent": "hips",
+      "length": 60.0,
+      "rotation": 0.0,
+      "x": 0.0,
+      "y": 0.0,
+      "depth": 2
+    },
+    {
+      "id": "chest",
+      "label": "chest",
+      "parent": "spine",
+      "length": 50.0,
+      "rotation": 0.0,
+      "x": 0.0,
+      "y": 0.0,
+      "depth": 3
+    },
+    {
+      "id": "head",
+      "label": "head",
+      "parent": "chest",
+      "length": 30.0,
+      "rotation": 0.0,
+      "x": 0.0,
+      "y": 0.0,
+      "depth": 4
+    },
+    {
+      "id": "arm_l",
+      "label": "left arm",
+      "parent": "chest",
+      "length": 45.0,
+      "rotation": -20.0,
+      "x": 0.0,
+      "y": 0.0,
+      "depth": 4
+    },
+    {
+      "id": "hand_l",
+      "label": "left hand",
+      "parent": "arm_l",
+      "length": 35.0,
+      "rotation": 0.0,
+      "x": 0.0,
+      "y": 0.0,
+      "depth": 5
+    },
+    {
+      "id": "arm_r",
+      "label": "right arm",
+      "parent": "chest",
+      "length": 45.0,
+      "rotation": 20.0,
+      "x": 0.0,
+      "y": 0.0,
+      "depth": 4
+    },
+    {
+      "id": "hand_r",
+      "label": "right hand",
+      "parent": "arm_r",
+      "length": 35.0,
+      "rotation": 0.0,
+      "x": 0.0,
+      "y": 0.0,
+      "depth": 5
+    },
+    {
+      "id": "leg_l",
+      "label": "left leg",
+      "parent": "hips",
+      "length": 70.0,
+      "rotation": 5.0,
+      "x": 0.0,
+      "y": 0.0,
+      "depth": 2
+    },
+    {
+      "id": "foot_l",
+      "label": "left foot",
+      "parent": "leg_l",
+      "length": 40.0,
+      "rotation": 0.0,
+      "x": 0.0,
+      "y": 0.0,
+      "depth": 3
+    },
+    {
+      "id": "leg_r",
+      "label": "right leg",
+      "parent": "hips",
+      "length": 70.0,
+      "rotation": -5.0,
+      "x": 0.0,
+      "y": 0.0,
+      "depth": 2
+    },
+    {
+      "id": "foot_r",
+      "label": "right foot",
+      "parent": "leg_r",
+      "length": 40.0,
+      "rotation": 0.0,
+      "x": 0.0,
+      "y": 0.0,
+      "depth": 3
+    }
+  ],
+  "slots": [
+    {
+      "id": "torso",
+      "label": "torso slot",
+      "bone": "chest",
+      "attachment": "shirt",
+      "draw_order": 0
+    },
+    {
+      "id": "head_slot",
+      "label": "head slot",
+      "bone": "head",
+      "attachment": "face",
+      "draw_order": 1
+    },
+    {
+      "id": "hand_l_slot",
+      "label": "left hand slot",
+      "bone": "hand_l",
+      "attachment": "glove_l",
+      "draw_order": 2
+    },
+    {
+      "id": "hand_r_slot",
+      "label": "right hand slot",
+      "bone": "hand_r",
+      "attachment": "glove_r",
+      "draw_order": 3
+    },
+    {
+      "id": "foot_l_slot",
+      "label": "left foot slot",
+      "bone": "foot_l",
+      "attachment": "boot_l",
+      "draw_order": 4
+    },
+    {
+      "id": "foot_r_slot",
+      "label": "right foot slot",
+      "bone": "foot_r",
+      "attachment": "boot_r",
+      "draw_order": 5
+    }
+  ],
+  "skins": [
+    {
+      "id": "default",
+      "label": "default skin",
+      "attachments": {
+        "foot_l_slot": "boot_l",
+        "foot_r_slot": "boot_r",
+        "hand_l_slot": "glove_l",
+        "hand_r_slot": "glove_r",
+        "head_slot": "face",
+        "torso": "shirt"
+      }
+    },
+    {
+      "id": "alt",
+      "label": "alt skin",
+      "attachments": {
+        "foot_l_slot": "foot_l_slot_alt",
+        "foot_r_slot": "foot_r_slot_alt",
+        "hand_l_slot": "hand_l_slot_alt",
+        "hand_r_slot": "hand_r_slot_alt",
+        "head_slot": "head_slot_alt",
+        "torso": "torso_alt"
+      }
+    }
+  ],
+  "animations": [
+    {
+      "id": "walk",
+      "label": "walk cycle",
+      "duration_s": 4.0,
+      "skin": null,
+      "keys": [
+        {
+          "bone": "arm_l",
+          "time_s": 0.0,
+          "rotation": -10.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "bone": "hips",
+          "time_s": 0.0,
+          "rotation": 0.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "bone": "leg_l",
+          "time_s": 0.0,
+          "rotation": 25.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "bone": "leg_r",
+          "time_s": 0.0,
+          "rotation": -25.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "bone": "hips",
+          "time_s": 2.0,
+          "rotation": 0.0,
+          "x": 10.0,
+          "y": -4.0
+        },
+        {
+          "bone": "leg_l",
+          "time_s": 2.0,
+          "rotation": -25.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "bone": "leg_r",
+          "time_s": 2.0,
+          "rotation": 25.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "bone": "arm_l",
+          "time_s": 4.0,
+          "rotation": 10.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "bone": "hips",
+          "time_s": 4.0,
+          "rotation": 0.0,
+          "x": 20.0,
+          "y": 0.0
+        },
+        {
+          "bone": "leg_l",
+          "time_s": 4.0,
+          "rotation": 25.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "bone": "leg_r",
+          "time_s": 4.0,
+          "rotation": -25.0,
+          "x": 0.0,
+          "y": 0.0
+        }
+      ]
+    },
+    {
+      "id": "wave",
+      "label": "wave",
+      "duration_s": 3.0,
+      "skin": "alt",
+      "keys": [
+        {
+          "bone": "arm_r",
+          "time_s": 0.0,
+          "rotation": 20.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "bone": "head",
+          "time_s": 0.0,
+          "rotation": 0.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "bone": "arm_r",
+          "time_s": 1.5,
+          "rotation": -140.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "bone": "arm_r",
+          "time_s": 3.0,
+          "rotation": 20.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "bone": "head",
+          "time_s": 3.0,
+          "rotation": 8.0,
+          "x": 0.0,
+          "y": 0.0
+        }
+      ]
+    }
+  ],
+  "probes": [
+    {
+      "animation": "walk",
+      "time_s": 1.0,
+      "expect_bones": {
+        "leg_l": {
+          "rotation": 0.0
+        },
+        "hips": {
+          "x": 5.0,
+          "y": -2.0
+        }
+      },
+      "actual": {
+        "leg_l": {
+          "rotation": 0.0
+        },
+        "hips": {
+          "x": 5.0,
+          "y": -2.0
+        }
+      },
+      "passed": true
+    },
+    {
+      "animation": "wave",
+      "time_s": 1.5,
+      "expect_bones": {
+        "arm_r": {
+          "rotation": -140.0
+        }
+      },
+      "actual": {
+        "arm_r": {
+          "rotation": -140.0
+        }
+      },
+      "passed": true
+    },
+    {
+      "animation": "walk",
+      "time_s": 2.0,
+      "expect_bones": {
+        "leg_l": {
+          "rotation": -25.0
+        }
+      },
+      "actual": {
+        "leg_l": {
+          "rotation": -25.0
+        }
+      },
+      "passed": true
+    }
+  ],
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 6.0,
+      "text": "the harbour wakes at dawn",
+      "words_per_s": 0.833333
+    },
+    {
+      "start_s": 6.0,
+      "end_s": 12.0,
+      "text": "every line tells a story",
+      "words_per_s": 0.833333
+    }
+  ],
+  "stats": {
+    "bones": 13,
+    "slots": 6,
+    "skins": 2,
+    "animations": 2,
+    "keys": 16,
+    "leaves": 5,
+    "roots": [
+      "root"
+    ],
+    "root": "root",
+    "max_depth": 5,
+    "attachments": 12,
+    "probes": 3,
+    "probes_passed": 3,
+    "probes_failed": 0,
+    "total_frames": 360,
+    "expected_frames": 360,
+    "depth_rollup": {
+      "0": {
+        "bones": 1,
+        "leaves": 0,
+        "slots": 0
+      },
+      "1": {
+        "bones": 1,
+        "leaves": 0,
+        "slots": 0
+      },
+      "2": {
+        "bones": 3,
+        "leaves": 0,
+        "slots": 0
+      },
+      "3": {
+        "bones": 3,
+        "leaves": 2,
+        "slots": 3
+      },
+      "4": {
+        "bones": 3,
+        "leaves": 1,
+        "slots": 1
+      },
+      "5": {
+        "bones": 2,
+        "leaves": 2,
+        "slots": 2
+      }
+    },
+    "bad_format": [],
+    "bad_bones": [],
+    "bad_slots": [],
+    "bad_skins": [],
+    "bad_animations": [],
+    "duplicate_bones": [],
+    "duplicate_slots": [],
+    "duplicate_skins": [],
+    "duplicate_animations": [],
+    "duplicate_draw_order": [],
+    "duplicate_keys": [],
+    "unknown_refs": [],
+    "cycles": [],
+    "keys_outside": [],
+    "animations_outside": [],
+    "probe_mismatches": [],
+    "probe_unknown": [],
+    "probe_outside": [],
+    "timeline_outside": [],
+    "unlabelled": [],
+    "duplicate_label_text": {},
+    "leaf_no_slot": [],
+    "unused_skins": [],
+    "fps": 30,
+    "width": 1080,
+    "height": 1920,
+    "caption_coverage": 1.0,
+    "fast_captions": [],
+    "no_bones": false,
+    "ship_ready": true
+  },
+  "sha256": "47686375f70241a5b440615e19811bb44abbf14e0ae26ba5e9b514d6db584eaa"
+}

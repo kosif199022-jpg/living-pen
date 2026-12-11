@@ -1,0 +1,34 @@
+# rigbridge bones rigbridge-demo spine_json
+## depth 0 (1 bones, 0 leaves, 0 slots)
+- root root parent - length 0.0 rotation 0.0
+## depth 1 (1 bones, 0 leaves, 0 slots)
+- hips hips parent root length 40.0 rotation 0.0
+## depth 2 (3 bones, 0 leaves, 0 slots)
+- spine spine parent hips length 60.0 rotation 0.0
+- leg_l left leg parent hips length 70.0 rotation 5.0
+- leg_r right leg parent hips length 70.0 rotation -5.0
+## depth 3 (3 bones, 2 leaves, 3 slots)
+- chest chest parent spine length 50.0 rotation 0.0
+- foot_l left foot parent leg_l length 40.0 rotation 0.0
+- foot_r right foot parent leg_r length 40.0 rotation 0.0
+## depth 4 (3 bones, 1 leaves, 1 slots)
+- head head parent chest length 30.0 rotation 0.0
+- arm_l left arm parent chest length 45.0 rotation -20.0
+- arm_r right arm parent chest length 45.0 rotation 20.0
+## depth 5 (2 bones, 2 leaves, 2 slots)
+- hand_l left hand parent arm_l length 35.0 rotation 0.0
+- hand_r right hand parent arm_r length 35.0 rotation 0.0
+slot 0 torso torso slot bone chest attachment shirt
+slot 1 head_slot head slot bone head attachment face
+slot 2 hand_l_slot left hand slot bone hand_l attachment glove_l
+slot 3 hand_r_slot right hand slot bone hand_r attachment glove_r
+slot 4 foot_l_slot left foot slot bone foot_l attachment boot_l
+slot 5 foot_r_slot right foot slot bone foot_r attachment boot_r
+skin default default skin attachments 6
+skin alt alt skin attachments 6
+animation walk walk cycle 4.000s keys 11 skin default
+animation wave wave 3.000s keys 5 skin alt
+probe walk@1.0 expect {'leg_l': {'rotation': 0.0}, 'hips': {'x': 5.0, 'y': -2.0}} passed True
+probe wave@1.5 expect {'arm_r': {'rotation': -140.0}} passed True
+probe walk@2.0 expect {'leg_l': {'rotation': -25.0}} passed True
+bones 13 slots 6 skins 2 animations 2 keys 16 max_depth 5 probes 3/3 captions 100%

@@ -235,10 +235,10 @@
   },
   "real_film_check": {
     "module": "film_check",
-    "source_chars": 4876021,
-    "source_lines": 119792,
-    "top_level_defs": 2537,
-    "private_defs": 1046,
+    "source_chars": 4934001,
+    "source_lines": 121328,
+    "top_level_defs": 2557,
+    "private_defs": 1053,
     "dead": [],
     "dead_count": 0,
     "dead_lines": 0,
@@ -246,6 +246,6 @@
     "stale_allow": [],
     "duplicates": [],
     "duplicate_count": 0,
-    "sha256": "64bcfefbd8ccee4f850a2d846881dcf89505e34b4cab3d036163c0bc73378ec8"
+    "sha256": "1c317c03d85eabea4ce886073c3e80401af887c23853ca060ee7fafbf980692d"
   }
 }
