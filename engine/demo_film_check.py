@@ -1061,6 +1061,18 @@ from film_check import (
     vecavatar_text,
     vecavatar_coverage,
     VECAVATAR_GUARANTEES,
+    framecap_compile,
+    framecap_at,
+    framecap_png_bytes,
+    framecap_svg_text,
+    framecap_chapters_text,
+    framecap_manifest_text,
+    framecap_plan,
+    framecap_check,
+    framecap_report,
+    framecap_text,
+    framecap_coverage,
+    FRAMECAP_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -20581,6 +20593,94 @@ def _draw_vecavatar_sheet(good):
     return img
 
 
+def _framecap_jobs_demo():
+    return [
+        {"id": "intro", "label": "intro scene",
+         "start_s": 0, "end_s": 3, "width": 1080,
+         "height": 1920, "device_scale": 1,
+         "format": "png", "style": "whiteboard",
+         "name_pattern": "{scene}_{frame:06d}.{ext}"},
+        {"id": "demo", "label": "demo scene",
+         "start_s": 3, "end_s": 6, "width": 540,
+         "height": 960, "device_scale": 2,
+         "format": "png", "style": "vertical",
+         "name_pattern": "{scene}_{frame:06d}.{ext}"},
+        {"id": "outro", "label": "outro scene",
+         "start_s": 6, "end_s": 8, "width": 1080,
+         "height": 1920, "device_scale": 1,
+         "format": "jpeg", "style": "vertical",
+         "name_pattern": "{scene}_{frame:06d}.{ext}"}]
+
+
+def _framecap_captions_demo():
+    return [{"start_s": 0, "end_s": 4,
+             "text": "good morning friend learn"},
+            {"start_s": 4, "end_s": 8,
+             "text": "three steps today now"}]
+
+
+def _framecap_kwargs_demo(bundle):
+    return {"captions": bundle["captions"]}
+
+
+def _framecap_bundle(**over):
+    bundle = {"board": {"name": "dawn-demo"},
+              "licence": "contract-only",
+              "title": "dawn-demo",
+              "jobs": _framecap_jobs_demo(),
+              "duration_s": 8.0,
+              "captions": _framecap_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = framecap_compile(
+            bundle["title"], bundle["jobs"],
+            bundle["duration_s"],
+            **_framecap_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_framecap():
+    return {"plan": framecap_plan(_framecap_bundle())}
+
+
+def bad_framecap():
+    jobs = _framecap_jobs_demo()
+    jobs[2] = dict(jobs[2], end_s=9.5)
+    return {"plan": framecap_plan(
+        _framecap_bundle(licence="MIT", jobs=jobs))}
+
+
+def warn_framecap():
+    jobs = _framecap_jobs_demo()
+    for item in jobs:
+        item["label"] = ""
+    return {"plan": framecap_plan(
+        _framecap_bundle(jobs=jobs))}
+
+
+def _draw_framecap_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _framecap_bundle()
+    strip = Image.open(io.BytesIO(framecap_png_bytes(
+        "dawn-demo", _framecap_jobs_demo(), 8.0,
+        **_framecap_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in FRAMECAP_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -27934,7 +28034,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 124
+    assert _fc_src.count("return _gate_report(") == 125
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -28194,7 +28294,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 115
+    assert _gt_src.count("return _gate_text(") == 116
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -28482,7 +28582,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 103
+    assert _gp_src.count("return _gate_plan(") == 104
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -28884,7 +28984,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 103
+    assert _gc_src.count("return _gate_check(") == 104
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -29296,8 +29396,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 121
-    assert _ga_src.count("errors_first=True") == 57
+    assert _ga_src.count("return _gate_apply_accepted(") == 122
+    assert _ga_src.count("errors_first=True") == 58
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -29748,7 +29848,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 103
+    assert _ge_src.count("return _gate_evaluate(") == 104
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -30211,7 +30311,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 123
+    assert _gcov_src.count("return _gate_coverage(") == 124
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -30232,7 +30332,8 @@ def main():
                           "narrsync_coverage",
                           "voiceprof_coverage",
                           "wordsync_coverage",
-                          "vecavatar_coverage")
+                          "vecavatar_coverage",
+                          "framecap_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -30729,8 +30830,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 56
-    assert _gfn_src.count("return _gate_normalise(") == 47
+        "add = _gate_finding_adder_declared(findings)") == 57
+    assert _gfn_src.count("return _gate_normalise(") == 48
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -31712,7 +31813,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 121
+        "return _gate_apply_accepted(") == 122
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -31758,6 +31859,92 @@ def main():
         }, fh, indent=2, ensure_ascii=False)
     print("gate apply_accepted legacy audit:",
           gl_audit_path)
+    # 168. Framecap frame-capture render contract
+    # gate (givemotion/givemotion MIT per listing
+    # only, unverified, contract only): declared
+    # capture jobs compiled to the exact per-frame
+    # capture schedule with quantised timestamps,
+    # compiled filenames and size estimates.
+    fcap_good = good_framecap()
+    fcap_bad = bad_framecap()
+    fcap_warn = warn_framecap()
+    for label, bundle in (("good", fcap_good),
+                          ("bad", fcap_bad),
+                          ("warn", fcap_warn)):
+        print("framecap", label,
+              framecap_text(
+                  bundle["plan"]).splitlines()[0])
+    assert framecap_check(fcap_good["plan"])["ok"]
+    assert framecap_check(
+        fcap_good["plan"])["warnings"] == 0
+    assert framecap_check(fcap_bad["plan"])["errors"] == 2
+    assert framecap_check(fcap_warn["plan"])["ok"]
+    fcap_rendered = fcap_good["plan"]["rendered"]
+    assert fcap_rendered["stats"]["jobs"] == 3
+    assert fcap_rendered["stats"]["total_frames"] == 240
+    assert fcap_rendered["stats"][
+        "captured_frames"] == 240
+    assert fcap_rendered["stats"]["missed_count"] == 0
+    assert fcap_rendered["stats"][
+        "est_total_bytes"] == 470292480
+    assert fcap_rendered["stats"][
+        "caption_coverage"] == 1.0
+    fcap_bundle = _framecap_bundle()
+    fcap_at = framecap_at(
+        "dawn-demo", _framecap_jobs_demo(), 8.0, 4.0,
+        **_framecap_kwargs_demo(fcap_bundle))
+    assert fcap_at["frame"] == 120
+    assert fcap_at["captured"]
+    assert fcap_at["entries"][0]["filename"] == \
+        "demo_000120.png"
+    fcap_reports = {
+        "good": framecap_report(fcap_good["plan"]),
+        "bad": framecap_report(fcap_bad["plan"]),
+        "warn": framecap_report(fcap_warn["plan"]),
+        "at_4_0s": fcap_at}
+    fcap_report_path = os.path.join(
+        OUT_DIR, "film_framecap_report.json")
+    with open(fcap_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(fcap_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("framecap report:", fcap_report_path)
+    fcap_demo_path = os.path.join(
+        OUT_DIR, "film_framecap_demo.json")
+    with open(fcap_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(fcap_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("framecap demo:", fcap_demo_path)
+    fcap_svg_path = os.path.join(
+        OUT_DIR, "film_framecap_dawn.svg")
+    with open(fcap_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(framecap_svg_text(
+            "dawn-demo", _framecap_jobs_demo(), 8.0,
+            **_framecap_kwargs_demo(fcap_bundle)))
+    print("framecap svg:", fcap_svg_path)
+    fcap_chapters_path = os.path.join(
+        OUT_DIR, "film_framecap_chapters.txt")
+    with open(fcap_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(framecap_chapters_text(
+            "dawn-demo", _framecap_jobs_demo(), 8.0,
+            **_framecap_kwargs_demo(fcap_bundle)))
+    print("framecap chapters:", fcap_chapters_path)
+    fcap_manifest_path = os.path.join(
+        OUT_DIR, "film_framecap_manifest.txt")
+    with open(fcap_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(framecap_manifest_text(
+            "dawn-demo", _framecap_jobs_demo(), 8.0,
+            **_framecap_kwargs_demo(fcap_bundle)))
+    print("framecap manifest:", fcap_manifest_path)
+    fcap_sheet_img = _draw_framecap_sheet(fcap_good)
+    fcap_sheet_path = os.path.join(
+        OUT_DIR, "film_framecap_sheet.png")
+    fcap_sheet_img.save(fcap_sheet_path)
+    print("framecap sheet:", fcap_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -32043,7 +32230,10 @@ def main():
                  va_report_path, va_demo_path,
                  va_svg_path, va_chapters_path,
                  va_manifest_path, va_sheet_path,
-                 gl_audit_path):
+                 gl_audit_path,
+                 fcap_report_path, fcap_demo_path,
+                 fcap_svg_path, fcap_chapters_path,
+                 fcap_manifest_path, fcap_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
