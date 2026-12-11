@@ -4023,3 +4023,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1529/1529** (was 1516, 13 new; gate-plan 99->100, gate-report 120->121, gate-text 111->112, gate-check 99->100, gate-apply 91->92, gate-evaluate 99->100, errors_first 51->52, gate-coverage 119->120, gate-normalise 43->44, top_level_defs 1789->1806; film_check.py 78,718 lines, budget 78000->79000, dead 0/dup 0), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Voiceprof voice-profile consistency gate (dev-10min run 123, 2026-12-11 ~06:20 +03)
+- **Slice:** s1dashu/animated-voiceover licence unverified, contract only (host outside, no code copied; claimed non-contract licence blocks): `voiceprof_compile/at/png_bytes/svg_text/chapters_text/manifest_text` + `VOICEPROF_GUARANTEES` (7) + `voiceprof_plan/check/report/text/coverage` in film_check.py — declared voice profiles (target pitch/rate/loudness/language + tolerances) checked against measured per-line voice stats; deviations, consistency, half drift, switches and dominant share measured; wired opt-in `voiceprof`, demo section 164.
+- **Proof:** `film_voiceprof_report.json` sha256 `934ed4b4…` + demo `5d85d953…` + svg `0df7030e…` + chapters `7f667ca5…` + manifest `02d4db03…` + sheet `f41dc2e9…` byte-identical build==skill==program; sheet visually checked. 12 audit/deadcode proofs regenerated.
+- **Tests:** check_v2 **1542/1542** (was 1529, 13 new; gate-plan 100->101, gate-report 121->122, gate-text 112->113, gate-check 100->101, gate-apply 92->93, gate-evaluate 100->101, errors_first 52->53, gate-coverage 120->121, gate-normalise 44->45, top_level_defs 1806->1823; film_check.py 79,620 lines, budget 79000->80000, dead 0/dup 0), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
