@@ -2173,6 +2173,19 @@ __all__ = [
     "scriptbreak_report",
     "scriptbreak_text",
     "scriptbreak_coverage",
+    "slatelog_compile",
+    "slatelog_at",
+    "slatelog_png_bytes",
+    "slatelog_svg_text",
+    "slatelog_chapters_text",
+    "slatelog_manifest_text",
+    "slatelog_takes_json_text",
+    "slatelog_takes_csv_text",
+    "slatelog_plan",
+    "slatelog_check",
+    "slatelog_report",
+    "slatelog_text",
+    "slatelog_coverage",
     "A11YTARGET_GUARANTEES",
     "CLICKBLOCK_GUARANTEES",
     "FOCUSZONE_GUARANTEES",
@@ -36202,7 +36215,7 @@ DEADCODE_GUARANTEES = (
 DEADCODE_STATUSES = ("completed", "failed")
 DEADCODE_MIN_DEFS = 3
 DEADCODE_MAX_DEFS = 5000
-DEADCODE_MAX_SOURCE_CHARS = 4400000
+DEADCODE_MAX_SOURCE_CHARS = 4500000
 
 
 def dead_code_audit(source, module="film_check",
@@ -102386,6 +102399,1275 @@ def scriptbreak_coverage():
 
 
 
+SLATELOG_GUARANTEES = (
+    ("declared", "take log named and licence "
+     "contract-only (SlateX digital script "
+     "supervision, licence UNVERIFIED, record-only "
+     "lead; the house pattern keeps the host "
+     "outside, no code copied, and a claimed "
+     "non-contract licence blocks)"),
+    ("lines", "every script line declares an id, "
+     "label, scene, kind dialogue or action and "
+     "page-eighths; bad lines are measured, and "
+     "the dialogue/action mix and total eighths "
+     "are compiled"),
+    ("coverage", "setup coverage spans anchored "
+     "to script lines (master or coverage track, "
+     "off-camera lines inside the span) compile "
+     "into per-line coverage; a dialogue line "
+     "with no coverage blocks, because an unlined "
+     "dialogue line is a line nobody shot"),
+    ("takes", "takes per setup with on-set ratings "
+     "circle, keep, hold or ng, take numbers, "
+     "timecode, duration and continuity stills "
+     "compile into rating mixes and usable takes; "
+     "a shot setup with no usable take blocks"),
+    ("cameras", "per-take camera reports (camera, "
+     "roll, focal length, aperture, ISO, colour "
+     "temperature, LUT, filtration, movement) "
+     "compile into an ALE-style one-row-per-camera "
+     "export; a circled take with no camera "
+     "report blocks"),
+    ("wrap", "wrap reconciliation is compiled "
+     "before wrap: unknown lines, setups and "
+     "takes, duplicate take numbers, duplicate "
+     "camera reports and missing fields are "
+     "measured, never guessed"),
+    ("captioned", "caption coverage and reading "
+     "speed are measured; captions under half "
+     "block; sheet, SVG, chapters, manifest and "
+     "take-log JSON/CSV are compiled "
+     "deterministically and hashed"),
+)
+SLATELOG_STATUSES = ("completed", "failed")
+SLATELOG_MAX_ITEMS = 65536
+SLATELOG_LINE_KINDS = ("dialogue", "action")
+SLATELOG_TRACKS = ("master", "coverage")
+SLATELOG_RATINGS = ("circle", "keep", "hold", "ng")
+SLATELOG_USABLE = ("circle", "keep")
+
+
+def _slatelog_num(value, what):
+    out = _gate_num_strict(value)
+    if out is None or out != out or out in (
+            float("inf"), float("-inf")):
+        raise ValueError("%s must be a finite number" % what)
+    return out
+
+
+def slatelog_compile(title, lines, setups, takes,
+                     cameras, duration_s,
+                     captions=None):
+    """Compile a declared lined-script take-log
+    contract.
+
+    Searched first: scriptbreak compiles the
+    breakdown (sluglines, element tags, starter
+    coverage) and shootcal the calendar, but
+    nothing compiled the lined script itself:
+    coverage spans anchored to dialogue lines on
+    master/coverage tracks, off-camera lines,
+    take ratings circle/keep/hold/ng, per-take
+    camera reports and wrap reconciliation into
+    an ALE-style export. This gate does that
+    deterministically. Structural problems raise;
+    contract violations are measured. An unlined
+    dialogue line, a shot setup with no usable
+    take and a circled take with no camera report
+    block; an unshot setup only warns."""
+    import hashlib as _hashlib
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError("slatelog title required")
+    duration = _slatelog_num(duration_s,
+                             "duration_s")
+    if duration <= 0:
+        raise ValueError("duration_s must be positive")
+    for name, value in (("lines", lines),
+                        ("setups", setups),
+                        ("takes", takes),
+                        ("cameras", cameras),
+                        ("captions", captions)):
+        if value is not None and (
+                not isinstance(value, (list, tuple))
+                or len(value) > SLATELOG_MAX_ITEMS):
+            raise ValueError("%s must be a list" % name)
+
+    def _ids(value):
+        if value is None:
+            return []
+        if isinstance(value, str):
+            return [value.strip()] if value.strip() else []
+        if isinstance(value, (list, tuple)):
+            return [str(v).strip() for v in value
+                    if str(v).strip()]
+        return [str(value).strip()]
+
+    line_rows, bad_lines = [], []
+    for pos, item in enumerate(lines or []):
+        if not isinstance(item, dict):
+            raise ValueError("line must be a dict")
+        lid = str(item.get("id") or "").strip()
+        label = str(item.get("label") or "").strip()
+        scene = str(item.get(
+            "scene", item.get("scene_id")) or "").strip()
+        kind = str(item.get("kind") or ""
+                   ).strip().lower()
+        speaker = str(item.get("speaker") or "").strip()
+        eighths_raw = item.get(
+            "eighths", item.get("page_eighths"))
+        eighths = (_slatelog_num(eighths_raw,
+                                 "line eighths")
+                   if eighths_raw is not None else None)
+        bad = False
+        if eighths is None or eighths <= 0:
+            bad = True
+            eighths = eighths or 0.0
+        if kind not in SLATELOG_LINE_KINDS:
+            bad = True
+        if not lid or not scene:
+            bad = True
+        if bad:
+            bad_lines.append(lid or "?")
+        line_rows.append({
+            "id": lid, "label": label, "index": pos,
+            "scene": scene, "kind": kind,
+            "speaker": speaker,
+            "eighths": round(eighths, 6),
+            "covered_by": [], "master_by": [],
+            "off_camera_in": []})
+
+    def _by_id(rows):
+        out = {}
+        for row in rows:
+            if row["id"] and row["id"] not in out:
+                out[row["id"]] = row
+        return out
+
+    line_by_id = _by_id(line_rows)
+
+    setup_rows, bad_setups = [], []
+    unknown_lines, off_camera_outside = [], []
+    scene_mismatch = []
+    for item in setups or []:
+        if not isinstance(item, dict):
+            raise ValueError("setup must be a dict")
+        sid = str(item.get("id") or "").strip()
+        label = str(item.get("label") or "").strip()
+        scene = str(item.get(
+            "scene", item.get("scene_id")) or "").strip()
+        track = str(item.get("track") or ""
+                    ).strip().lower()
+        shot = str(item.get("shot") or "").strip()
+        start_id = str(item.get(
+            "line_start", item.get("start_line"))
+            or "").strip()
+        end_id = str(item.get(
+            "line_end", item.get("end_line"))
+            or "").strip()
+        off_camera = _ids(item.get("off_camera"))
+        bad = False
+        if track not in SLATELOG_TRACKS:
+            bad = True
+        if not sid or not scene:
+            bad = True
+        start_row = line_by_id.get(start_id)
+        end_row = line_by_id.get(end_id)
+        if start_id and start_row is None:
+            unknown_lines.append(
+                "%s:%s" % (sid or "?", start_id))
+        if end_id and end_row is None:
+            unknown_lines.append(
+                "%s:%s" % (sid or "?", end_id))
+        if not start_id or not end_id:
+            bad = True
+        span = []
+        if start_row is not None and end_row is not None:
+            lo = start_row["index"]
+            hi = end_row["index"]
+            if hi < lo:
+                bad = True
+            else:
+                span = line_rows[lo:hi + 1]
+        for row in span:
+            if row["scene"] != scene:
+                scene_mismatch.append(
+                    "%s:%s" % (sid or "?", row["id"]))
+            if sid not in row["covered_by"]:
+                row["covered_by"].append(sid)
+            if track == "master" and sid not in \
+                    row["master_by"]:
+                row["master_by"].append(sid)
+        span_ids = [r["id"] for r in span]
+        for oid in off_camera:
+            if oid not in line_by_id:
+                unknown_lines.append(
+                    "%s:%s" % (sid or "?", oid))
+            elif oid not in span_ids:
+                off_camera_outside.append(
+                    "%s:%s" % (sid or "?", oid))
+            else:
+                line_by_id[oid]["off_camera_in"].append(
+                    sid)
+        if bad:
+            bad_setups.append(sid or "?")
+        setup_rows.append({
+            "id": sid, "label": label, "scene": scene,
+            "track": track, "shot": shot,
+            "line_start": start_id, "line_end": end_id,
+            "line_ids": span_ids,
+            "line_count": len(span_ids),
+            "eighths": round(sum(
+                r["eighths"] for r in span), 6),
+            "off_camera": off_camera,
+            "take_ids": [], "take_count": 0,
+            "ratings": {}, "usable": 0, "circled": [],
+            "stills": 0, "camera_reports": 0})
+    setup_by_id = _by_id(setup_rows)
+
+    take_rows, bad_takes = [], []
+    unknown_setups, missing_take_fields = [], []
+    for item in takes or []:
+        if not isinstance(item, dict):
+            raise ValueError("take must be a dict")
+        tid = str(item.get("id") or "").strip()
+        label = str(item.get("label") or "").strip()
+        setup_id = str(item.get(
+            "setup", item.get("setup_id")) or "").strip()
+        rating = str(item.get("rating") or ""
+                     ).strip().lower().replace(
+                         "n/g", "ng").replace(
+                             "circled", "circle")
+        take_no_raw = item.get(
+            "take_no", item.get("take"))
+        take_no = (_slatelog_num(take_no_raw,
+                                 "take number")
+                   if take_no_raw is not None else None)
+        timecode = str(item.get("timecode") or ""
+                       ).strip()
+        dur_raw = item.get("duration_s")
+        take_dur = (_slatelog_num(dur_raw,
+                                  "take duration_s")
+                    if dur_raw is not None else None)
+        stills_raw = item.get(
+            "stills", item.get("continuity_stills"))
+        if isinstance(stills_raw, (list, tuple)):
+            stills = len(stills_raw)
+        elif stills_raw is None:
+            stills = 0
+        else:
+            stills = int(_slatelog_num(
+                stills_raw, "continuity stills"))
+        bad = False
+        if rating not in SLATELOG_RATINGS:
+            bad = True
+        if take_no is None or take_no <= 0 or \
+                take_no != int(take_no):
+            bad = True
+            take_no = take_no or 0
+        if take_dur is not None and take_dur <= 0:
+            bad = True
+        if stills < 0:
+            bad = True
+            stills = 0
+        if not tid or not setup_id:
+            bad = True
+        if bad:
+            bad_takes.append(tid or "?")
+        setup = setup_by_id.get(setup_id)
+        if setup_id and setup is None:
+            unknown_setups.append(
+                "%s:%s" % (tid or "?", setup_id))
+        missing = []
+        if not timecode:
+            missing.append("timecode")
+        if take_dur is None:
+            missing.append("duration_s")
+        if missing:
+            missing_take_fields.append(
+                "%s:%s" % (tid or "?",
+                           "+".join(missing)))
+        row = {"id": tid, "label": label,
+               "setup": setup_id,
+               "take_no": int(take_no),
+               "rating": rating,
+               "usable": rating in SLATELOG_USABLE,
+               "timecode": timecode,
+               "duration_s": (round(take_dur, 6)
+                              if take_dur is not None
+                              else None),
+               "stills": stills,
+               "camera_ids": [],
+               "missing": missing}
+        take_rows.append(row)
+        if setup is not None:
+            setup["take_ids"].append(tid)
+            setup["ratings"][rating] = \
+                setup["ratings"].get(rating, 0) + 1
+            if row["usable"]:
+                setup["usable"] += 1
+            if rating == "circle":
+                setup["circled"].append(tid)
+            setup["stills"] += stills
+    take_by_id = _by_id(take_rows)
+    for setup in setup_rows:
+        setup["take_count"] = len(setup["take_ids"])
+        setup["ratings"] = dict(sorted(
+            setup["ratings"].items()))
+
+    camera_rows, bad_cameras = [], []
+    unknown_takes, missing_camera_fields = [], []
+    camera_keys = {}
+    for item in cameras or []:
+        if not isinstance(item, dict):
+            raise ValueError("camera must be a dict")
+        cid = str(item.get("id") or "").strip()
+        label = str(item.get("label") or "").strip()
+        take_id = str(item.get(
+            "take", item.get("take_id")) or "").strip()
+        camera = str(item.get("camera") or cid).strip()
+        roll = str(item.get("roll") or "").strip()
+
+        def _opt(key, what):
+            raw = item.get(key)
+            return (_slatelog_num(raw, what)
+                    if raw is not None else None)
+
+        focal = _opt("focal_mm", "focal_mm")
+        aperture = _opt("aperture", "aperture")
+        iso = _opt("iso", "iso")
+        temp = _opt("color_temp_k", "color_temp_k")
+        lut = str(item.get("lut") or "").strip()
+        filtration = str(item.get("filtration") or ""
+                         ).strip()
+        movement = str(item.get("movement") or ""
+                       ).strip()
+        bad = False
+        for value, lo, hi in ((focal, 4, 2000),
+                              (aperture, 0.5, 64),
+                              (iso, 25, 409600),
+                              (temp, 1000, 20000)):
+            if value is not None and not lo <= value <= hi:
+                bad = True
+        if not cid or not take_id or not camera:
+            bad = True
+        if bad:
+            bad_cameras.append(cid or "?")
+        take = take_by_id.get(take_id)
+        if take_id and take is None:
+            unknown_takes.append(
+                "%s:%s" % (cid or "?", take_id))
+        missing = [name for name, value in (
+            ("focal_mm", focal), ("aperture", aperture),
+            ("iso", iso), ("roll", roll or None))
+            if value is None]
+        if missing:
+            missing_camera_fields.append(
+                "%s:%s" % (cid or "?",
+                           "+".join(missing)))
+        key = (take_id, camera)
+        camera_keys.setdefault(key, []).append(cid)
+        camera_rows.append({
+            "id": cid, "label": label, "take": take_id,
+            "camera": camera, "roll": roll,
+            "focal_mm": focal, "aperture": aperture,
+            "iso": iso, "color_temp_k": temp,
+            "lut": lut, "filtration": filtration,
+            "movement": movement, "missing": missing})
+        if take is not None:
+            take["camera_ids"].append(cid)
+            setup = setup_by_id.get(take["setup"])
+            if setup is not None:
+                setup["camera_reports"] += 1
+    duplicate_camera_reports = sorted(
+        "%s:%s" % key for key, ids
+        in camera_keys.items() if len(ids) > 1)
+
+    take_numbers = {}
+    for row in take_rows:
+        take_numbers.setdefault(
+            (row["setup"], row["take_no"]),
+            []).append(row["id"])
+    duplicate_take_numbers = sorted(
+        "%s:%d" % key for key, ids
+        in take_numbers.items() if len(ids) > 1)
+
+    caption_rows, cspans, fast_captions = [], [], []
+    timeline_outside = []
+    for item in captions or []:
+        if not isinstance(item, dict):
+            raise ValueError("caption must be a dict")
+        start = _slatelog_num(item.get("start_s"),
+                              "caption start_s")
+        end = _slatelog_num(item.get("end_s"),
+                            "caption end_s")
+        if end <= start:
+            raise ValueError("caption needs start < end")
+        text = str(item.get("text") or "").strip()
+        if start < 0 or end > duration + 1e-9:
+            timeline_outside.append(text[:24] or "?")
+        wps = len(text.split()) / (end - start)
+        caption_rows.append({
+            "start_s": round(start, 6),
+            "end_s": round(end, 6), "text": text,
+            "words_per_s": round(wps, 6)})
+        cspans.append((start, end))
+        if wps > 4.0:
+            fast_captions.append(text[:24])
+    covered, cur = 0.0, None
+    for start, end in sorted(cspans):
+        start, end = max(0.0, start), min(duration, end)
+        if end <= start:
+            continue
+        if cur is None or start > cur[1]:
+            if cur is not None:
+                covered += cur[1] - cur[0]
+            cur = [start, end]
+        else:
+            cur[1] = max(cur[1], end)
+    if cur is not None:
+        covered += cur[1] - cur[0]
+
+    def _dups(values):
+        seen = {}
+        for value in values:
+            if value:
+                seen[value] = seen.get(value, 0) + 1
+        return sorted(k for k, v in seen.items() if v > 1)
+
+    labels = {}
+    for row in line_rows + setup_rows + take_rows + \
+            camera_rows:
+        if row["label"]:
+            labels.setdefault(
+                row["label"].lower(), []).append(row["id"])
+
+    def _mix(rows, key):
+        out = {}
+        for row in rows:
+            if row[key]:
+                out[row[key]] = out.get(row[key], 0) + 1
+        return dict(sorted(out.items()))
+
+    scenes = {}
+    for row in line_rows:
+        slot = scenes.setdefault(row["scene"], {
+            "scene": row["scene"], "lines": 0,
+            "dialogue": 0, "eighths": 0.0,
+            "setups": 0, "takes": 0, "circled": 0,
+            "uncovered_dialogue": []})
+        slot["lines"] += 1
+        slot["eighths"] = round(
+            slot["eighths"] + row["eighths"], 6)
+        if row["kind"] == "dialogue":
+            slot["dialogue"] += 1
+            if not row["covered_by"]:
+                slot["uncovered_dialogue"].append(
+                    row["id"])
+    for setup in setup_rows:
+        slot = scenes.setdefault(setup["scene"], {
+            "scene": setup["scene"], "lines": 0,
+            "dialogue": 0, "eighths": 0.0,
+            "setups": 0, "takes": 0, "circled": 0,
+            "uncovered_dialogue": []})
+        slot["setups"] += 1
+        slot["takes"] += setup["take_count"]
+        slot["circled"] += len(setup["circled"])
+    scene_rows = [scenes[k] for k in sorted(scenes)]
+
+    uncovered_dialogue = [
+        r["id"] for r in line_rows
+        if r["kind"] == "dialogue"
+        and not r["covered_by"]]
+    uncovered_action = [
+        r["id"] for r in line_rows
+        if r["kind"] == "action"
+        and not r["covered_by"]]
+    no_master = [
+        r["id"] for r in line_rows
+        if r["kind"] == "dialogue"
+        and r["covered_by"] and not r["master_by"]]
+    unshot_setups = [s["id"] for s in setup_rows
+                     if not s["take_count"]]
+    no_usable = [s["id"] for s in setup_rows
+                 if s["take_count"] and not s["usable"]]
+    circled_no_camera = [
+        t["id"] for t in take_rows
+        if t["rating"] == "circle"
+        and not t["camera_ids"]]
+    circled_no_still = [
+        t["id"] for t in take_rows
+        if t["rating"] == "circle" and not t["stills"]]
+    usable_no_camera = [
+        t["id"] for t in take_rows
+        if t["usable"] and not t["camera_ids"]]
+    rating_mix = _mix(take_rows, "rating")
+    out = {
+        "title": title,
+        "duration_s": round(duration, 6),
+        "lines": line_rows,
+        "setups": setup_rows,
+        "takes": take_rows,
+        "cameras": camera_rows,
+        "scenes": scene_rows,
+        "captions": caption_rows,
+        "stats": {
+            "lines": len(line_rows),
+            "setups": len(setup_rows),
+            "takes": len(take_rows),
+            "cameras": len(camera_rows),
+            "scenes": len(scene_rows),
+            "total_eighths": round(sum(
+                r["eighths"] for r in line_rows), 6),
+            "kind_mix": _mix(line_rows, "kind"),
+            "track_mix": _mix(setup_rows, "track"),
+            "rating_mix": rating_mix,
+            "usable_takes": sum(
+                1 for t in take_rows if t["usable"]),
+            "circled_takes": rating_mix.get(
+                "circle", 0),
+            "stills": sum(t["stills"]
+                          for t in take_rows),
+            "covered_lines": sum(
+                1 for r in line_rows
+                if r["covered_by"]),
+            "line_coverage": {
+                r["id"]: list(r["covered_by"])
+                for r in line_rows},
+            "uncovered_dialogue": uncovered_dialogue,
+            "uncovered_action": uncovered_action,
+            "no_master": no_master,
+            "unshot_setups": unshot_setups,
+            "no_usable": no_usable,
+            "circled_no_camera": circled_no_camera,
+            "circled_no_still": circled_no_still,
+            "usable_no_camera": usable_no_camera,
+            "duplicate_take_numbers":
+                duplicate_take_numbers,
+            "duplicate_camera_reports":
+                duplicate_camera_reports,
+            "unknown_lines": sorted(set(unknown_lines)),
+            "unknown_setups": sorted(
+                set(unknown_setups)),
+            "unknown_takes": sorted(set(unknown_takes)),
+            "off_camera_outside": sorted(
+                set(off_camera_outside)),
+            "scene_mismatch": sorted(
+                set(scene_mismatch)),
+            "missing_take_fields":
+                missing_take_fields,
+            "missing_camera_fields":
+                missing_camera_fields,
+            "bad_lines": sorted(set(bad_lines)),
+            "bad_setups": sorted(set(bad_setups)),
+            "bad_takes": sorted(set(bad_takes)),
+            "bad_cameras": sorted(set(bad_cameras)),
+            "duplicate_lines": _dups(
+                [r["id"] for r in line_rows]),
+            "duplicate_setups": _dups(
+                [r["id"] for r in setup_rows]),
+            "duplicate_takes": _dups(
+                [r["id"] for r in take_rows]),
+            "duplicate_cameras": _dups(
+                [r["id"] for r in camera_rows]),
+            "timeline_outside": sorted(
+                set(timeline_outside)),
+            "unlabelled": [r["id"] for r in
+                           line_rows + setup_rows
+                           + take_rows + camera_rows
+                           if not r["label"]],
+            "duplicate_labels": {
+                k: v for k, v in sorted(labels.items())
+                if len(v) > 1},
+            "caption_coverage": round(
+                covered / duration, 6),
+            "fast_captions": fast_captions,
+            "no_lines": not line_rows,
+            "no_setups": not setup_rows,
+            "no_takes": not take_rows}}
+    import json as _json
+    out["sha256"] = _hashlib.sha256(_json.dumps(
+        out, sort_keys=True,
+        separators=(",", ":")).encode()).hexdigest()
+    return out
+
+
+def slatelog_at(title, lines, setups, takes, cameras,
+                duration_s, setup_id, **kwargs):
+    """Take-log row for one setup (or the wrap
+    reconciliation summary); unknown setup
+    refused."""
+    req = slatelog_compile(
+        title, lines, setups, takes, cameras,
+        duration_s, **kwargs)
+    wanted = str(setup_id or "").strip()
+    if wanted.lower() == "wrap":
+        st = req["stats"]
+        return {"wrap": {
+            "uncovered_dialogue":
+                st["uncovered_dialogue"],
+            "unshot_setups": st["unshot_setups"],
+            "no_usable": st["no_usable"],
+            "circled_no_camera":
+                st["circled_no_camera"],
+            "duplicate_take_numbers":
+                st["duplicate_take_numbers"],
+            "duplicate_camera_reports":
+                st["duplicate_camera_reports"],
+            "missing_take_fields":
+                st["missing_take_fields"],
+            "missing_camera_fields":
+                st["missing_camera_fields"]},
+            "setup_count": st["setups"]}
+    for row in req["setups"]:
+        if row["id"] == wanted:
+            return {"setup": dict(row),
+                    "takes": [dict(t) for t in
+                              req["takes"]
+                              if t["setup"] == wanted]}
+    raise ValueError("unknown setup %r" % (setup_id,))
+
+
+def slatelog_takes_json_text(
+        title, lines, setups, takes, cameras,
+        duration_s, **kwargs):
+    """Take log as JSON text, ALE-style rows
+    included (one row per camera report)."""
+    import json as _json
+    req = slatelog_compile(
+        title, lines, setups, takes, cameras,
+        duration_s, **kwargs)
+    take_by_id = {t["id"]: t for t in req["takes"]}
+    setup_by_id = {s["id"]: s for s in req["setups"]}
+    ale_rows = []
+    for cam in req["cameras"]:
+        take = take_by_id.get(cam["take"], {})
+        setup = setup_by_id.get(take.get("setup"), {})
+        ale_rows.append({
+            "scene": setup.get("scene", ""),
+            "setup": take.get("setup", ""),
+            "take": cam["take"],
+            "take_no": take.get("take_no"),
+            "rating": take.get("rating", ""),
+            "timecode": take.get("timecode", ""),
+            "camera": cam["camera"],
+            "roll": cam["roll"],
+            "focal_mm": cam["focal_mm"],
+            "aperture": cam["aperture"],
+            "iso": cam["iso"],
+            "color_temp_k": cam["color_temp_k"],
+            "lut": cam["lut"],
+            "movement": cam["movement"]})
+    payload = {"title": req["title"],
+               "duration_s": req["duration_s"],
+               "lines": req["stats"]["lines"],
+               "setups": req["stats"]["setups"],
+               "takes": req["stats"]["takes"],
+               "cameras": req["stats"]["cameras"],
+               "total_eighths":
+                   req["stats"]["total_eighths"],
+               "rating_mix":
+                   req["stats"]["rating_mix"],
+               "uncovered_dialogue":
+                   req["stats"]["uncovered_dialogue"],
+               "sha256": req["sha256"],
+               "line_rows": req["lines"],
+               "setup_rows": req["setups"],
+               "take_rows": req["takes"],
+               "camera_rows": req["cameras"],
+               "scene_rows": req["scenes"],
+               "ale_rows": ale_rows}
+    return _json.dumps(payload, indent=2,
+                       ensure_ascii=False) + "\n"
+
+
+def slatelog_takes_csv_text(
+        title, lines, setups, takes, cameras,
+        duration_s, **kwargs):
+    """One ALE-style row per camera report as
+    CSV, plus a totals row."""
+    import csv as _csv
+    import io as _io
+    import json as _json
+    payload = _json.loads(slatelog_takes_json_text(
+        title, lines, setups, takes, cameras,
+        duration_s, **kwargs))
+    buffer = _io.StringIO()
+    writer = _csv.writer(buffer, lineterminator="\n")
+    writer.writerow(["scene", "setup", "take",
+                     "take_no", "rating", "timecode",
+                     "camera", "roll", "focal_mm",
+                     "aperture", "iso",
+                     "color_temp_k", "lut",
+                     "movement"])
+    for row in payload["ale_rows"]:
+        writer.writerow(
+            [row["scene"], row["setup"], row["take"],
+             row["take_no"], row["rating"],
+             row["timecode"], row["camera"],
+             row["roll"], row["focal_mm"],
+             row["aperture"], row["iso"],
+             row["color_temp_k"], row["lut"],
+             row["movement"]])
+    writer.writerow(
+        ["total", payload["setups"],
+         payload["takes"], "", payload["rating_mix"],
+         "", payload["cameras"], "", "", "", "",
+         "", "", ""])
+    return buffer.getvalue()
+
+
+def slatelog_chapters_text(
+        title, lines, setups, takes, cameras,
+        duration_s, **kwargs):
+    """One chapter line per setup + totals line."""
+    req = slatelog_compile(
+        title, lines, setups, takes, cameras,
+        duration_s, **kwargs)
+    rows = []
+    for row in req["setups"]:
+        rows.append(
+            "setup %s %s %s lines %s-%s (%d) "
+            "eighths %.0f takes %d ratings %s "
+            "circled %s %s"
+            % (row["id"], row["scene"], row["track"],
+               row["line_start"], row["line_end"],
+               row["line_count"], row["eighths"],
+               row["take_count"], row["ratings"],
+               ",".join(row["circled"]) or "none",
+               row["label"]))
+    st = req["stats"]
+    rows.append(
+        "lines %d setups %d takes %d cameras %d "
+        "ratings %s uncovered-dialogue %s "
+        "captions %.0f%%"
+        % (st["lines"], st["setups"], st["takes"],
+           st["cameras"], st["rating_mix"],
+           st["uncovered_dialogue"] or "none",
+           100 * st["caption_coverage"]))
+    return "\n".join(rows) + "\n"
+
+
+def slatelog_manifest_text(
+        title, lines, setups, takes, cameras,
+        duration_s, **kwargs):
+    """Take-log manifest with wrap reconciliation."""
+    req = slatelog_compile(
+        title, lines, setups, takes, cameras,
+        duration_s, **kwargs)
+    st = req["stats"]
+    rows = ["# slatelog %s %.3fs %d lines "
+            "%d setups %d takes %d cameras "
+            "ratings %s captions %.0f%% sha %s"
+            % (req["title"], req["duration_s"],
+               st["lines"], st["setups"],
+               st["takes"], st["cameras"],
+               st["rating_mix"],
+               100 * st["caption_coverage"],
+               req["sha256"][:16])]
+    for row in req["lines"]:
+        rows.append(
+            "line %s %s %s eighths %.0f covered %s "
+            "off-camera %s %s"
+            % (row["id"], row["scene"], row["kind"],
+               row["eighths"],
+               ",".join(row["covered_by"]) or "none",
+               ",".join(row["off_camera_in"])
+               or "none", row["label"]))
+    for row in req["setups"]:
+        rows.append(
+            "setup %s %s %s span %s-%s takes %s "
+            "usable %d stills %d cameras %d %s"
+            % (row["id"], row["scene"], row["track"],
+               row["line_start"], row["line_end"],
+               ",".join(row["take_ids"]) or "none",
+               row["usable"], row["stills"],
+               row["camera_reports"], row["label"]))
+    rows.append(
+        "wrap uncovered-dialogue %s unshot %s "
+        "no-usable %s circled-no-camera %s "
+        "duplicate-take-numbers %s "
+        "duplicate-camera-reports %s"
+        % (st["uncovered_dialogue"] or "none",
+           st["unshot_setups"] or "none",
+           st["no_usable"] or "none",
+           st["circled_no_camera"] or "none",
+           st["duplicate_take_numbers"] or "none",
+           st["duplicate_camera_reports"] or "none"))
+    return "\n".join(rows) + "\n"
+
+
+def slatelog_png_bytes(
+        title, lines, setups, takes, cameras,
+        duration_s, **kwargs):
+    """Setup columns + line coverage lanes."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = slatelog_compile(
+        title, lines, setups, takes, cameras,
+        duration_s, **kwargs)
+    st = req["stats"]
+    img = Image.new("RGB", (1100, 560), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    draw.text((30, 20),
+              "slatelog %s: %d lines %d setups "
+              "%d takes %d cameras ratings %s"
+              % (req["title"], st["lines"],
+                 st["setups"], st["takes"],
+                 st["cameras"], st["rating_mix"]),
+              fill=(240, 240, 245))
+    rows = req["setups"][:7]
+    col_w = 1000 // max(1, len(rows))
+    palette = [(43, 76, 155), (46, 127, 168),
+               (53, 165, 140), (127, 176, 105),
+               (233, 196, 106), (190, 90, 70),
+               (130, 90, 170)]
+    peak = max([r["take_count"] for r in rows]
+               + [1])
+    for index, row in enumerate(rows):
+        x = 50 + index * col_w
+        draw.rectangle([x, 60, x + col_w - 12, 330],
+                       outline=(240, 240, 245), width=1)
+        bar_h = int(90 * row["take_count"] / peak)
+        draw.rectangle(
+            [x + 8, 260 - bar_h, x + col_w - 20, 260],
+            fill=palette[index % len(palette)])
+        draw.text((x + 8, 70),
+                  "%s %s" % (row["id"], row["scene"]),
+                  fill=(240, 240, 245))
+        draw.text((x + 8, 90),
+                  row["track"][:16],
+                  fill=(200, 200, 215))
+        draw.text((x + 8, 110),
+                  "lines %s-%s" % (row["line_start"],
+                                   row["line_end"]),
+                  fill=(200, 200, 215))
+        draw.text((x + 8, 130),
+                  "takes %d use %d"
+                  % (row["take_count"],
+                     row["usable"]),
+                  fill=(200, 200, 215))
+        draw.text((x + 8, 268),
+                  "circ %s" % (
+                      ",".join(row["circled"])[:14]
+                      or "none"),
+                  fill=(160, 160, 175))
+        draw.text((x + 8, 286),
+                  row["label"][:16],
+                  fill=(160, 160, 175))
+    y = 356
+    lane_rows = req["lines"][:8]
+    lane_w = 860 // max(1, len(lane_rows))
+    for setup in rows[:5]:
+        draw.text((50, y),
+                  "setup %s" % setup["id"],
+                  fill=(240, 240, 245))
+        for index, line in enumerate(lane_rows):
+            x = 190 + index * lane_w
+            if line["id"] in setup["line_ids"]:
+                fill = (233, 196, 106) if \
+                    line["id"] in setup["off_camera"] \
+                    else (53, 165, 140)
+                draw.rectangle(
+                    [x, y, x + lane_w - 12, y + 12],
+                    fill=fill)
+            else:
+                draw.rectangle(
+                    [x, y, x + lane_w - 12, y + 12],
+                    outline=(90, 90, 105), width=1)
+        y += 22
+    notes = [
+        "uncovered-dialogue %s unshot %s "
+        "no-usable %s captions %.0f%%"
+        % (st["uncovered_dialogue"] or "none",
+           st["unshot_setups"] or "none",
+           st["no_usable"] or "none",
+           100 * st["caption_coverage"]),
+        "slatelog sha %s" % req["sha256"][:16]]
+    y = 500
+    for note in notes:
+        draw.text((30, y), note[:96],
+                  fill=(180, 240, 200))
+        y += 18
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def slatelog_svg_text(
+        title, lines, setups, takes, cameras,
+        duration_s, **kwargs):
+    """Setup blocks + ratings as SVG."""
+    req = slatelog_compile(
+        title, lines, setups, takes, cameras,
+        duration_s, **kwargs)
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'width="1100" height="320">',
+           '<rect width="1100" height="320" '
+           'fill="#181820"/>']
+    rows = req["setups"][:7]
+    col_w = 1000 // max(1, len(rows))
+    peak = max([r["take_count"] for r in rows]
+               + [1])
+    for index, row in enumerate(rows):
+        x = 50 + index * col_w
+        bar_h = int(140 * row["take_count"] / peak)
+        out.append(
+            '<rect id="setup-%s" x="%d" y="%d" '
+            'width="%d" height="%d" fill="#2e7fa8"/>'
+            % (row["id"], x, 220 - bar_h,
+               col_w - 12, bar_h))
+        out.append(
+            '<text x="%d" y="244" fill="#f0f0f5" '
+            'font-size="12">%s %s %d takes</text>'
+            % (x + 4, row["id"], row["track"],
+               row["take_count"]))
+        out.append(
+            '<text x="%d" y="262" fill="#a0a0af" '
+            'font-size="11">%s usable %d</text>'
+            % (x + 4, row["scene"], row["usable"]))
+    out.append(
+        '<text x="30" y="292" fill="#b4f0c8" '
+        'font-size="13">slatelog %s: %d lines, '
+        '%d setups, %d takes, ratings %s</text>'
+        % (req["title"], req["stats"]["lines"],
+           req["stats"]["setups"],
+           req["stats"]["takes"],
+           req["stats"]["rating_mix"]))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def _slatelog_kwargs(d):
+    return {"captions": d.get("captions")}
+
+
+def _slatelog_raw_findings(d):
+    findings = []
+    add = _gate_finding_adder_declared(findings)
+    log = d.get("log") if isinstance(d, dict) \
+        else None
+    if not isinstance(log, dict) \
+            or not str(log.get("name") or "").strip():
+        add("slatelog-log-undeclared", "error",
+            "take log name not declared",
+            "declare log {name}")
+    licence = str(d.get("licence") or "").strip().lower()
+    if licence != "contract-only":
+        add("slatelog-licence", "error",
+            "licence %r is not contract-only "
+            "(SlateX digital script supervision, "
+            "licence UNVERIFIED, record-only lead; "
+            "house pattern keeps the host outside, "
+            "no code copied)"
+            % (d.get("licence"),),
+            "declare contract-only; no code copied")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = slatelog_compile(
+            d.get("title"), d.get("lines"),
+            d.get("setups"), d.get("takes"),
+            d.get("cameras"), d.get("duration_s"),
+            **_slatelog_kwargs(d))
+    except (ValueError, TypeError) as exc:
+        add("slatelog-invalid-input", "error",
+            str(exc),
+            "declare lines/setups/takes/cameras "
+            "the compiler can hold", "lines")
+        proof = None
+    if proof is not None:
+        st = proof["stats"]
+        facts = {"lines": st["lines"],
+                 "setups": st["setups"],
+                 "takes": st["takes"],
+                 "cameras": st["cameras"],
+                 "rating_mix": st["rating_mix"],
+                 "sha256": proof["sha256"]}
+        if st["no_lines"] or st["no_setups"] \
+                or st["no_takes"]:
+            add("slatelog-empty", "error",
+                "no lines, setups or takes declared",
+                "declare lines, setups and takes",
+                "lines")
+        dup = (st["duplicate_lines"]
+               + st["duplicate_setups"]
+               + st["duplicate_takes"]
+               + st["duplicate_cameras"])
+        if dup:
+            add("slatelog-duplicate-id", "error",
+                "duplicate id(s) %s" % (dup,),
+                "one id per line/setup/take/camera",
+                "lines")
+        if st["bad_lines"] or st["bad_setups"] \
+                or st["bad_takes"] \
+                or st["bad_cameras"]:
+            add("slatelog-bad-input", "error",
+                "bad line/setup/take/camera "
+                "%s %s %s %s"
+                % (st["bad_lines"], st["bad_setups"],
+                   st["bad_takes"], st["bad_cameras"]),
+                "ids, line kind dialogue|action, "
+                "eighths > 0, track master|coverage, "
+                "rating circle|keep|hold|ng, "
+                "camera values in range", "lines")
+        if st["unknown_lines"]:
+            add("slatelog-unknown-line", "error",
+                "setup span on unknown line(s) %s"
+                % (st["unknown_lines"],),
+                "anchor spans to declared lines",
+                "coverage")
+        if st["unknown_setups"]:
+            add("slatelog-unknown-setup", "error",
+                "take on unknown setup(s) %s"
+                % (st["unknown_setups"],),
+                "log takes against declared setups",
+                "takes")
+        if st["unknown_takes"]:
+            add("slatelog-unknown-take", "error",
+                "camera report on unknown take(s) %s"
+                % (st["unknown_takes"],),
+                "report cameras for declared takes",
+                "cameras")
+        if st["off_camera_outside"]:
+            add("slatelog-off-camera-outside",
+                "error",
+                "off-camera line(s) outside the "
+                "setup span %s"
+                % (st["off_camera_outside"],),
+                "mark off-camera only inside the "
+                "lined span", "coverage")
+        if st["scene_mismatch"]:
+            add("slatelog-scene-mismatch", "error",
+                "setup span crosses scene(s) %s"
+                % (st["scene_mismatch"],),
+                "one scene per lined span",
+                "coverage")
+        if st["uncovered_dialogue"]:
+            add("slatelog-uncovered-dialogue",
+                "error",
+                "dialogue line(s) with no coverage "
+                "%s" % (st["uncovered_dialogue"],),
+                "line every dialogue line into a "
+                "master or coverage setup",
+                "coverage")
+        if st["no_usable"]:
+            add("slatelog-no-usable-take", "error",
+                "shot setup(s) with no usable "
+                "(circle/keep) take %s"
+                % (st["no_usable"],),
+                "shoot or circle a usable take "
+                "before wrap", "takes")
+        if st["circled_no_camera"]:
+            add("slatelog-circled-no-camera",
+                "error",
+                "circled take(s) with no camera "
+                "report %s"
+                % (st["circled_no_camera"],),
+                "log camera parameters for every "
+                "circled take", "cameras")
+        if st["duplicate_take_numbers"]:
+            add("slatelog-duplicate-take-number",
+                "error",
+                "take number(s) reused in a setup "
+                "%s"
+                % (st["duplicate_take_numbers"],),
+                "one take number per take in a "
+                "setup", "wrap")
+        if st["duplicate_camera_reports"]:
+            add("slatelog-duplicate-camera-report",
+                "error",
+                "camera report(s) duplicated for "
+                "a take %s"
+                % (st["duplicate_camera_reports"],),
+                "one report per camera per take",
+                "wrap")
+        if st["timeline_outside"]:
+            add("slatelog-timeline-outside",
+                "error",
+                "caption outside the %.3fs piece: %s"
+                % (proof["duration_s"],
+                   st["timeline_outside"][:8]),
+                "keep captions inside the duration",
+                "captioned")
+        if st["caption_coverage"] < 0.5:
+            add("slatelog-caption-coverage",
+                "error",
+                "captions cover only %.0f%% of the "
+                "timeline"
+                % (100 * st["caption_coverage"]),
+                "caption at least half the timeline",
+                "captioned")
+        if st["unlabelled"]:
+            add("slatelog-unlabelled", "warning",
+                "unlabelled id(s) %s"
+                % (st["unlabelled"],),
+                "label every line/setup/take/camera",
+                "lines")
+        if st["uncovered_action"]:
+            add("slatelog-uncovered-action",
+                "warning",
+                "action line(s) with no coverage %s"
+                % (st["uncovered_action"],),
+                "line action lines or accept them "
+                "unshot", "coverage")
+        if st["no_master"]:
+            add("slatelog-no-master", "warning",
+                "dialogue line(s) covered only by "
+                "coverage, no master %s"
+                % (st["no_master"],),
+                "shoot a master or accept coverage-"
+                "only dialogue", "coverage")
+        if st["unshot_setups"]:
+            add("slatelog-unshot-setup", "warning",
+                "setup(s) with no takes yet %s"
+                % (st["unshot_setups"],),
+                "shoot the setup or drop it before "
+                "wrap", "takes")
+        if st["circled_no_still"]:
+            add("slatelog-circled-no-still",
+                "warning",
+                "circled take(s) with no "
+                "continuity still %s"
+                % (st["circled_no_still"],),
+                "tie a continuity still to every "
+                "circled take", "takes")
+        if st["missing_take_fields"]:
+            add("slatelog-missing-take-fields",
+                "warning",
+                "take(s) missing fields %s"
+                % (st["missing_take_fields"][:8],),
+                "fill timecode and duration before "
+                "wrap", "wrap")
+        if st["missing_camera_fields"]:
+            add("slatelog-missing-camera-fields",
+                "warning",
+                "camera report(s) missing fields %s"
+                % (st["missing_camera_fields"][:8],),
+                "fill focal/aperture/ISO/roll "
+                "before wrap", "wrap")
+        if st["duplicate_labels"]:
+            add("slatelog-duplicate-label",
+                "warning",
+                "label(s) shared: %s"
+                % (st["duplicate_labels"],),
+                "one label per take-log row",
+                "lines")
+        if st["fast_captions"]:
+            add("slatelog-fast-caption",
+                "warning",
+                "caption(s) over 4 words/s: %s"
+                % (st["fast_captions"],),
+                "slow captions to reading speed",
+                "captioned")
+        if complete:
+            if rendered != proof:
+                add("slatelog-rendered-mismatch",
+                    "error",
+                    "rendered slatelog compile "
+                    "differs from slatelog_compile "
+                    "output",
+                    "ship slatelog_compile(...) "
+                    "verbatim", "rendered")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in SLATELOG_STATUSES:
+        add("slatelog-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed", "declared")
+    elif status == "failed":
+        add("slatelog-output-failed", "error",
+            "slatelog marked failed",
+            "recompile the take log; do not ship",
+            "declared")
+    return findings, complete, verified, facts
+
+
+def _slatelog_apply_accepted(raw, accepted):
+    return _gate_apply_accepted(
+        'slatelog', raw, accepted, errors_first=True)
+
+
+def _slatelog_evaluate(d):
+    return _gate_evaluate(_slatelog_raw_findings,
+                          _slatelog_apply_accepted, d)
+
+
+def _slatelog_normalise(d):
+    return _gate_normalise(
+        d, 'slatelog',
+        ('log', 'licence', 'title', 'lines',
+         'setups', 'takes', 'cameras',
+         'duration_s'),
+        _slatelog_kwargs)
+
+
+def slatelog_plan(d):
+    """Plan the slatelog gate. ``d`` is
+    {"log": {"name"}, "licence":
+    "contract-only", "title", "lines",
+    "setups", "takes", "cameras",
+    "duration_s", "captions",
+    "rendered": <slatelog_compile output>,
+    "status", "accepted": [...]}. Ready needs
+    zero errors AND completeness AND
+    verification."""
+    return _gate_plan("slatelog",
+                      _slatelog_normalise,
+                      _slatelog_evaluate, d)
+
+
+def slatelog_check(plan):
+    """Validate a :func:`slatelog_plan` dict;
+    findings are re-derived, never trusted."""
+    return _gate_check("slatelog", "a",
+                       _slatelog_evaluate,
+                       slatelog_coverage, plan)
+
+
+def slatelog_report(plan):
+    """Gate result + per-code counts for one piece."""
+    return _gate_report(slatelog_check,
+                        slatelog_text, plan)
+
+
+def slatelog_text(plan):
+    """One-line summary + one line per finding."""
+    return _gate_text("slatelog",
+                      slatelog_check, plan)
+
+
+def slatelog_coverage():
+    """The seven slatelog guarantees, all
+    enforced, plus honest pipeline coverage: the
+    Pen compiles the declared take log itself
+    (lined coverage spans, off-camera lines,
+    take ratings, per-take camera reports, wrap
+    reconciliation, ALE-style JSON/CSV, caption
+    coverage); the SlateX host (licence
+    UNVERIFIED, contract only by house pattern),
+    screenplay import and host file write stay
+    outside."""
+    return _gate_coverage(
+        SLATELOG_GUARANTEES,
+        [('declared', 'covered',
+          'take log, contract-only licence'),
+         ('lines', 'covered',
+          'kinds, scenes, page-eighths'),
+         ('coverage', 'covered',
+          'master/coverage spans, off-camera'),
+         ('takes', 'covered',
+          'ratings, usable, stills'),
+         ('cameras', 'covered',
+          'per-take reports, ALE export'),
+         ('wrap', 'covered',
+          'reconciliation, conflicts, missing'),
+         ('captioned', 'covered',
+          'coverage, reading speed, renders')])
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -102527,7 +103809,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      xsheet=None,
                      moviebarcode=None,
                      shootcal=None,
-                     scriptbreak=None):
+                     scriptbreak=None,
+                     slatelog=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -105290,6 +106573,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if slatelog is not None:
+        bundle = slatelog
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "slatelog must be a dict with a plan")
+        for finding in slatelog_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "slatelog", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -105437,7 +106733,8 @@ def check_report(board, layers=(), shot_tests=None,
                  xsheet=None,
                  moviebarcode=None,
                  shootcal=None,
-                 scriptbreak=None) -> dict:
+                 scriptbreak=None,
+                 slatelog=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -105616,7 +106913,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 xsheet=xsheet,
                                 moviebarcode=moviebarcode,
                                 shootcal=shootcal,
-                                scriptbreak=scriptbreak)
+                                scriptbreak=scriptbreak,
+                                slatelog=slatelog)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

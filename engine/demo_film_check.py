@@ -1365,6 +1365,19 @@ from film_check import (
     scriptbreak_report,
     scriptbreak_text,
     SCRIPTBREAK_GUARANTEES,
+    slatelog_compile,
+    slatelog_at,
+    slatelog_png_bytes,
+    slatelog_svg_text,
+    slatelog_chapters_text,
+    slatelog_manifest_text,
+    slatelog_takes_json_text,
+    slatelog_takes_csv_text,
+    slatelog_plan,
+    slatelog_check,
+    slatelog_report,
+    slatelog_text,
+    SLATELOG_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -23970,6 +23983,163 @@ def _draw_scriptbreak_sheet(good):
     return img
 
 
+def _slatelog_lines_demo():
+    rows = [
+        ("l1", "dawn river bank", "s1", "action", "", 2),
+        ("l2", "ana greets omar", "s1", "dialogue",
+         "ana", 2),
+        ("l3", "omar answers", "s1", "dialogue",
+         "omar", 2),
+        ("l4", "ana lifts key", "s1", "dialogue",
+         "ana", 2),
+        ("l5", "market opens", "s2", "action", "", 2),
+        ("l6", "layla calls out", "s2", "dialogue",
+         "layla", 2),
+        ("l7", "ana bargains", "s2", "dialogue",
+         "ana", 2),
+        ("l8", "layla agrees", "s2", "dialogue",
+         "layla", 2)]
+    return [{"id": lid, "label": label,
+             "scene": scene, "kind": kind,
+             "speaker": speaker, "eighths": eighths}
+            for lid, label, scene, kind, speaker,
+            eighths in rows]
+
+
+def _slatelog_setups_demo():
+    rows = [
+        ("a1", "s1 master wide", "s1", "master",
+         "wide", "l1", "l4", []),
+        ("a2", "s1 ana close", "s1", "coverage",
+         "close-up", "l2", "l4", ["l3"]),
+        ("b1", "s2 master wide", "s2", "master",
+         "wide", "l5", "l8", []),
+        ("b2", "s2 layla close", "s2", "coverage",
+         "close-up", "l6", "l8", ["l7"])]
+    return [{"id": sid, "label": label,
+             "scene": scene, "track": track,
+             "shot": shot, "line_start": start,
+             "line_end": end, "off_camera": off}
+            for sid, label, scene, track, shot,
+            start, end, off in rows]
+
+
+def _slatelog_takes_demo():
+    rows = [
+        ("t1", "a1 take one", "a1", 1, "hold", 1),
+        ("t2", "a1 take two", "a1", 2, "circle", 2),
+        ("t3", "a2 take one", "a2", 1, "ng", 1),
+        ("t4", "a2 take two", "a2", 2, "keep", 1),
+        ("t5", "a2 take three", "a2", 3, "circle", 1),
+        ("t6", "b1 take one", "b1", 1, "keep", 1),
+        ("t7", "b1 take two", "b1", 2, "circle", 2),
+        ("t8", "b2 take one", "b2", 1, "hold", 1),
+        ("t9", "b2 take two", "b2", 2, "circle", 1)]
+    return [{"id": tid, "label": label,
+             "setup": setup, "take_no": no,
+             "rating": rating,
+             "timecode": "01:00:%02d:00" % (no * 10),
+             "duration_s": 8.0, "stills": stills}
+            for tid, label, setup, no, rating,
+            stills in rows]
+
+
+def _slatelog_cameras_demo():
+    rows = []
+    for index in range(1, 10):
+        rows.append({
+            "id": "c%d" % index,
+            "label": "camera report %d" % index,
+            "take": "t%d" % index, "camera": "A",
+            "roll": "R1" if index <= 5 else "R2",
+            "focal_mm": 35 if index % 2 else 50,
+            "aperture": 2.8, "iso": 800,
+            "color_temp_k": 5600, "lut": "show-lut",
+            "filtration": "nd3",
+            "movement": "static" if index % 2
+            else "pan"})
+    return rows
+
+
+def _slatelog_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "eight lines lined for coverage"},
+            {"start_s": 6, "end_s": 12,
+             "text": "circled takes ready for editorial"}]
+
+
+def _slatelog_kwargs_demo(bundle):
+    return {"captions": bundle["captions"]}
+
+
+
+def _slatelog_bundle(**over):
+    bundle = {"log": {"name": "slatelog-demo"},
+              "licence": "contract-only",
+              "title": "slatelog-demo",
+              "lines": _slatelog_lines_demo(),
+              "setups": _slatelog_setups_demo(),
+              "takes": _slatelog_takes_demo(),
+              "cameras": _slatelog_cameras_demo(),
+              "duration_s": 12.0,
+              "captions": _slatelog_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = slatelog_compile(
+            bundle["title"], bundle["lines"],
+            bundle["setups"], bundle["takes"],
+            bundle["cameras"], bundle["duration_s"],
+            **_slatelog_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_slatelog():
+    return {"plan": slatelog_plan(
+        _slatelog_bundle())}
+
+
+def bad_slatelog():
+    return {"plan": slatelog_plan(
+        _slatelog_bundle(licence="MIT",
+                         captions=[]))}
+
+
+def warn_slatelog():
+    lines = _slatelog_lines_demo()
+    for row in lines:
+        row["label"] = ""
+    return {"plan": slatelog_plan(
+        _slatelog_bundle(lines=lines))}
+
+
+def _draw_slatelog_sheet(good):
+    """Setup columns + coverage lanes + guarantees."""
+    import io
+    bundle = _slatelog_bundle()
+    strip = Image.open(io.BytesIO(
+        slatelog_png_bytes(
+            "slatelog-demo",
+            _slatelog_lines_demo(),
+            _slatelog_setups_demo(),
+            _slatelog_takes_demo(),
+            _slatelog_cameras_demo(), 12.0,
+            **_slatelog_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in SLATELOG_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -31324,7 +31494,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 149
+    assert _fc_src.count("return _gate_report(") == 150
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -31584,7 +31754,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 140
+    assert _gt_src.count("return _gate_text(") == 141
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -31872,7 +32042,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 128
+    assert _gp_src.count("return _gate_plan(") == 129
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -32274,7 +32444,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 128
+    assert _gc_src.count("return _gate_check(") == 129
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -32686,8 +32856,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 146
-    assert _ga_src.count("errors_first=True") == 82
+    assert _ga_src.count("return _gate_apply_accepted(") == 147
+    assert _ga_src.count("errors_first=True") == 83
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -33138,7 +33308,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 128
+    assert _ge_src.count("return _gate_evaluate(") == 129
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -33601,7 +33771,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 148
+    assert _gcov_src.count("return _gate_coverage(") == 149
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -33647,7 +33817,8 @@ def main():
                             "xsheet_coverage",
                             "moviebarcode_coverage",
                             "shootcal_coverage",
-                            "scriptbreak_coverage")
+                            "scriptbreak_coverage",
+                            "slatelog_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -34144,8 +34315,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 81
-    assert _gfn_src.count("return _gate_normalise(") == 72
+        "add = _gate_finding_adder_declared(findings)") == 82
+    assert _gfn_src.count("return _gate_normalise(") == 73
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -35127,7 +35298,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 146
+        "return _gate_apply_accepted(") == 147
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -37688,6 +37859,133 @@ def main():
         OUT_DIR, "film_scriptbreak_sheet.png")
     sb_sheet_img.save(sb_sheet_path)
     print("scriptbreak sheet:", sb_sheet_path)
+    # 193. Slatelog lined-script take-log gate
+    # (SlateX digital script supervision, licence
+    # UNVERIFIED; house pattern keeps contract only,
+    # host outside, no code copied): coverage spans
+    # anchored to script lines, take ratings,
+    # per-take camera reports and wrap
+    # reconciliation compile into an ALE-style
+    # export. Unlined dialogue blocks; an unshot
+    # setup only warns.
+    sl_good = good_slatelog()
+    sl_bad = bad_slatelog()
+    sl_warn = warn_slatelog()
+    for label, bundle in (("good", sl_good),
+                          ("bad", sl_bad),
+                          ("warn", sl_warn)):
+        print("slatelog", label,
+              slatelog_text(
+                  bundle["plan"]).splitlines()[0])
+    assert slatelog_check(sl_good["plan"])["ok"]
+    assert slatelog_check(
+        sl_good["plan"])["warnings"] == 0
+    assert slatelog_check(sl_bad["plan"])["errors"] == 2
+    assert slatelog_check(sl_warn["plan"])["ok"]
+    sl_rendered = sl_good["plan"]["rendered"]
+    assert sl_rendered["stats"]["lines"] == 8
+    assert sl_rendered["stats"]["setups"] == 4
+    assert sl_rendered["stats"]["takes"] == 9
+    assert sl_rendered["stats"]["cameras"] == 9
+    assert sl_rendered["stats"]["rating_mix"] == {
+        "circle": 4, "hold": 2, "keep": 2, "ng": 1}
+    assert sl_rendered["stats"][
+        "uncovered_dialogue"] == []
+    assert sl_rendered["stats"][
+        "caption_coverage"] == 1.0
+    sl_bundle = _slatelog_bundle()
+    sl_at = slatelog_at(
+        "slatelog-demo", _slatelog_lines_demo(),
+        _slatelog_setups_demo(),
+        _slatelog_takes_demo(),
+        _slatelog_cameras_demo(), 12.0, "a2",
+        **_slatelog_kwargs_demo(sl_bundle))
+    assert sl_at["setup"]["take_count"] == 3
+    assert sl_at["setup"]["circled"] == ["t5"]
+    sl_reports = {
+        "good": slatelog_report(sl_good["plan"]),
+        "bad": slatelog_report(sl_bad["plan"]),
+        "warn": slatelog_report(sl_warn["plan"]),
+        "at_a2": sl_at}
+    sl_report_path = os.path.join(
+        OUT_DIR, "film_slatelog_report.json")
+    with open(sl_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(sl_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("slatelog report:", sl_report_path)
+    sl_demo_path = os.path.join(
+        OUT_DIR, "film_slatelog_demo.json")
+    with open(sl_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(sl_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("slatelog demo:", sl_demo_path)
+    sl_svg_path = os.path.join(
+        OUT_DIR, "film_slatelog_sheet.svg")
+    with open(sl_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(slatelog_svg_text(
+            "slatelog-demo",
+            _slatelog_lines_demo(),
+            _slatelog_setups_demo(),
+            _slatelog_takes_demo(),
+            _slatelog_cameras_demo(), 12.0,
+            **_slatelog_kwargs_demo(sl_bundle)))
+    print("slatelog svg:", sl_svg_path)
+    sl_chapters_path = os.path.join(
+        OUT_DIR, "film_slatelog_chapters.txt")
+    with open(sl_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(slatelog_chapters_text(
+            "slatelog-demo",
+            _slatelog_lines_demo(),
+            _slatelog_setups_demo(),
+            _slatelog_takes_demo(),
+            _slatelog_cameras_demo(), 12.0,
+            **_slatelog_kwargs_demo(sl_bundle)))
+    print("slatelog chapters:", sl_chapters_path)
+    sl_manifest_path = os.path.join(
+        OUT_DIR, "film_slatelog_manifest.txt")
+    with open(sl_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(slatelog_manifest_text(
+            "slatelog-demo",
+            _slatelog_lines_demo(),
+            _slatelog_setups_demo(),
+            _slatelog_takes_demo(),
+            _slatelog_cameras_demo(), 12.0,
+            **_slatelog_kwargs_demo(sl_bundle)))
+    print("slatelog manifest:", sl_manifest_path)
+    sl_takes_path = os.path.join(
+        OUT_DIR, "film_slatelog_takes.json")
+    with open(sl_takes_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(slatelog_takes_json_text(
+            "slatelog-demo",
+            _slatelog_lines_demo(),
+            _slatelog_setups_demo(),
+            _slatelog_takes_demo(),
+            _slatelog_cameras_demo(), 12.0,
+            **_slatelog_kwargs_demo(sl_bundle)))
+    print("slatelog takes:", sl_takes_path)
+    sl_csv_path = os.path.join(
+        OUT_DIR, "film_slatelog_takes.csv")
+    with open(sl_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(slatelog_takes_csv_text(
+            "slatelog-demo",
+            _slatelog_lines_demo(),
+            _slatelog_setups_demo(),
+            _slatelog_takes_demo(),
+            _slatelog_cameras_demo(), 12.0,
+            **_slatelog_kwargs_demo(sl_bundle)))
+    print("slatelog takes csv:", sl_csv_path)
+    sl_sheet_img = _draw_slatelog_sheet(sl_good)
+    sl_sheet_path = os.path.join(
+        OUT_DIR, "film_slatelog_sheet.png")
+    sl_sheet_img.save(sl_sheet_path)
+    print("slatelog sheet:", sl_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
