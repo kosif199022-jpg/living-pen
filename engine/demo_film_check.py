@@ -1097,6 +1097,18 @@ from film_check import (
     pixvec_text,
     pixvec_coverage,
     PIXVEC_GUARANTEES,
+    cinedeck_compile,
+    cinedeck_at,
+    cinedeck_png_bytes,
+    cinedeck_svg_text,
+    cinedeck_chapters_text,
+    cinedeck_manifest_text,
+    cinedeck_plan,
+    cinedeck_check,
+    cinedeck_report,
+    cinedeck_text,
+    cinedeck_coverage,
+    CINEDECK_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -20975,6 +20987,113 @@ def _draw_pixvec_sheet(good):
 
 
 
+def _cinedeck_lessons_demo():
+    def beat(bid, kind, label, narration, refs):
+        return {"id": bid, "kind": kind, "label": label,
+                "duration_s": 4.0, "narration": narration,
+                "visual": "scene for " + bid,
+                "asset_refs": refs}
+    return [
+        {"id": "l1", "label": "why decks", "beats": [
+            beat("b1", "hook", "cold open",
+                 "one outline becomes a short film deck",
+                 ["art-hero"]),
+            beat("b2", "scene", "the outline",
+                 "lessons hold ordered beats with visuals",
+                 ["art-hero"]),
+            beat("b3", "recap", "recap one",
+                 "outline first then beats then film",
+                 ["font-main"])]},
+        {"id": "l2", "label": "offline proof", "beats": [
+            beat("b4", "scene", "local assets",
+                 "every asset stays inside one file",
+                 ["art-hero", "font-main"]),
+            beat("b5", "recap", "recap two",
+                 "offline means nothing loads from network",
+                 ["font-main"]),
+            beat("b6", "close", "closing line",
+                 "present beat by beat or play it",
+                 ["art-hero"])]}]
+
+
+def _cinedeck_assets_demo():
+    return [{"id": "art-hero", "kind": "image",
+             "bytes": 420000},
+            {"id": "font-main", "kind": "font",
+             "bytes": 180000}]
+
+
+def _cinedeck_captions_demo():
+    return [{"start_s": 0, "end_s": 12,
+             "text": "one outline becomes a film deck"},
+            {"start_s": 12, "end_s": 24,
+             "text": "every asset stays offline inside"}]
+
+
+def _cinedeck_kwargs_demo(bundle):
+    return {"captions": bundle["captions"],
+            "assets": bundle["assets"]}
+
+
+def _cinedeck_bundle(**over):
+    bundle = {"board": {"name": "deck-demo"},
+              "licence": "contract-only",
+              "title": "deck-demo",
+              "lessons": _cinedeck_lessons_demo(),
+              "duration_s": 24.0,
+              "captions": _cinedeck_captions_demo(),
+              "assets": _cinedeck_assets_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = cinedeck_compile(
+            bundle["title"], bundle["lessons"],
+            bundle["duration_s"],
+            **_cinedeck_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_cinedeck():
+    return {"plan": cinedeck_plan(_cinedeck_bundle())}
+
+
+def bad_cinedeck():
+    return {"plan": cinedeck_plan(
+        _cinedeck_bundle(licence="MIT", captions=[]))}
+
+
+def warn_cinedeck():
+    lessons = _cinedeck_lessons_demo()
+    for lesson in lessons:
+        lesson["label"] = ""
+        for beat in lesson["beats"]:
+            beat["label"] = ""
+    return {"plan": cinedeck_plan(
+        _cinedeck_bundle(lessons=lessons))}
+
+
+def _draw_cinedeck_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _cinedeck_bundle()
+    strip = Image.open(io.BytesIO(cinedeck_png_bytes(
+        "deck-demo", _cinedeck_lessons_demo(), 24.0,
+        **_cinedeck_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in CINEDECK_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -28328,7 +28447,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 127
+    assert _fc_src.count("return _gate_report(") == 128
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -28588,7 +28707,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 118
+    assert _gt_src.count("return _gate_text(") == 119
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -28876,7 +28995,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 106
+    assert _gp_src.count("return _gate_plan(") == 107
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -29278,7 +29397,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 106
+    assert _gc_src.count("return _gate_check(") == 107
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -29690,8 +29809,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 124
-    assert _ga_src.count("errors_first=True") == 60
+    assert _ga_src.count("return _gate_apply_accepted(") == 125
+    assert _ga_src.count("errors_first=True") == 61
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -30142,7 +30261,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 106
+    assert _ge_src.count("return _gate_evaluate(") == 107
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -30605,7 +30724,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 126
+    assert _gcov_src.count("return _gate_coverage(") == 127
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -30629,7 +30748,8 @@ def main():
                           "vecavatar_coverage",
                           "framecap_coverage",
                           "layerforge_coverage",
-                          "pixvec_coverage")
+                          "pixvec_coverage",
+                          "cinedeck_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -31126,8 +31246,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 59
-    assert _gfn_src.count("return _gate_normalise(") == 50
+        "add = _gate_finding_adder_declared(findings)") == 60
+    assert _gfn_src.count("return _gate_normalise(") == 51
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -32109,7 +32229,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 124
+        "return _gate_apply_accepted(") == 125
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -32420,6 +32540,88 @@ def main():
         OUT_DIR, "film_pixvec_sheet.png")
     pv_sheet_img.save(pv_sheet_path)
     print("pixvec sheet:", pv_sheet_path)
+    # 171. Cinedeck cinematic lesson-deck gate
+    # (romanticamaj/cinematic-deck MIT per listing
+    # only, unverified, contract only): lesson
+    # outline tiled into timed beats, narration
+    # speaking time, offline asset budget.
+    cd_good = good_cinedeck()
+    cd_bad = bad_cinedeck()
+    cd_warn = warn_cinedeck()
+    for label, bundle in (("good", cd_good),
+                          ("bad", cd_bad),
+                          ("warn", cd_warn)):
+        print("cinedeck", label,
+              cinedeck_text(
+                  bundle["plan"]).splitlines()[0])
+    assert cinedeck_check(cd_good["plan"])["ok"]
+    assert cinedeck_check(
+        cd_good["plan"])["warnings"] == 0
+    assert cinedeck_check(cd_bad["plan"])["errors"] == 2
+    assert cinedeck_check(cd_warn["plan"])["ok"]
+    cd_rendered = cd_good["plan"]["rendered"]
+    assert cd_rendered["stats"]["lessons"] == 2
+    assert cd_rendered["stats"]["beats"] == 6
+    assert cd_rendered["stats"]["timeline_s"] == 24.0
+    assert cd_rendered["stats"]["asset_bytes"] == 600000
+    assert cd_rendered["stats"]["recaps"] == 2
+    assert cd_rendered["stats"][
+        "caption_coverage"] == 1.0
+    cd_bundle = _cinedeck_bundle()
+    cd_at = cinedeck_at(
+        "deck-demo", _cinedeck_lessons_demo(), 24.0, 14.0,
+        **_cinedeck_kwargs_demo(cd_bundle))
+    assert cd_at["lesson"] == "l2"
+    assert cd_at["beat"] == "b4"
+    assert cd_at["progress"] == 0.5
+    cd_reports = {
+        "good": cinedeck_report(cd_good["plan"]),
+        "bad": cinedeck_report(cd_bad["plan"]),
+        "warn": cinedeck_report(cd_warn["plan"]),
+        "at_14_0s": cd_at}
+    cd_report_path = os.path.join(
+        OUT_DIR, "film_cinedeck_report.json")
+    with open(cd_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(cd_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("cinedeck report:", cd_report_path)
+    cd_demo_path = os.path.join(
+        OUT_DIR, "film_cinedeck_demo.json")
+    with open(cd_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(cd_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("cinedeck demo:", cd_demo_path)
+    cd_svg_path = os.path.join(
+        OUT_DIR, "film_cinedeck_deck.svg")
+    with open(cd_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(cinedeck_svg_text(
+            "deck-demo", _cinedeck_lessons_demo(), 24.0,
+            **_cinedeck_kwargs_demo(cd_bundle)))
+    print("cinedeck svg:", cd_svg_path)
+    cd_chapters_path = os.path.join(
+        OUT_DIR, "film_cinedeck_chapters.txt")
+    with open(cd_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(cinedeck_chapters_text(
+            "deck-demo", _cinedeck_lessons_demo(), 24.0,
+            **_cinedeck_kwargs_demo(cd_bundle)))
+    print("cinedeck chapters:", cd_chapters_path)
+    cd_manifest_path = os.path.join(
+        OUT_DIR, "film_cinedeck_manifest.txt")
+    with open(cd_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(cinedeck_manifest_text(
+            "deck-demo", _cinedeck_lessons_demo(), 24.0,
+            **_cinedeck_kwargs_demo(cd_bundle)))
+    print("cinedeck manifest:", cd_manifest_path)
+    cd_sheet_img = _draw_cinedeck_sheet(cd_good)
+    cd_sheet_path = os.path.join(
+        OUT_DIR, "film_cinedeck_sheet.png")
+    cd_sheet_img.save(cd_sheet_path)
+    print("cinedeck sheet:", cd_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -32714,7 +32916,10 @@ def main():
                  lf_manifest_path, lf_sheet_path,
                  pv_report_path, pv_demo_path,
                  pv_svg_path, pv_chapters_path,
-                 pv_manifest_path, pv_sheet_path):
+                 pv_manifest_path, pv_sheet_path,
+                 cd_report_path, cd_demo_path,
+                 cd_svg_path, cd_chapters_path,
+                 cd_manifest_path, cd_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
