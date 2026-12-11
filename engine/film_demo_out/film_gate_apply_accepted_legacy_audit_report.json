@@ -4,11 +4,11 @@
   "errors_first_gates": 2,
   "implementations": 1,
   "lines_before": 81715,
-  "lines_after": 81900,
-  "lines_saved": -185,
+  "lines_after": 82869,
+  "lines_saved": -1154,
   "dead_count": 0,
   "duplicate_count": 0,
-  "top_level_defs": 1874,
+  "top_level_defs": 1891,
   "battery_cases": 5,
   "battery_sha256": "a7071aacdd980a935e74e61f731b192e169bd50eb33118e38f29b49bcac9ff67"
 }
