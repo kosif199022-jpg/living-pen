@@ -1339,6 +1339,19 @@ from film_check import (
     moviebarcode_report,
     moviebarcode_text,
     MOVIEBARCODE_GUARANTEES,
+    shootcal_compile,
+    shootcal_at,
+    shootcal_png_bytes,
+    shootcal_svg_text,
+    shootcal_chapters_text,
+    shootcal_manifest_text,
+    shootcal_days_json_text,
+    shootcal_days_csv_text,
+    shootcal_plan,
+    shootcal_check,
+    shootcal_report,
+    shootcal_text,
+    SHOOTCAL_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -23604,6 +23617,132 @@ def _draw_moviebarcode_sheet(good):
     return img
 
 
+def _shootcal_days_demo():
+    rows = [("d1", "river bank", "2026-12-14",
+             "06:00", "12:00", "15:00", "18:00",
+             "05:30"),
+            ("d2", "market street", "2026-12-15",
+             "07:00", "13:00", "16:00", "19:00",
+             "06:30"),
+            ("d3", "garden house", "2026-12-16",
+             "06:30", "12:30", "15:30", "18:30",
+             "06:00")]
+    return [{"id": did, "label": label, "date": date,
+             "milestones": {
+                 "general_call": call, "lunch": lunch,
+                 "snack": snack, "wrap": wrap,
+                 "basecamp": base}}
+            for did, label, date, call, lunch, snack,
+            wrap, base in rows]
+
+
+def _shootcal_scenes_demo():
+    rows = [("s1", "dawn arrival", 2.5, 120,
+             ["ana", "omar"], "d1"),
+            ("s2", "river crossing", 3.0, 150,
+             ["ana"], "d1"),
+            ("s3", "market chase", 4.0, 180,
+             ["omar", "layla"], "d2"),
+            ("s4", "stall bargain", 2.0, 90,
+             ["layla"], "d2"),
+            ("s5", "garden tea", 2.5, 110,
+             ["ana", "layla"], "d3"),
+            ("s6", "sunset farewell", 3.0, 140,
+             ["ana", "layla"], "d3")]
+    return [{"id": sid, "label": label, "pages": pages,
+             "est_minutes": est, "cast": members,
+             "day": day}
+            for sid, label, pages, est, members, day
+            in rows]
+
+
+def _shootcal_cast_demo():
+    return [{"id": "ana", "label": "Ana lead",
+             "unavailable": [], "blackout": []},
+            {"id": "omar", "label": "Omar second",
+             "unavailable": ["d3"], "blackout": []},
+            {"id": "layla", "label": "Layla third",
+             "unavailable": [],
+             "blackout": ["d1"]}]
+
+
+def _shootcal_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "three shoot days on the calendar"},
+            {"start_s": 6, "end_s": 12,
+             "text": "call sheets ready for wrap"}]
+
+
+def _shootcal_kwargs_demo(bundle):
+    return {"captions": bundle["captions"],
+            "max_day_minutes": bundle["max_day_minutes"],
+            "lunch_after_minutes":
+                bundle["lunch_after_minutes"]}
+
+
+def _shootcal_bundle(**over):
+    bundle = {"calendar": {"name": "shootcal-demo"},
+              "licence": "contract-only",
+              "title": "shootcal-demo",
+              "days": _shootcal_days_demo(),
+              "scenes": _shootcal_scenes_demo(),
+              "cast": _shootcal_cast_demo(),
+              "duration_s": 12.0,
+              "captions": _shootcal_captions_demo(),
+              "max_day_minutes": 840,
+              "lunch_after_minutes": 360,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = shootcal_compile(
+            bundle["title"], bundle["days"],
+            bundle["scenes"], bundle["cast"],
+            bundle["duration_s"],
+            **_shootcal_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_shootcal():
+    return {"plan": shootcal_plan(_shootcal_bundle())}
+
+
+def bad_shootcal():
+    return {"plan": shootcal_plan(
+        _shootcal_bundle(licence="MIT", captions=[]))}
+
+
+def warn_shootcal():
+    scenes = _shootcal_scenes_demo()
+    for row in scenes:
+        row["label"] = ""
+    return {"plan": shootcal_plan(
+        _shootcal_bundle(scenes=scenes))}
+
+
+def _draw_shootcal_sheet(good):
+    """Calendar columns + guarantees."""
+    import io
+    bundle = _shootcal_bundle()
+    strip = Image.open(io.BytesIO(
+        shootcal_png_bytes(
+            "shootcal-demo", _shootcal_days_demo(),
+            _shootcal_scenes_demo(),
+            _shootcal_cast_demo(), 12.0,
+            **_shootcal_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in SHOOTCAL_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -30958,7 +31097,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 147
+    assert _fc_src.count("return _gate_report(") == 148
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -31218,7 +31357,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 138
+    assert _gt_src.count("return _gate_text(") == 139
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -31506,7 +31645,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 126
+    assert _gp_src.count("return _gate_plan(") == 127
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -31908,7 +32047,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 126
+    assert _gc_src.count("return _gate_check(") == 127
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -32320,8 +32459,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 144
-    assert _ga_src.count("errors_first=True") == 80
+    assert _ga_src.count("return _gate_apply_accepted(") == 145
+    assert _ga_src.count("errors_first=True") == 81
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -32772,7 +32911,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 126
+    assert _ge_src.count("return _gate_evaluate(") == 127
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -33235,7 +33374,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 146
+    assert _gcov_src.count("return _gate_coverage(") == 147
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -33279,7 +33418,8 @@ def main():
                             "motionenergy_coverage",
                             "gitboard_coverage",
                             "xsheet_coverage",
-                            "moviebarcode_coverage")
+                            "moviebarcode_coverage",
+                            "shootcal_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -33776,8 +33916,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 79
-    assert _gfn_src.count("return _gate_normalise(") == 70
+        "add = _gate_finding_adder_declared(findings)") == 80
+    assert _gfn_src.count("return _gate_normalise(") == 71
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -34759,7 +34899,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 144
+        "return _gate_apply_accepted(") == 145
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -37081,6 +37221,116 @@ def main():
         OUT_DIR, "film_moviebarcode_sheet.png")
     mb_sheet_img.save(mb_sheet_path)
     print("moviebarcode sheet:", mb_sheet_path)
+    # 191. Shootcal shoot-calendar gate
+    # (ChrisTempel/cinesched, GPLv3, record-only
+    # lead; house pattern keeps contract only, host
+    # outside, no code copied): declared calendar
+    # days + scenes + cast compile into day-inspector
+    # totals, cast availability/blackout conflicts,
+    # call-sheet milestones, boneyard and one-line
+    # export. Stripboard/DOOD stays with its gate.
+    sc_good = good_shootcal()
+    sc_bad = bad_shootcal()
+    sc_warn = warn_shootcal()
+    for label, bundle in (("good", sc_good),
+                          ("bad", sc_bad),
+                          ("warn", sc_warn)):
+        print("shootcal", label,
+              shootcal_text(
+                  bundle["plan"]).splitlines()[0])
+    assert shootcal_check(sc_good["plan"])["ok"]
+    assert shootcal_check(
+        sc_good["plan"])["warnings"] == 0
+    assert shootcal_check(sc_bad["plan"])["errors"] == 2
+    assert shootcal_check(sc_warn["plan"])["ok"]
+    sc_rendered = sc_good["plan"]["rendered"]
+    assert sc_rendered["stats"]["days"] == 3
+    assert sc_rendered["stats"]["scenes"] == 6
+    assert sc_rendered["stats"]["scheduled_scenes"] == 6
+    assert sc_rendered["stats"]["conflicts"] == []
+    assert sc_rendered["stats"][
+        "caption_coverage"] == 1.0
+    sc_bundle = _shootcal_bundle()
+    sc_at = shootcal_at(
+        "shootcal-demo", _shootcal_days_demo(),
+        _shootcal_scenes_demo(), _shootcal_cast_demo(),
+        12.0, "d2", **_shootcal_kwargs_demo(sc_bundle))
+    assert sc_at["day"]["scene_count"] == 2
+    assert sc_at["day"]["pages"] == 6.0
+    sc_reports = {
+        "good": shootcal_report(sc_good["plan"]),
+        "bad": shootcal_report(sc_bad["plan"]),
+        "warn": shootcal_report(sc_warn["plan"]),
+        "at_d2": sc_at}
+    sc_report_path = os.path.join(
+        OUT_DIR, "film_shootcal_report.json")
+    with open(sc_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(sc_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("shootcal report:", sc_report_path)
+    sc_demo_path = os.path.join(
+        OUT_DIR, "film_shootcal_demo.json")
+    with open(sc_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(sc_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("shootcal demo:", sc_demo_path)
+    sc_svg_path = os.path.join(
+        OUT_DIR, "film_shootcal_sheet.svg")
+    with open(sc_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(shootcal_svg_text(
+            "shootcal-demo", _shootcal_days_demo(),
+            _shootcal_scenes_demo(),
+            _shootcal_cast_demo(), 12.0,
+            **_shootcal_kwargs_demo(sc_bundle)))
+    print("shootcal svg:", sc_svg_path)
+    sc_chapters_path = os.path.join(
+        OUT_DIR, "film_shootcal_chapters.txt")
+    with open(sc_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(shootcal_chapters_text(
+            "shootcal-demo", _shootcal_days_demo(),
+            _shootcal_scenes_demo(),
+            _shootcal_cast_demo(), 12.0,
+            **_shootcal_kwargs_demo(sc_bundle)))
+    print("shootcal chapters:", sc_chapters_path)
+    sc_manifest_path = os.path.join(
+        OUT_DIR, "film_shootcal_manifest.txt")
+    with open(sc_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(shootcal_manifest_text(
+            "shootcal-demo", _shootcal_days_demo(),
+            _shootcal_scenes_demo(),
+            _shootcal_cast_demo(), 12.0,
+            **_shootcal_kwargs_demo(sc_bundle)))
+    print("shootcal manifest:", sc_manifest_path)
+    sc_days_path = os.path.join(
+        OUT_DIR, "film_shootcal_days.json")
+    with open(sc_days_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(shootcal_days_json_text(
+            "shootcal-demo", _shootcal_days_demo(),
+            _shootcal_scenes_demo(),
+            _shootcal_cast_demo(), 12.0,
+            **_shootcal_kwargs_demo(sc_bundle)))
+    print("shootcal days:", sc_days_path)
+    sc_csv_path = os.path.join(
+        OUT_DIR, "film_shootcal_days.csv")
+    with open(sc_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(shootcal_days_csv_text(
+            "shootcal-demo", _shootcal_days_demo(),
+            _shootcal_scenes_demo(),
+            _shootcal_cast_demo(), 12.0,
+            **_shootcal_kwargs_demo(sc_bundle)))
+    print("shootcal days csv:", sc_csv_path)
+    sc_sheet_img = _draw_shootcal_sheet(sc_good)
+    sc_sheet_path = os.path.join(
+        OUT_DIR, "film_shootcal_sheet.png")
+    sc_sheet_img.save(sc_sheet_path)
+    print("shootcal sheet:", sc_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -37445,7 +37695,11 @@ def main():
                  mb_report_path, mb_demo_path,
                  mb_svg_path, mb_chapters_path,
                  mb_manifest_path, mb_track_path,
-                 mb_csv_path, mb_sheet_path):
+                 mb_csv_path, mb_sheet_path,
+                 sc_report_path, sc_demo_path,
+                 sc_svg_path, sc_chapters_path,
+                 sc_manifest_path, sc_days_path,
+                 sc_csv_path, sc_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
