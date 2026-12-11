@@ -4400,3 +4400,17 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 
 - **Upload:** @@UPLOAD@@
+
+## Isostory isometric diagram-story contract gate (dev-10min run 171, 2026-12-12 ~01:55 +03)
+
+- **Source:** Felix140/tritone, MIT per listing, 6 stars — text in, animated isometric diagrams out: actors on an isometric floor, steps and travelling messages, narration beside it, metrics; Mermaid flowchart/architecture/sankey drawn in 3D or flat; Back/Next player, reduced motion, phone/chat layout, SVG SMIL embed. House pattern contract only, host outside, no code or text copied; claimed non-contract licence blocks.
+
+- **Capability:** `isostory_compile`/`isostory_at` — actors (id/label/kind/gx/gy/height) with computed isometric projection (gx-gy)*cos30, (gx+gy)*sin30-height or flat gx/gy, duplicate ids and shared floor cells block; steps (order/start/end/from/to/message/narration/metric+source/motion) tiling the duration, overlaps/outside/unknown actors/missing message/order breaks block; flowchart/architecture reachability from the first actor computed through step edges, unreachable blocks; sankey flows conserve at intermediate nodes within 1% or block; projected floor fits phone/chat/wide layout, reduced_motion forbids animated steps; probes verified; `isostory_at` deterministic travelling-message position in projected space, hashed, out-of-range refused; png/svg/chapters/manifest/export-json/export-csv + ISOSTORY_GUARANTEES (7) + plan/check/report/text/coverage via collapsed `_gate_*`; wired opt-in `isostory` into check_storyboard (one bundle table line)/check_report. Demo section 211: 4 actors, 4 steps, reachable 4, floor 286/390 phone, coverage 100%, probes 3/3, at 7.5s s3 api->jobs progress 0.5, captions 100% SHIPS 0/0; bad MIT+no captions 2 BLOCKED; warn unlabelled 1 warning SHIPS; sheet visually checked, message labels separated.
+
+- **Proof:** `film_isostory_report.json` sha256 `da22b52b…` + demo `9c13a955…` + svg `2d48e340…` + chapters `8c9fb787…` + manifest `c7327f12…` + export json `0b80bf68…` + csv `2d6caa98…` + sheet `13714200…` + regenerated audit/deadcode proofs; all 21 proofs byte-identical build==skill==program (verified by hash).
+
+- **Tests:** check_v2 **2441/2441** all three trees (was 2419, 22 new; gate-plan 146->147, gate-report 167->168, gate-text 158->159, gate-check 146->147, gate-apply 164->165, gate-evaluate 146->147, errors_first 100->101, gate-coverage 166->167, gate-normalise 90->91, adder_declared 99->100; top_level_defs 2662->2683; film_check.py 125,831 lines, budget 125000->126000, deadcode chars 5,118,411 < 5.2M; dead 0/dup 0). py_compile clean; demo exit 0 all three trees.
+
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+
+- **Upload:** @@UPLOAD@@
