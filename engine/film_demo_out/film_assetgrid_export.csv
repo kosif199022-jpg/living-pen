@@ -1,0 +1,8 @@
+asset,kind,current_version,review_status,assignee,published_version,published_hash,label
+hero,character,3,approved,mina,3,h-hero-3,hero character
+boat,prop,2,approved,omar,2,h-boat-2,fishing boat
+harbour,set,2,approved,sara,2,h-harbour-2,harbour set
+coat,wardrobe,1,approved,mina,1,h-coat-1,burgundy coat
+gull,effect,2,approved,omar,2,h-gull-2,gull effect
+theme,audio,1,approved,sara,1,h-theme-1,theme music
+total,6,11,6,6,0,0,True

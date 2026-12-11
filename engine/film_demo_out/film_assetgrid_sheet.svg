@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="320">
+<rect width="1100" height="320" fill="#181820"/>
+<rect id="asset-hero" x="50" y="80" width="148" height="140" fill="#35a58c"/>
+<text x="54" y="244" fill="#f0f0f5" font-size="12">hero character</text>
+<text x="54" y="262" fill="#a0a0af" font-size="11">v3 published v3</text>
+<rect id="asset-boat" x="210" y="80" width="148" height="140" fill="#35a58c"/>
+<text x="214" y="244" fill="#f0f0f5" font-size="12">boat prop</text>
+<text x="214" y="262" fill="#a0a0af" font-size="11">v2 published v2</text>
+<rect id="asset-harbour" x="370" y="80" width="148" height="140" fill="#35a58c"/>
+<text x="374" y="244" fill="#f0f0f5" font-size="12">harbour set</text>
+<text x="374" y="262" fill="#a0a0af" font-size="11">v2 published v2</text>
+<rect id="asset-coat" x="530" y="80" width="148" height="140" fill="#35a58c"/>
+<text x="534" y="244" fill="#f0f0f5" font-size="12">coat wardrobe</text>
+<text x="534" y="262" fill="#a0a0af" font-size="11">v1 published v1</text>
+<rect id="asset-gull" x="690" y="80" width="148" height="140" fill="#35a58c"/>
+<text x="694" y="244" fill="#f0f0f5" font-size="12">gull effect</text>
+<text x="694" y="262" fill="#a0a0af" font-size="11">v2 published v2</text>
+<rect id="asset-theme" x="850" y="80" width="148" height="140" fill="#35a58c"/>
+<text x="854" y="244" fill="#f0f0f5" font-size="12">theme audio</text>
+<text x="854" y="262" fill="#a0a0af" font-size="11">v1 published v1</text>
+<text x="30" y="292" fill="#b4f0c8" font-size="13">assetgrid assetgrid-demo: 6 assets, 11 versions, 6 published</text>
+</svg>

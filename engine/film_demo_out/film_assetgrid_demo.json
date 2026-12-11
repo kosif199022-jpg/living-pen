@@ -1,0 +1,245 @@
+{
+  "title": "assetgrid-demo",
+  "duration_s": 12.0,
+  "assets": [
+    {
+      "id": "hero",
+      "label": "hero character",
+      "kind": "character",
+      "current_version": 3,
+      "review_status": "approved",
+      "assignee": "mina"
+    },
+    {
+      "id": "boat",
+      "label": "fishing boat",
+      "kind": "prop",
+      "current_version": 2,
+      "review_status": "approved",
+      "assignee": "omar"
+    },
+    {
+      "id": "harbour",
+      "label": "harbour set",
+      "kind": "set",
+      "current_version": 2,
+      "review_status": "approved",
+      "assignee": "sara"
+    },
+    {
+      "id": "coat",
+      "label": "burgundy coat",
+      "kind": "wardrobe",
+      "current_version": 1,
+      "review_status": "approved",
+      "assignee": "mina"
+    },
+    {
+      "id": "gull",
+      "label": "gull effect",
+      "kind": "effect",
+      "current_version": 2,
+      "review_status": "approved",
+      "assignee": "omar"
+    },
+    {
+      "id": "theme",
+      "label": "theme music",
+      "kind": "audio",
+      "current_version": 1,
+      "review_status": "approved",
+      "assignee": "sara"
+    }
+  ],
+  "versions": [
+    {
+      "asset": "hero",
+      "version": 1,
+      "source_mtime": 1100.0,
+      "export_mtime": 1110.0,
+      "hash": "h-hero-1",
+      "review_status": "approved",
+      "stale": false
+    },
+    {
+      "asset": "hero",
+      "version": 2,
+      "source_mtime": 1200.0,
+      "export_mtime": 1210.0,
+      "hash": "h-hero-2",
+      "review_status": "approved",
+      "stale": false
+    },
+    {
+      "asset": "hero",
+      "version": 3,
+      "source_mtime": 1300.0,
+      "export_mtime": 1310.0,
+      "hash": "h-hero-3",
+      "review_status": "approved",
+      "stale": false
+    },
+    {
+      "asset": "boat",
+      "version": 1,
+      "source_mtime": 1100.0,
+      "export_mtime": 1110.0,
+      "hash": "h-boat-1",
+      "review_status": "approved",
+      "stale": false
+    },
+    {
+      "asset": "boat",
+      "version": 2,
+      "source_mtime": 1200.0,
+      "export_mtime": 1210.0,
+      "hash": "h-boat-2",
+      "review_status": "approved",
+      "stale": false
+    },
+    {
+      "asset": "harbour",
+      "version": 1,
+      "source_mtime": 1100.0,
+      "export_mtime": 1110.0,
+      "hash": "h-harbour-1",
+      "review_status": "approved",
+      "stale": false
+    },
+    {
+      "asset": "harbour",
+      "version": 2,
+      "source_mtime": 1200.0,
+      "export_mtime": 1210.0,
+      "hash": "h-harbour-2",
+      "review_status": "approved",
+      "stale": false
+    },
+    {
+      "asset": "coat",
+      "version": 1,
+      "source_mtime": 1100.0,
+      "export_mtime": 1110.0,
+      "hash": "h-coat-1",
+      "review_status": "approved",
+      "stale": false
+    },
+    {
+      "asset": "gull",
+      "version": 1,
+      "source_mtime": 1100.0,
+      "export_mtime": 1110.0,
+      "hash": "h-gull-1",
+      "review_status": "approved",
+      "stale": false
+    },
+    {
+      "asset": "gull",
+      "version": 2,
+      "source_mtime": 1200.0,
+      "export_mtime": 1210.0,
+      "hash": "h-gull-2",
+      "review_status": "approved",
+      "stale": false
+    },
+    {
+      "asset": "theme",
+      "version": 1,
+      "source_mtime": 1100.0,
+      "export_mtime": 1110.0,
+      "hash": "h-theme-1",
+      "review_status": "approved",
+      "stale": false
+    }
+  ],
+  "published": [
+    {
+      "asset": "hero",
+      "version": 3,
+      "hash": "h-hero-3"
+    },
+    {
+      "asset": "boat",
+      "version": 2,
+      "hash": "h-boat-2"
+    },
+    {
+      "asset": "harbour",
+      "version": 2,
+      "hash": "h-harbour-2"
+    },
+    {
+      "asset": "coat",
+      "version": 1,
+      "hash": "h-coat-1"
+    },
+    {
+      "asset": "gull",
+      "version": 2,
+      "hash": "h-gull-2"
+    },
+    {
+      "asset": "theme",
+      "version": 1,
+      "hash": "h-theme-1"
+    }
+  ],
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 6.0,
+      "text": "the harbour wakes at dawn",
+      "words_per_s": 0.833333
+    },
+    {
+      "start_s": 6.0,
+      "end_s": 12.0,
+      "text": "every line tells a story",
+      "words_per_s": 0.833333
+    }
+  ],
+  "stats": {
+    "assets": 6,
+    "versions": 11,
+    "published": 6,
+    "kind_mix": {
+      "audio": 1,
+      "character": 1,
+      "effect": 1,
+      "prop": 1,
+      "set": 1,
+      "wardrobe": 1
+    },
+    "review_mix": {
+      "approved": 6
+    },
+    "approved_assets": 6,
+    "stale_exports": [],
+    "current_missing": [],
+    "published_missing": [],
+    "published_stale": [],
+    "changed_after_publish": [],
+    "needs_changes": [],
+    "pending_review": [],
+    "old_pending": [],
+    "version_gaps": {},
+    "ship_ready": true,
+    "unknown_assets": [],
+    "bad_assets": [],
+    "bad_versions": [],
+    "bad_published": [],
+    "duplicate_assets": [],
+    "duplicate_versions": [],
+    "duplicate_published": [],
+    "timeline_outside": [],
+    "unlabelled": [],
+    "no_assignee": [],
+    "duplicate_label_text": {},
+    "caption_coverage": 1.0,
+    "fast_captions": [],
+    "no_assets": false,
+    "no_versions": false,
+    "no_published": false
+  },
+  "sha256": "76c0cd8d0a0a0a591ace68e6cf08c5fc57650999488f062303309507da7de407"
+}

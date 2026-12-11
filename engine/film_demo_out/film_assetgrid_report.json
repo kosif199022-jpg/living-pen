@@ -1,0 +1,286 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "assetgrid_ready": true,
+    "complete": true,
+    "assetgrid_verified": true,
+    "facts": {
+      "assets": 6,
+      "versions": 11,
+      "published": 6,
+      "approved_assets": 6,
+      "ship_ready": true,
+      "sha256": "76c0cd8d0a0a0a591ace68e6cf08c5fc57650999488f062303309507da7de407"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "assets",
+        "versions",
+        "stale",
+        "published",
+        "review",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "assets",
+          "status": "covered",
+          "note": "kind, current version, assignee"
+        },
+        {
+          "stage": "versions",
+          "status": "covered",
+          "note": "records, hashes, sequence gaps"
+        },
+        {
+          "stage": "stale",
+          "status": "covered",
+          "note": "export older than source blocks"
+        },
+        {
+          "stage": "published",
+          "status": "covered",
+          "note": "current approved output, hash held"
+        },
+        {
+          "stage": "review",
+          "status": "covered",
+          "note": "needs-changes blocks, pending warns"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "captions, sheet, manifest, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "assetgrid: 0 error(s), 0 warning(s), assetgrid_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "assetgrid-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (Ouren/GameGrid, MIT per listing, 8 stars; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "assetgrid-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the timeline",
+        "hint": "caption at least half the timeline",
+        "guarantee": "exports"
+      }
+    ],
+    "waived": [],
+    "assetgrid_ready": false,
+    "complete": true,
+    "assetgrid_verified": true,
+    "facts": {
+      "assets": 6,
+      "versions": 11,
+      "published": 6,
+      "approved_assets": 6,
+      "ship_ready": true,
+      "sha256": "9fc5df7006883309ac4cfaf8744e65fe1c58cd186ff2da7cd8bce1b5a0e50507"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "assets",
+        "versions",
+        "stale",
+        "published",
+        "review",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "assets",
+          "status": "covered",
+          "note": "kind, current version, assignee"
+        },
+        {
+          "stage": "versions",
+          "status": "covered",
+          "note": "records, hashes, sequence gaps"
+        },
+        {
+          "stage": "stale",
+          "status": "covered",
+          "note": "export older than source blocks"
+        },
+        {
+          "stage": "published",
+          "status": "covered",
+          "note": "current approved output, hash held"
+        },
+        {
+          "stage": "review",
+          "status": "covered",
+          "note": "needs-changes blocks, pending warns"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "captions, sheet, manifest, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "assetgrid-licence": 1,
+      "assetgrid-caption-coverage": 1
+    },
+    "text": "assetgrid: 2 error(s), 0 warning(s), assetgrid_ready=False — BLOCKED\n[assetgrid-licence] licence 'MIT' is not contract-only (Ouren/GameGrid, MIT per listing, 8 stars; house pattern contract-only, host outside, no code or text copied)\n[assetgrid-caption-coverage] captions cover only 0% of the timeline"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "assetgrid-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled asset(s) ['hero', 'boat', 'harbour', 'coat', 'gull', 'theme']",
+        "hint": "label every asset",
+        "guarantee": "assets"
+      }
+    ],
+    "waived": [],
+    "assetgrid_ready": true,
+    "complete": true,
+    "assetgrid_verified": true,
+    "facts": {
+      "assets": 6,
+      "versions": 11,
+      "published": 6,
+      "approved_assets": 6,
+      "ship_ready": true,
+      "sha256": "3b6fe32f2f4327c200ef544638c6f97c3a48a6354d4c064af49ceca463016a08"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "assets",
+        "versions",
+        "stale",
+        "published",
+        "review",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "assets",
+          "status": "covered",
+          "note": "kind, current version, assignee"
+        },
+        {
+          "stage": "versions",
+          "status": "covered",
+          "note": "records, hashes, sequence gaps"
+        },
+        {
+          "stage": "stale",
+          "status": "covered",
+          "note": "export older than source blocks"
+        },
+        {
+          "stage": "published",
+          "status": "covered",
+          "note": "current approved output, hash held"
+        },
+        {
+          "stage": "review",
+          "status": "covered",
+          "note": "needs-changes blocks, pending warns"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "captions, sheet, manifest, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "assetgrid-unlabelled": 1
+    },
+    "text": "assetgrid: 0 error(s), 1 warning(s), assetgrid_ready=True — SHIPS\n[assetgrid-unlabelled] unlabelled asset(s) ['hero', 'boat', 'harbour', 'coat', 'gull', 'theme']"
+  },
+  "at_hero": {
+    "asset": {
+      "id": "hero",
+      "label": "hero character",
+      "kind": "character",
+      "current_version": 3,
+      "review_status": "approved",
+      "assignee": "mina"
+    },
+    "versions": [
+      {
+        "asset": "hero",
+        "version": 1,
+        "source_mtime": 1100.0,
+        "export_mtime": 1110.0,
+        "hash": "h-hero-1",
+        "review_status": "approved",
+        "stale": false
+      },
+      {
+        "asset": "hero",
+        "version": 2,
+        "source_mtime": 1200.0,
+        "export_mtime": 1210.0,
+        "hash": "h-hero-2",
+        "review_status": "approved",
+        "stale": false
+      },
+      {
+        "asset": "hero",
+        "version": 3,
+        "source_mtime": 1300.0,
+        "export_mtime": 1310.0,
+        "hash": "h-hero-3",
+        "review_status": "approved",
+        "stale": false
+      }
+    ],
+    "published": [
+      {
+        "asset": "hero",
+        "version": 3,
+        "hash": "h-hero-3"
+      }
+    ]
+  }
+}

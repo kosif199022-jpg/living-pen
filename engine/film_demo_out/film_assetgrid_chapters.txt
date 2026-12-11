@@ -1,0 +1,7 @@
+asset hero character v3 approved published v3 hero character
+asset boat prop v2 approved published v2 fishing boat
+asset harbour set v2 approved published v2 harbour set
+asset coat wardrobe v1 approved published v1 burgundy coat
+asset gull effect v2 approved published v2 gull effect
+asset theme audio v1 approved published v1 theme music
+assets 6 versions 11 published 6 approved 6 stale 0 changed 0 captions 100%

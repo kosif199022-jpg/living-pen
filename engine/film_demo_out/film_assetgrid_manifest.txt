@@ -1,0 +1,19 @@
+# assetgrid assetgrid-demo 12.000s 6 assets 11 versions 6 published ship True captions 100% sha 76c0cd8d0a0a0a59
+asset hero character current v3 approved assignee mina published v3 h-hero-3 hero character
+asset boat prop current v2 approved assignee omar published v2 h-boat-2 fishing boat
+asset harbour set current v2 approved assignee sara published v2 h-harbour-2 harbour set
+asset coat wardrobe current v1 approved assignee mina published v1 h-coat-1 burgundy coat
+asset gull effect current v2 approved assignee omar published v2 h-gull-2 gull effect
+asset theme audio current v1 approved assignee sara published v1 h-theme-1 theme music
+version hero v1 source 1100.0 export 1110.0 stale False approved h-hero-1
+version hero v2 source 1200.0 export 1210.0 stale False approved h-hero-2
+version hero v3 source 1300.0 export 1310.0 stale False approved h-hero-3
+version boat v1 source 1100.0 export 1110.0 stale False approved h-boat-1
+version boat v2 source 1200.0 export 1210.0 stale False approved h-boat-2
+version harbour v1 source 1100.0 export 1110.0 stale False approved h-harbour-1
+version harbour v2 source 1200.0 export 1210.0 stale False approved h-harbour-2
+version coat v1 source 1100.0 export 1110.0 stale False approved h-coat-1
+version gull v1 source 1100.0 export 1110.0 stale False approved h-gull-1
+version gull v2 source 1200.0 export 1210.0 stale False approved h-gull-2
+version theme v1 source 1100.0 export 1110.0 stale False approved h-theme-1
+stale none missing none published-stale none changed none needs-changes none
