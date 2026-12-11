@@ -2303,6 +2303,19 @@ __all__ = [
     "flabridge_report",
     "flabridge_text",
     "flabridge_coverage",
+    "codeframe_compile",
+    "codeframe_at",
+    "codeframe_png_bytes",
+    "codeframe_svg_text",
+    "codeframe_chapters_text",
+    "codeframe_manifest_text",
+    "codeframe_export_json_text",
+    "codeframe_export_csv_text",
+    "codeframe_plan",
+    "codeframe_check",
+    "codeframe_report",
+    "codeframe_text",
+    "codeframe_coverage",
     "A11YTARGET_GUARANTEES",
     "CLICKBLOCK_GUARANTEES",
     "FOCUSZONE_GUARANTEES",
@@ -36332,7 +36345,7 @@ DEADCODE_GUARANTEES = (
 DEADCODE_STATUSES = ("completed", "failed")
 DEADCODE_MIN_DEFS = 3
 DEADCODE_MAX_DEFS = 5000
-DEADCODE_MAX_SOURCE_CHARS = 4800000
+DEADCODE_MAX_SOURCE_CHARS = 4900000
 
 
 def dead_code_audit(source, module="film_check",
@@ -113317,6 +113330,1147 @@ def flabridge_coverage():
           'report, captions, sheet, renders')])
 
 
+CODEFRAME_GUARANTEES = (
+    ("declared", "board named and licence "
+     "contract-only (celesta-studio/Celesta, "
+     "MIT OR Apache-2.0 per README, Apache-2.0 "
+     "per GitHub listing, 35 stars, code-first "
+     "React/TypeScript video tool with a native "
+     "Rust renderer; house pattern contract-only, "
+     "host outside, no code or text copied, and "
+     "a claimed non-contract licence blocks)"),
+    ("scenes", "every code-first scene element "
+     "is declared with id, label, kind, surface "
+     "preview/export/both, status supported/"
+     "approximated/omitted, count and frames "
+     "affected, a note or evidence line and a "
+     "severity; duplicate ids and malformed "
+     "scenes block, unlabelled scenes warn"),
+    ("kinds", "scene kinds are video, image, "
+     "text, shape, svg, transition, effect, "
+     "chart, camera, audio, alpha, dom_only or "
+     "other, against a declared export format "
+     "mp4/mov/webm/gif/png and the project "
+     "format; unknown kinds, surfaces, statuses, "
+     "severities, formats and references block, "
+     "any DOM-only element blocks because a "
+     "native renderer cannot reproduce it, and "
+     "transparent alpha blocks in formats that "
+     "cannot carry it (mp4, gif)"),
+    ("support", "the support report names every "
+     "omission and approximation instead of "
+     "hiding it: an omitted high-severity scene "
+     "blocks, an approximated scene without a "
+     "note blocks when high severity and warns "
+     "otherwise, and omitted low or medium "
+     "scenes warn"),
+    ("parity", "preview and export must agree "
+     "frame by frame: any scene whose exported "
+     "status ranks below its declared status "
+     "blocks as silent preview/export drift, "
+     "unknown parity ids block, and exported "
+     "scenes missing from the parity check warn "
+     "as unverified"),
+    ("coverage", "coverage is weighted by "
+     "scene count, not by row: supported, "
+     "approximated and omitted percentages and "
+     "frames affected are measured overall and "
+     "rolled up per kind and per surface, with "
+     "fps, width, height, alpha and the expected "
+     "frame count declared, so one heavy "
+     "omission cannot hide behind many light "
+     "supported rows"),
+    ("exports", "timeline bounds and caption "
+     "coverage and reading speed are measured, "
+     "captions under half block; the support "
+     "report grouped by kind, sheet, SVG, "
+     "manifest and export JSON/CSV are compiled "
+     "deterministically and hashed"),
+)
+CODEFRAME_STATUSES = ("completed", "failed")
+CODEFRAME_MAX_SCENES = 65536
+CODEFRAME_FORMATS = ("mp4", "mov",
+                     "webm", "gif", "png")
+CODEFRAME_ALPHA_FORMATS = ("mov", "webm",
+                           "png")
+CODEFRAME_KINDS = ("video", "image", "text",
+                   "shape", "svg",
+                   "transition", "effect",
+                   "chart", "camera", "audio",
+                   "alpha", "dom_only", "other")
+CODEFRAME_SURFACES = ("preview", "export",
+                      "both")
+CODEFRAME_SCENE_STATUSES = ("supported",
+                           "approximated", "omitted")
+CODEFRAME_STATUS_RANK = {"omitted": 0,
+                         "approximated": 1,
+                         "supported": 2}
+CODEFRAME_SEVERITIES = ("low", "medium", "high")
+CODEFRAME_SEVERITY_ALIASES = {
+    "low": "low", "medium": "medium",
+    "med": "medium", "high": "high",
+    "critical": "high"}
+
+
+def _codeframe_num(value, what):
+    out = _gate_num_strict(value)
+    if out is None or out != out or out in (
+            float("inf"), float("-inf")):
+        raise ValueError("%s must be a finite number"
+                         % what)
+    return out
+
+
+def codeframe_compile(title, scenes, duration_s,
+                      format="mp4",
+                      project_format="react-ts",
+                      parity=None,
+                      captions=None, fps=30,
+                      width=1080, height=1920,
+                      alpha=False):
+    """Compile a declared code-first scene report.
+
+    Searched first: svg_export and texture_atlas
+    compile their own exports, assetgrid tracks
+    published outputs and flabridge holds FLA/XFL
+    interchange, but nothing held a code-first
+    scene preview/export contract: which declared
+    scene elements (video, image, text, shape,
+    svg, transition, effect, chart, camera, audio,
+    alpha) are supported, approximated or omitted
+    on the preview and export surfaces, weighted
+    by count, with DOM-only elements refused,
+    transparent alpha refused in mp4/gif, fps and
+    frame size declared, and a parity check that
+    preview and export agree frame by frame.
+    Structural problems raise; contract violations
+    are measured. DOM-only scenes, omitted
+    high-severity scenes, high-severity
+    approximations without a note, silent parity
+    drift, duplicates and unknown references
+    block; omitted low/medium scenes, lower-
+    severity approximations without a note,
+    unverified parity scenes and unlabelled
+    scenes warn."""
+    import hashlib as _hashlib
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError("codeframe title required")
+    duration = _codeframe_num(duration_s,
+                              "duration_s")
+    if duration <= 0:
+        raise ValueError("duration_s must be positive")
+    for name, value in (("scenes", scenes),
+                        ("parity", parity),
+                        ("captions", captions)):
+        if value is not None and (
+                not isinstance(value, (list, tuple))
+                or len(value) > CODEFRAME_MAX_SCENES):
+            raise ValueError("%s must be a list" % name)
+    fmt = str(format or "").strip().lower()
+    project = str(project_format or "").strip()
+    bad_format = [] if fmt in CODEFRAME_FORMATS \
+        else [fmt or "?"]
+    if not project:
+        bad_format.append("project:?")
+    fps_n = _codeframe_num(fps, "fps")
+    width_n = _codeframe_num(width, "width")
+    height_n = _codeframe_num(height, "height")
+    if fps_n < 1 or fps_n > 240 \
+            or fps_n != int(fps_n):
+        bad_format.append("fps:%s" % (fps,))
+    if width_n < 16 or width_n > 16384 \
+            or width_n != int(width_n):
+        bad_format.append("width:%s" % (width,))
+    if height_n < 16 or height_n > 16384 \
+            or height_n != int(height_n):
+        bad_format.append("height:%s" % (height,))
+    alpha_flag = bool(alpha)
+    if alpha_flag and fmt in CODEFRAME_FORMATS \
+            and fmt not in CODEFRAME_ALPHA_FORMATS:
+        bad_format.append("alpha:" + fmt)
+
+    rows, bad_scenes = [], []
+    for scene in scenes or []:
+        if not isinstance(scene, dict):
+            raise ValueError("scene must be a dict")
+        iid = str(scene.get("id") or "").strip()
+        label = str(scene.get("label")
+                    or scene.get("title") or "").strip()
+        kind = str(scene.get("kind") or "") \
+            .strip().lower().replace("-", "_") \
+            .replace(" ", "_")
+        surface = str(scene.get("surface")
+                        or "").strip().lower()
+        status = str(scene.get("status") or "") \
+            .strip().lower()
+        severity_raw = str(scene.get("severity")
+                           or "").strip().lower()
+        severity = CODEFRAME_SEVERITY_ALIASES.get(
+            severity_raw, severity_raw)
+        note = str(scene.get("note")
+                   or scene.get("evidence")
+                   or "").strip()
+        ref = str(scene.get("ref")
+                  or scene.get("parent")
+                  or scene.get("symbol_ref")
+                  or "").strip()
+        count = _codeframe_num(
+            scene.get("count", 1), "scene count")
+        frames = _codeframe_num(
+            scene.get("frames", 0), "scene frames")
+        bad = bool(
+            not iid
+            or kind not in CODEFRAME_KINDS
+            or surface not in CODEFRAME_SURFACES
+            or status not in CODEFRAME_SCENE_STATUSES
+            or severity not in CODEFRAME_SEVERITIES
+            or count < 1 or count != int(count)
+            or frames < 0 or frames != int(frames))
+        if bad:
+            bad_scenes.append(iid or "?")
+        rows.append({
+            "id": iid, "label": label, "kind": kind,
+            "surface": surface, "status": status,
+            "severity": severity, "note": note,
+            "ref": ref, "count": int(count),
+            "frames": int(frames)})
+    ids = {r["id"] for r in rows if r["id"]}
+    unknown_refs = sorted(
+        {r["ref"] for r in rows
+         if r["ref"] and r["ref"] not in ids})
+
+    rt_rows, rt_unknown, rt_bad = [], [], []
+    degraded = []
+    by_id = {}
+    for row in rows:
+        if row["id"] and row["id"] not in by_id:
+            by_id[row["id"]] = row
+    for scene in parity or []:
+        if isinstance(scene, dict):
+            rid = str(scene.get("id") or "").strip()
+            rstatus = str(scene.get("status")
+                          or scene.get("export_status")
+                          or "").strip().lower()
+        else:
+            raise ValueError(
+                "parity entry must be a dict")
+        if rid not in by_id:
+            rt_unknown.append(rid or "?")
+        if rstatus not in CODEFRAME_SCENE_STATUSES:
+            rt_bad.append(rid or "?")
+        source = by_id.get(rid)
+        is_degraded = bool(
+            source is not None
+            and rstatus in CODEFRAME_STATUS_RANK
+            and source["status"]
+            in CODEFRAME_STATUS_RANK
+            and CODEFRAME_STATUS_RANK[rstatus]
+            < CODEFRAME_STATUS_RANK[source["status"]])
+        if is_degraded:
+            degraded.append(rid)
+        rt_rows.append({"id": rid, "status": rstatus,
+                        "degraded": is_degraded})
+    rt_ids = {r["id"] for r in rt_rows}
+    rt_missing = []
+    if parity is not None:
+        rt_missing = [r["id"] for r in rows
+                      if r["surface"] in (
+                          "export", "both")
+                      and r["id"]
+                      and r["id"] not in rt_ids]
+
+    caption_rows, cspans, fast_captions = [], [], []
+    timeline_outside = []
+    for scene in captions or []:
+        if not isinstance(scene, dict):
+            raise ValueError("caption must be a dict")
+        start = _codeframe_num(scene.get("start_s"),
+                               "caption start_s")
+        end = _codeframe_num(scene.get("end_s"),
+                             "caption end_s")
+        if end <= start:
+            raise ValueError("caption needs start < end")
+        text = str(scene.get("text") or "").strip()
+        if start < 0 or end > duration + 1e-9:
+            timeline_outside.append(text[:24] or "?")
+        wps = len(text.split()) / (end - start)
+        caption_rows.append({
+            "start_s": round(start, 6),
+            "end_s": round(end, 6), "text": text,
+            "words_per_s": round(wps, 6)})
+        cspans.append((start, end))
+        if wps > 4.0:
+            fast_captions.append(text[:24])
+
+    def _union(spans):
+        covered, cur = 0.0, None
+        for start, end in sorted(spans):
+            start = max(0.0, start)
+            end = min(duration, end)
+            if end <= start:
+                continue
+            if cur is None or start > cur[1]:
+                if cur is not None:
+                    covered += cur[1] - cur[0]
+                cur = [start, end]
+            else:
+                cur[1] = max(cur[1], end)
+        if cur is not None:
+            covered += cur[1] - cur[0]
+        return covered
+
+    def _dups(values):
+        seen = {}
+        for value in values:
+            if value:
+                seen[value] = seen.get(value, 0) + 1
+        return sorted(k for k, v in seen.items()
+                      if v > 1)
+
+    def _mix(rows_, key):
+        out = {}
+        for row in rows_:
+            if row[key]:
+                out[row[key]] = out.get(row[key], 0) + 1
+        return dict(sorted(out.items()))
+
+    def _rollup(rows_):
+        total = sum(r["count"] for r in rows_)
+        entry = {"scenes": len(rows_),
+                 "count": total,
+                 "frames": sum(r["frames"]
+                               for r in rows_)}
+        for status in CODEFRAME_SCENE_STATUSES:
+            mine = [r for r in rows_
+                    if r["status"] == status]
+            entry[status] = len(mine)
+            entry[status + "_count"] = sum(
+                r["count"] for r in mine)
+            entry[status + "_frames"] = sum(
+                r["frames"] for r in mine)
+            entry[status + "_pct"] = round(
+                100.0 * entry[status + "_count"]
+                / total, 6) if total else 0.0
+        entry["omitted_high"] = [
+            r["id"] for r in rows_
+            if r["status"] == "omitted"
+            and r["severity"] == "high"]
+        entry["dom_only"] = [
+            r["id"] for r in rows_
+            if r["kind"] == "dom_only"]
+        return entry
+
+    kind_rollup = {}
+    for kind in CODEFRAME_KINDS:
+        mine = [r for r in rows if r["kind"] == kind]
+        if mine:
+            kind_rollup[kind] = _rollup(mine)
+    surface_rollup = {}
+    for surface in CODEFRAME_SURFACES:
+        mine = [r for r in rows
+                if r["surface"] == surface]
+        if mine:
+            surface_rollup[surface] = \
+                _rollup(mine)
+    overall = _rollup(rows)
+    labels_by_text = {}
+    for row in rows:
+        if row["label"]:
+            labels_by_text.setdefault(
+                row["label"].lower(), []).append(
+                    row["id"])
+    dom_only = overall["dom_only"]
+    omitted_high = overall["omitted_high"]
+    omitted_rest = [r["id"] for r in rows
+                    if r["status"] == "omitted"
+                    and r["severity"] != "high"]
+    approx_no_note_high = [
+        r["id"] for r in rows
+        if r["status"] == "approximated"
+        and not r["note"]
+        and r["severity"] == "high"]
+    approx_no_note_rest = [
+        r["id"] for r in rows
+        if r["status"] == "approximated"
+        and not r["note"]
+        and r["severity"] != "high"]
+    omitted_no_note = [
+        r["id"] for r in rows
+        if r["status"] == "omitted" and not r["note"]]
+    out = {
+        "title": title,
+        "duration_s": round(duration, 6),
+        "format": fmt,
+        "project_format": project,
+        "fps": int(fps_n),
+        "width": int(width_n),
+        "height": int(height_n),
+        "alpha": alpha_flag,
+        "scenes": rows,
+        "parity": rt_rows,
+        "captions": caption_rows,
+        "stats": {
+            "scenes": len(rows),
+            "total_count": overall["count"],
+            "total_frames": overall["frames"],
+            "kinds": len(kind_rollup),
+            "supported_scenes": overall["supported"],
+            "approximated_scenes":
+                overall["approximated"],
+            "omitted_scenes": overall["omitted"],
+            "supported_count":
+                overall["supported_count"],
+            "approximated_count":
+                overall["approximated_count"],
+            "omitted_count": overall["omitted_count"],
+            "supported_pct": overall["supported_pct"],
+            "approximated_pct":
+                overall["approximated_pct"],
+            "omitted_pct": overall["omitted_pct"],
+            "supported_frames":
+                overall["supported_frames"],
+            "approximated_frames":
+                overall["approximated_frames"],
+            "omitted_frames":
+                overall["omitted_frames"],
+            "status_mix": _mix(rows, "status"),
+            "kind_mix": _mix(rows, "kind"),
+            "surface_mix": _mix(rows, "surface"),
+            "severity_mix": _mix(rows, "severity"),
+            "kind_rollup": kind_rollup,
+            "surface_rollup": surface_rollup,
+            "dom_only_scenes": dom_only,
+            "omitted_high": omitted_high,
+            "omitted_rest": omitted_rest,
+            "approximated_no_note_high":
+                approx_no_note_high,
+            "approximated_no_note_rest":
+                approx_no_note_rest,
+            "omitted_no_note": omitted_no_note,
+            "parity_degraded": degraded,
+            "parity_missing": rt_missing,
+            "parity_unknown": sorted(
+                set(rt_unknown)),
+            "parity_bad": sorted(set(rt_bad)),
+            "bad_format": bad_format,
+            "unknown_refs": unknown_refs,
+            "bad_scenes": sorted(set(bad_scenes)),
+            "duplicate_scenes": _dups(
+                [r["id"] for r in rows]),
+            "timeline_outside": sorted(
+                set(timeline_outside)),
+            "unlabelled": [r["id"] for r in rows
+                           if not r["label"]],
+            "duplicate_label_text": {
+                k: v for k, v in sorted(
+                    labels_by_text.items())
+                if len(v) > 1},
+            "fps": int(fps_n),
+            "width": int(width_n),
+            "height": int(height_n),
+            "alpha": alpha_flag,
+            "expected_frames": int(round(
+                duration * fps_n)),
+            "caption_coverage": round(
+                _union(cspans) / duration, 6),
+            "fast_captions": fast_captions,
+            "no_scenes": not rows,
+            "ship_ready": bool(
+                rows and not bad_format
+                and not bad_scenes
+                and not unknown_refs
+                and not dom_only
+                and not omitted_high
+                and not approx_no_note_high
+                and not degraded
+                and not rt_unknown and not rt_bad
+                and not timeline_outside
+                and not _dups(
+                    [r["id"] for r in rows]))}}
+    import json as _json
+    out["sha256"] = _hashlib.sha256(_json.dumps(
+        out, sort_keys=True,
+        separators=(",", ":")).encode()).hexdigest()
+    return out
+
+
+def codeframe_at(title, scenes, duration_s,
+                 scene_id, **kwargs):
+    """Scene (or kind, surface, or the scene
+    summary) with its rows; unknown id refused."""
+    req = codeframe_compile(
+        title, scenes, duration_s, **kwargs)
+    wanted = str(scene_id or "").strip()
+    if wanted.lower() == "summary":
+        st = req["stats"]
+        return {"summary": {
+            "format": req["format"],
+            "project_format": req["project_format"],
+            "scenes": st["scenes"],
+            "total_count": st["total_count"],
+            "supported_pct": st["supported_pct"],
+            "approximated_pct":
+                st["approximated_pct"],
+            "omitted_pct": st["omitted_pct"],
+            "dom_only_scenes":
+                st["dom_only_scenes"],
+            "parity_degraded":
+                st["parity_degraded"],
+            "ship_ready": st["ship_ready"]},
+            "scene_count": st["scenes"],
+            "total_count": st["total_count"]}
+    for row in req["scenes"]:
+        if row["id"] == wanted:
+            return {"scene": dict(row),
+                    "parity": [
+                        dict(r) for r
+                        in req["parity"]
+                        if r["id"] == wanted],
+                    "kind_rollup": req["stats"]
+                    ["kind_rollup"].get(
+                        row["kind"], {})}
+    if wanted.lower() in req["stats"]["kind_rollup"]:
+        kind = wanted.lower()
+        return {"kind": kind,
+                "scenes": [
+                    dict(r) for r in req["scenes"]
+                    if r["kind"] == kind],
+                "rollup": req["stats"]
+                ["kind_rollup"].get(kind, {})}
+    if wanted.lower() in req["stats"][
+            "surface_rollup"]:
+        surface = wanted.lower()
+        return {"surface": surface,
+                "scenes": [
+                    dict(r) for r in req["scenes"]
+                    if r["surface"] == surface],
+                "rollup": req["stats"]
+                ["surface_rollup"].get(
+                    surface, {})}
+    raise ValueError("unknown scene %r" % (scene_id,))
+
+
+def codeframe_export_json_text(
+        title, scenes, duration_s, **kwargs):
+    """Scene report export as JSON text, scenes
+    grouped by kind plus every row."""
+    import json as _json
+    req = codeframe_compile(
+        title, scenes, duration_s, **kwargs)
+    st = req["stats"]
+    grouped = {}
+    for kind in st["kind_rollup"]:
+        grouped[kind] = [
+            dict(r) for r in req["scenes"]
+            if r["kind"] == kind]
+    payload = {"title": req["title"],
+               "duration_s": req["duration_s"],
+               "format": req["format"],
+               "project_format": req["project_format"],
+               "scenes": st["scenes"],
+               "total_count": st["total_count"],
+               "total_frames": st["total_frames"],
+               "supported_pct": st["supported_pct"],
+               "approximated_pct":
+                   st["approximated_pct"],
+               "omitted_pct": st["omitted_pct"],
+               "dom_only_scenes": len(
+                   st["dom_only_scenes"]),
+               "parity_degraded": len(
+                   st["parity_degraded"]),
+               "ship_ready": st["ship_ready"],
+               "sha256": req["sha256"],
+               "by_kind": grouped,
+               "scene_rows": req["scenes"],
+               "parity_rows": req["parity"]}
+    return _json.dumps(payload, indent=2,
+                       ensure_ascii=False) + "\n"
+
+
+def codeframe_export_csv_text(
+        title, scenes, duration_s, **kwargs):
+    """One row per scene as CSV, plus a totals
+    row."""
+    import csv as _csv
+    import io as _io
+    import json as _json
+    payload = _json.loads(codeframe_export_json_text(
+        title, scenes, duration_s, **kwargs))
+    buffer = _io.StringIO()
+    writer = _csv.writer(buffer, lineterminator="\n")
+    writer.writerow(["scene", "label", "kind",
+                     "surface", "status",
+                     "severity", "count", "frames",
+                     "note"])
+    for row in payload["scene_rows"]:
+        writer.writerow(
+            [row["id"], row["label"], row["kind"],
+             row["surface"], row["status"],
+             row["severity"], row["count"],
+             row["frames"], row["note"]])
+    writer.writerow(
+        ["total", payload["format"],
+         payload["project_format"], payload["scenes"],
+         payload["total_count"],
+         payload["total_frames"],
+         payload["supported_pct"],
+         payload["approximated_pct"],
+         payload["omitted_pct"]])
+    return buffer.getvalue()
+
+
+def codeframe_chapters_text(
+        title, scenes, duration_s, **kwargs):
+    """Support report markdown grouped by
+    kind: one heading per kind, one line per
+    scene naming its status and note."""
+    req = codeframe_compile(
+        title, scenes, duration_s, **kwargs)
+    st = req["stats"]
+    out_rows = ["# codeframe support %s %s"
+                % (req["title"], req["format"])]
+    for kind in CODEFRAME_KINDS:
+        if kind not in st["kind_rollup"]:
+            continue
+        roll = st["kind_rollup"][kind]
+        out_rows.append(
+            "## %s (%d scenes, count %d, "
+            "supported %.0f%%)"
+            % (kind, roll["scenes"], roll["count"],
+               roll["supported_pct"]))
+        mine = [r for r in req["scenes"]
+                if r["kind"] == kind]
+        for row in mine:
+            mark = "x" if row["status"] == \
+                "supported" else " "
+            out_rows.append(
+                "- [%s] %s %s %s %s %s count %d "
+                "frames %d note \"%s\""
+                % (mark, row["id"], row["label"],
+                   row["surface"], row["status"],
+                   row["severity"], row["count"],
+                   row["frames"], row["note"]))
+    out_rows.append(
+        "scenes %d count %d supported %.0f%% "
+        "approximated %.0f%% omitted %.0f%% "
+        "dom_only %d degraded %d captions %.0f%%"
+        % (st["scenes"], st["total_count"],
+           st["supported_pct"],
+           st["approximated_pct"], st["omitted_pct"],
+           len(st["dom_only_scenes"]),
+           len(st["parity_degraded"]),
+           100 * st["caption_coverage"]))
+    return "\n".join(out_rows) + "\n"
+
+
+def codeframe_manifest_text(
+        title, scenes, duration_s, **kwargs):
+    """Scene manifest with every scene, its
+    rollups, and every parity row."""
+    req = codeframe_compile(
+        title, scenes, duration_s, **kwargs)
+    st = req["stats"]
+    out_rows = ["# codeframe %s %.3fs %s project %s "
+                "%d scenes count %d supported %.0f%% "
+                "approximated %.0f%% omitted %.0f%% "
+                "ship %s captions %.0f%% sha %s"
+                % (req["title"], req["duration_s"],
+                   req["format"],
+                   req["project_format"],
+                   st["scenes"], st["total_count"],
+                   st["supported_pct"],
+                   st["approximated_pct"],
+                   st["omitted_pct"],
+                   st["ship_ready"],
+                   100 * st["caption_coverage"],
+                   req["sha256"][:16])]
+    for kind in sorted(st["kind_rollup"]):
+        roll = st["kind_rollup"][kind]
+        out_rows.append(
+            "kind %s scenes %d count %d frames %d "
+            "supported %.0f%% approximated %.0f%% "
+            "omitted %.0f%%"
+            % (kind, roll["scenes"], roll["count"],
+               roll["frames"], roll["supported_pct"],
+               roll["approximated_pct"],
+               roll["omitted_pct"]))
+    for surface in sorted(st["surface_rollup"]):
+        roll = st["surface_rollup"][surface]
+        out_rows.append(
+            "surface %s scenes %d count %d "
+            "supported %.0f%% approximated %.0f%% "
+            "omitted %.0f%%"
+            % (surface, roll["scenes"],
+               roll["count"], roll["supported_pct"],
+               roll["approximated_pct"],
+               roll["omitted_pct"]))
+    for row in req["scenes"]:
+        out_rows.append(
+            "scene %s %s %s %s %s %s count %d "
+            "frames %d ref %s note \"%s\""
+            % (row["id"], row["label"], row["kind"],
+               row["surface"], row["status"],
+               row["severity"], row["count"],
+               row["frames"], row["ref"] or "-",
+               row["note"]))
+    for row in req["parity"]:
+        out_rows.append(
+            "parity %s export %s degraded %s"
+            % (row["id"], row["status"],
+               row["degraded"]))
+    out_rows.append(
+        "dom_only %s omitted-high %s "
+        "approx-no-note %s %s degraded %s "
+        "parity-missing %s"
+        % (st["dom_only_scenes"] or "none",
+           st["omitted_high"] or "none",
+           st["approximated_no_note_high"] or "none",
+           st["approximated_no_note_rest"] or "none",
+           st["parity_degraded"] or "none",
+           st["parity_missing"] or "none"))
+    return "\n".join(out_rows) + "\n"
+
+
+def codeframe_png_bytes(
+        title, scenes, duration_s, **kwargs):
+    """Scene sheet: one block per kind coloured
+    by its worst status, scene ticks under it
+    coloured by status."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = codeframe_compile(
+        title, scenes, duration_s, **kwargs)
+    st = req["stats"]
+    img = Image.new("RGB", (1100, 560), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    draw.text((30, 20),
+              "codeframe %s: %s project %s %d scenes "
+              "count %d ship %s"
+              % (req["title"], req["format"],
+                 req["project_format"], st["scenes"],
+                 st["total_count"], st["ship_ready"]),
+              fill=(240, 240, 245))
+    draw.text((30, 44),
+              "supported %.0f%% approximated %.0f%% "
+              "omitted %.0f%% (count-weighted)"
+              % (st["supported_pct"],
+                 st["approximated_pct"],
+                 st["omitted_pct"]),
+              fill=(200, 210, 230))
+    palette = {"supported": (53, 165, 140),
+               "approximated": (233, 196, 106),
+               "omitted": (220, 90, 90)}
+    kinds = [k for k in CODEFRAME_KINDS
+             if k in st["kind_rollup"]][:10]
+    width = 104.0 if len(kinds) > 8 else 128.0
+    x = 30.0
+    for kind in kinds:
+        roll = st["kind_rollup"][kind]
+        if roll["omitted"] or roll["dom_only"]:
+            fill = (220, 90, 90)
+        elif roll["approximated"]:
+            fill = (233, 196, 106)
+        else:
+            fill = (53, 165, 140)
+        draw.rectangle([x, 90, x + width - 8, 250],
+                       fill=fill)
+        draw.text((x + 6, 104), kind[:15],
+                  fill=(24, 24, 32))
+        draw.text((x + 6, 128),
+                  "scenes %d" % roll["scenes"],
+                  fill=(24, 24, 32))
+        draw.text((x + 6, 152),
+                  "count %d" % roll["count"],
+                  fill=(24, 24, 32))
+        draw.text((x + 6, 176),
+                  "sup %.0f%%" % roll["supported_pct"],
+                  fill=(24, 24, 32))
+        draw.text((x + 6, 200),
+                  "frames %d" % roll["frames"],
+                  fill=(24, 24, 32))
+        ticks = [r for r in req["scenes"]
+                 if r["kind"] == kind]
+        for index, row in enumerate(ticks[:4]):
+            tx = x + 6 + index * 22
+            draw.rectangle(
+                [tx, 226, tx + 16, 240],
+                fill=palette.get(row["status"],
+                                 (24, 24, 32)))
+        x += width
+    y = 290
+    for row in req["scenes"][:8]:
+        draw.text((30, y),
+                  "%s %s %s %s %s count %d frames %d"
+                  % (row["id"][:12], row["label"][:24],
+                     row["kind"][:16],
+                     row["surface"], row["status"],
+                     row["count"], row["frames"]),
+                  fill=(220, 220, 232))
+        y += 22
+    notes = [
+        "dom_only %s omitted-high %s "
+        "degraded %s captions %.0f%%"
+        % (st["dom_only_scenes"] or "none",
+           st["omitted_high"] or "none",
+           st["parity_degraded"] or "none",
+           100 * st["caption_coverage"]),
+        "codeframe sha %s" % req["sha256"][:16]]
+    y = 516
+    for note in notes:
+        draw.text((30, y), note[:96],
+                  fill=(180, 240, 200))
+        y += 18
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def codeframe_svg_text(
+        title, scenes, duration_s, **kwargs):
+    """Scene blocks coloured by status as SVG."""
+    req = codeframe_compile(
+        title, scenes, duration_s, **kwargs)
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'width="1100" height="320">',
+           '<rect width="1100" height="320" '
+           'fill="#181820"/>']
+    palette = {"supported": "#35a58c",
+               "approximated": "#e9c46a",
+               "omitted": "#dc5a5a"}
+    x = 50.0
+    for row in req["scenes"][:10]:
+        width = 104.0
+        fill = palette.get(row["status"], "#888888")
+        out.append(
+            '<rect id="scene-%s" x="%.0f" y="80" '
+            'width="%.0f" height="140" fill="%s"/>'
+            % (row["id"], x, width - 12, fill))
+        out.append(
+            '<text x="%.0f" y="244" fill="#f0f0f5" '
+            'font-size="12">%s %s</text>'
+            % (x + 4, row["id"], row["kind"][:12]))
+        out.append(
+            '<text x="%.0f" y="262" fill="#a0a0af" '
+            'font-size="11">%s count %d</text>'
+            % (x + 4, row["status"], row["count"]))
+        x += width
+    out.append(
+        '<text x="30" y="292" fill="#b4f0c8" '
+        'font-size="13">codeframe %s: %s, %d scenes, '
+        'supported %.0f%%</text>'
+        % (req["title"], req["format"],
+           req["stats"]["scenes"],
+           req["stats"]["supported_pct"]))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def _codeframe_kwargs(d):
+    return {"format": d.get("format", "mp4"),
+            "project_format": d.get(
+                "project_format", "react-ts"),
+            "parity": d.get("parity"),
+            "captions": d.get("captions"),
+            "fps": d.get("fps", 30),
+            "width": d.get("width", 1080),
+            "height": d.get("height", 1920),
+            "alpha": d.get("alpha", False)}
+
+
+def _codeframe_raw_findings(d):
+    findings = []
+    add = _gate_finding_adder_declared(findings)
+    board = d.get("board") if isinstance(d, dict) \
+        else None
+    if not isinstance(board, dict) \
+            or not str(board.get("name") or "").strip():
+        add("codeframe-board-undeclared", "error",
+            "storyboard name not declared",
+            "declare board {name}")
+    licence = str(d.get("licence") or "") \
+        .strip().lower()
+    if licence != "contract-only":
+        add("codeframe-licence", "error",
+            "licence %r is not contract-only "
+            "(celesta-studio/Celesta, MIT OR "
+            "Apache-2.0 per README, Apache-2.0 "
+            "per GitHub listing, 35 stars, "
+            "code-first video tool; house "
+            "pattern contract-only, host "
+            "outside, no code or text copied)"
+            % (d.get("licence"),),
+            "declare contract-only; no code copied")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = codeframe_compile(
+            d.get("title"), d.get("scenes"),
+            d.get("duration_s"),
+            **_codeframe_kwargs(d))
+    except (ValueError, TypeError) as exc:
+        add("codeframe-invalid-input", "error",
+            str(exc),
+            "declare scenes the compiler can hold",
+            "scenes")
+        proof = None
+    if proof is not None:
+        st = proof["stats"]
+        facts = {"scenes": st["scenes"],
+                 "total_count": st["total_count"],
+                 "supported_pct": st["supported_pct"],
+                 "approximated_pct":
+                     st["approximated_pct"],
+                 "omitted_pct": st["omitted_pct"],
+                 "ship_ready": st["ship_ready"],
+                 "sha256": proof["sha256"]}
+        if st["no_scenes"]:
+            add("codeframe-empty", "error",
+                "no code-first scenes declared",
+                "declare the scene elements",
+                "scenes")
+        if st["bad_format"]:
+            add("codeframe-format", "error",
+                "declared format/project/fps/size/"
+                "alpha %s is not mp4/mov/webm/gif/"
+                "png with a project format, sane "
+                "fps and frame size, and alpha "
+                "only where the format carries it"
+                % (st["bad_format"],),
+                "declare an export format, the "
+                "project format, fps, width, "
+                "height and alpha honestly",
+                "kinds")
+        if st["duplicate_scenes"]:
+            add("codeframe-duplicate-id", "error",
+                "duplicate scene %s"
+                % (st["duplicate_scenes"],),
+                "one id per code-first scene",
+                "scenes")
+        if st["bad_scenes"]:
+            add("codeframe-bad-input", "error",
+                "bad scene %s" % (st["bad_scenes"],),
+                "kinds, surfaces, statuses, "
+                "severities, counts and frames "
+                "inside their ranges",
+                "scenes")
+        if st["unknown_refs"] \
+                or st["parity_unknown"] \
+                or st["parity_bad"]:
+            add("codeframe-unknown-ref", "error",
+                "unknown reference/parity "
+                "%s %s %s"
+                % (st["unknown_refs"],
+                   st["parity_unknown"],
+                   st["parity_bad"]),
+                "reference declared scenes only",
+                "kinds")
+        if st["dom_only_scenes"]:
+            add("codeframe-dom-only", "error",
+                "DOM-only present and "
+                "unsupported: %s"
+                % (st["dom_only_scenes"],),
+                "replace DOM-only elements with "
+                "renderer-native ones",
+                "kinds")
+        if st["omitted_high"]:
+            add("codeframe-omitted-high", "error",
+                "omitted high-severity scene(s): %s"
+                % (st["omitted_high"],),
+                "support or rework high-severity "
+                "omissions before shipping",
+                "support")
+        if st["approximated_no_note_high"]:
+            add("codeframe-approximated-no-note",
+                "error",
+                "high-severity approximated "
+                "scene(s) without a note: %s"
+                % (st["approximated_no_note_high"],),
+                "name the approximation in a note",
+                "support")
+        if st["parity_degraded"]:
+            add("codeframe-parity-degraded",
+                "error",
+                "parity degraded silently: %s"
+                % (st["parity_degraded"],),
+                "export then re-import without "
+                "status loss, or declare the loss",
+                "parity")
+        if st["timeline_outside"]:
+            add("codeframe-timeline-outside",
+                "error",
+                "caption outside the %.3fs "
+                "piece: %s"
+                % (proof["duration_s"],
+                   st["timeline_outside"][:8]),
+                "keep the captions inside the "
+                "duration",
+                "exports")
+        if st["caption_coverage"] < 0.5:
+            add("codeframe-caption-coverage",
+                "error",
+                "captions cover only %.0f%% of the "
+                "timeline"
+                % (100 * st["caption_coverage"],),
+                "caption at least half the timeline",
+                "exports")
+        if st["omitted_rest"]:
+            add("codeframe-omitted", "warning",
+                "omitted low/medium scene(s) %s"
+                % (st["omitted_rest"],),
+                "support or accept the omissions",
+                "support")
+        if st["approximated_no_note_rest"]:
+            add("codeframe-approximated-no-note",
+                "warning",
+                "approximated scene(s) without a "
+                "note %s"
+                % (st["approximated_no_note_rest"],),
+                "name every approximation in a note",
+                "support")
+        if st["omitted_no_note"]:
+            add("codeframe-omitted-no-note",
+                "warning",
+                "omitted scene(s) without a note %s"
+                % (st["omitted_no_note"],),
+                "name every omission in a note",
+                "support")
+        if st["parity_missing"]:
+            add("codeframe-parity-missing",
+                "warning",
+                "exported scene(s) unverified by "
+                "the parity %s"
+                % (st["parity_missing"],),
+                "re-import every exported scene",
+                "parity")
+        if st["unlabelled"]:
+            add("codeframe-unlabelled", "warning",
+                "unlabelled scene(s) %s"
+                % (st["unlabelled"],),
+                "label every scene element",
+                "scenes")
+        if st["duplicate_label_text"]:
+            add("codeframe-duplicate-label",
+                "warning",
+                "label(s) shared: %s"
+                % (st["duplicate_label_text"],),
+                "one label per scene", "scenes")
+        if st["fast_captions"]:
+            add("codeframe-fast-caption",
+                "warning",
+                "caption(s) over 4 words/s: %s"
+                % (st["fast_captions"],),
+                "slow captions to reading speed",
+                "exports")
+        if complete:
+            if rendered != proof:
+                add("codeframe-rendered-mismatch",
+                    "error",
+                    "rendered codeframe compile "
+                    "differs from codeframe_compile "
+                    "output",
+                    "ship codeframe_compile(...) "
+                    "verbatim", "rendered")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in CODEFRAME_STATUSES:
+        add("codeframe-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed", "declared")
+    elif status == "failed":
+        add("codeframe-output-failed", "error",
+            "codeframe marked failed",
+            "recompile the scene report; do not "
+            "ship",
+            "declared")
+    return findings, complete, verified, facts
+
+
+def _codeframe_apply_accepted(raw, accepted):
+    return _gate_apply_accepted(
+        'codeframe', raw, accepted,
+        errors_first=True)
+
+
+def _codeframe_evaluate(d):
+    return _gate_evaluate(_codeframe_raw_findings,
+                          _codeframe_apply_accepted, d)
+
+
+def _codeframe_normalise(d):
+    return _gate_normalise(
+        d, 'codeframe',
+        ('board', 'licence', 'title', 'scenes',
+         'duration_s'),
+        _codeframe_kwargs)
+
+
+def codeframe_plan(d):
+    """Plan the codeframe gate. ``d`` is
+    {"board": {"name"}, "licence":
+    "contract-only", "title", "scenes",
+    "duration_s", "format", "project_format",
+    "parity", "captions",
+    "rendered": <codeframe_compile output>,
+    "status", "accepted": [...]}.
+    Ready needs zero errors AND completeness
+    AND verification."""
+    return _gate_plan("codeframe",
+                      _codeframe_normalise,
+                      _codeframe_evaluate, d)
+
+
+def codeframe_check(plan):
+    """Validate a :func:`codeframe_plan` dict;
+    findings are re-derived, never trusted."""
+    return _gate_check("codeframe", "a",
+                       _codeframe_evaluate,
+                       codeframe_coverage, plan)
+
+
+def codeframe_report(plan):
+    """Gate result + per-code counts for one piece."""
+    return _gate_report(codeframe_check,
+                        codeframe_text, plan)
+
+
+def codeframe_text(plan):
+    """One-line summary + one line per finding."""
+    return _gate_text("codeframe",
+                      codeframe_check, plan)
+
+
+def codeframe_coverage():
+    """The seven codeframe guarantees, all
+    enforced, plus honest pipeline coverage: the
+    Pen compiles the declared code-first scene
+    report itself (scenes, kinds, surfaces,
+    statuses, count-weighted coverage, preview/
+    export parity drift, fps/size/alpha, caption
+    coverage); the Celesta host (MIT OR
+    Apache-2.0 per README, contract only), its
+    native renderer and host file write stay
+    outside."""
+    return _gate_coverage(
+        CODEFRAME_GUARANTEES,
+        [('declared', 'covered',
+          'storyboard, contract-only licence'),
+         ('scenes', 'covered',
+          'id, label, count, frames, note'),
+         ('kinds', 'covered',
+          'formats, alpha, DOM-only blocks'),
+         ('support', 'covered',
+          'omissions and approximations named'),
+         ('parity', 'covered',
+          'silent preview/export drift blocks'),
+         ('coverage', 'covered',
+          'count-weighted, per kind/surface'),
+         ('exports', 'covered',
+          'report, captions, sheet, renders')])
+
+
 
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
@@ -113469,7 +114623,8 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      boardtable=None,
                      assetgrid=None,
                      beatweave=None,
-                     flabridge=None):
+                     flabridge=None,
+                     codeframe=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -116362,6 +117517,19 @@ def check_storyboard(board, layers=(), shot_tests=None,
                 "[%s]: %s" % (finding["code"],
                                finding["message"]),
                 finding["hint"]))
+    if codeframe is not None:
+        bundle = codeframe
+        if not isinstance(bundle, dict) or "plan" not in bundle:
+            raise ValueError(
+                "codeframe must be a dict with a plan")
+        for finding in codeframe_check(
+                bundle["plan"])["findings"]:
+            findings.append(Finding(
+                "codeframe", finding["severity"], 0.0,
+                0.0, "",
+                "[%s]: %s" % (finding["code"],
+                               finding["message"]),
+                finding["hint"]))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
 
@@ -116519,7 +117687,8 @@ def check_report(board, layers=(), shot_tests=None,
                  boardtable=None,
                  assetgrid=None,
                  beatweave=None,
-                 flabridge=None) -> dict:
+                 flabridge=None,
+                 codeframe=None) -> dict:
     """Full QA report: pass/fail, counts, and findings as plain dicts."""
     findings = check_storyboard(board, layers, shot_tests=shot_tests,
                                 frozen_signatures=frozen_signatures, fps=fps,
@@ -116708,7 +117877,8 @@ def check_report(board, layers=(), shot_tests=None,
                                 boardtable=boardtable,
                                 assetgrid=assetgrid,
                                 beatweave=beatweave,
-                                flabridge=flabridge)
+                                flabridge=flabridge,
+                                codeframe=codeframe)
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {

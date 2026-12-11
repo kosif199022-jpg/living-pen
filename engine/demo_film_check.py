@@ -1495,6 +1495,19 @@ from film_check import (
     flabridge_report,
     flabridge_text,
     FLABRIDGE_GUARANTEES,
+    codeframe_compile,
+    codeframe_at,
+    codeframe_png_bytes,
+    codeframe_svg_text,
+    codeframe_chapters_text,
+    codeframe_manifest_text,
+    codeframe_export_json_text,
+    codeframe_export_csv_text,
+    codeframe_plan,
+    codeframe_check,
+    codeframe_report,
+    codeframe_text,
+    CODEFRAME_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -25413,6 +25426,142 @@ def _draw_flabridge_sheet(good):
     return img
 
 
+def _codeframe_scenes_demo():
+    rows = [
+        ("i1", "harbour scene", "video", "both",
+         "supported", "high", 40, 288,
+         "video scene renders in both"),
+        ("i2", "painted backdrop", "image", "preview",
+         "supported", "medium", 12, 24,
+         "image previewed frame by frame"),
+        ("i3", "dawn title", "text", "both",
+         "approximated", "medium", 8, 96,
+         "font hinting approximated"),
+        ("i4", "lantern shape", "shape", "export",
+         "supported", "low", 6, 48,
+         "shape exported exactly"),
+        ("i5", "gull sprite", "svg", "both",
+         "supported", "high", 15, 180,
+         "svg sprite kept", "i1"),
+        ("i6", "boat motion", "transition", "both",
+         "supported", "high", 20, 240,
+         "transition keys kept"),
+        ("i7", "coat flutter", "effect", "export",
+         "approximated", "low", 5, 60,
+         "effect approximated in export"),
+        ("i8", "timing chart", "chart", "preview",
+         "supported", "medium", 9, 108,
+         "chart previewed"),
+        ("i9", "wide camera", "camera", "both",
+         "supported", "medium", 2, 288,
+         "camera moves kept"),
+        ("i10", "bell sound", "audio", "export",
+         "supported", "low", 3, 36,
+         "audio mixed in export")]
+    out = []
+    for row in rows:
+        entry = {"id": row[0], "label": row[1],
+                 "kind": row[2], "surface": row[3],
+                 "status": row[4],
+                 "severity": row[5],
+                 "count": row[6], "frames": row[7],
+                 "note": row[8]}
+        if len(row) > 9:
+            entry["ref"] = row[9]
+        out.append(entry)
+    return out
+
+
+def _codeframe_parity_demo():
+    return [{"id": row["id"],
+             "status": row["status"]}
+            for row in _codeframe_scenes_demo()
+            if row["surface"] in ("export", "both")]
+
+
+def _codeframe_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "the harbour wakes at dawn"},
+            {"start_s": 6, "end_s": 12,
+             "text": "every line tells a story"}]
+
+
+def _codeframe_kwargs_demo(bundle):
+    return {"format": bundle["format"],
+            "project_format": bundle["project_format"],
+            "parity": bundle["parity"],
+            "captions": bundle["captions"],
+            "fps": bundle["fps"],
+            "width": bundle["width"],
+            "height": bundle["height"],
+            "alpha": bundle["alpha"]}
+
+
+
+def _codeframe_bundle(**over):
+    bundle = {"board": {"name": "codeframe-demo"},
+              "licence": "contract-only",
+              "title": "codeframe-demo",
+              "scenes": _codeframe_scenes_demo(),
+              "duration_s": 12.0,
+              "format": "mp4",
+              "project_format": "react-ts",
+              "parity":
+                  _codeframe_parity_demo(),
+              "captions": _codeframe_captions_demo(),
+              "fps": 30, "width": 1080,
+              "height": 1920, "alpha": False,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = codeframe_compile(
+            bundle["title"], bundle["scenes"],
+            bundle["duration_s"],
+            **_codeframe_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_codeframe():
+    return {"plan": codeframe_plan(
+        _codeframe_bundle())}
+
+
+def bad_codeframe():
+    return {"plan": codeframe_plan(
+        _codeframe_bundle(licence="MIT",
+                          captions=[]))}
+
+
+def warn_codeframe():
+    scenes = _codeframe_scenes_demo()
+    scenes[-1]["label"] = ""
+    return {"plan": codeframe_plan(
+        _codeframe_bundle(scenes=scenes))}
+
+
+def _draw_codeframe_sheet(good):
+    """Codeframe sheet + guarantees."""
+    import io
+    bundle = _codeframe_bundle()
+    strip = Image.open(io.BytesIO(
+        codeframe_png_bytes(
+            "codeframe-demo",
+            _codeframe_scenes_demo(), 12.0,
+            **_codeframe_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in CODEFRAME_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -32767,7 +32916,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 159
+    assert _fc_src.count("return _gate_report(") == 160
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -33027,7 +33176,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 150
+    assert _gt_src.count("return _gate_text(") == 151
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -33315,7 +33464,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 138
+    assert _gp_src.count("return _gate_plan(") == 139
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -33717,7 +33866,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 138
+    assert _gc_src.count("return _gate_check(") == 139
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -34129,8 +34278,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 156
-    assert _ga_src.count("errors_first=True") ==92
+    assert _ga_src.count("return _gate_apply_accepted(") == 157
+    assert _ga_src.count("errors_first=True") ==93
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -34581,7 +34730,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 138
+    assert _ge_src.count("return _gate_evaluate(") == 139
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -35044,7 +35193,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 158
+    assert _gcov_src.count("return _gate_coverage(") == 159
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -35100,7 +35249,8 @@ def main():
                             "boardtable_coverage",
                             "assetgrid_coverage",
                             "beatweave_coverage",
-                            "flabridge_coverage")
+                            "flabridge_coverage",
+                            "codeframe_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -35597,8 +35747,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 91
-    assert _gfn_src.count("return _gate_normalise(") ==82
+        "add = _gate_finding_adder_declared(findings)") == 92
+    assert _gfn_src.count("return _gate_normalise(") ==83
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -36580,7 +36730,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 156
+        "return _gate_apply_accepted(") == 157
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -40384,6 +40534,129 @@ def main():
         OUT_DIR, "film_flabridge_sheet.png")
     flb_sheet_img.save(flb_sheet_path)
     print("flabridge sheet:", flb_sheet_path)
+    # 203. Codeframe code-first scene
+    # preview/export parity gate
+    # (celesta-studio/Celesta, MIT OR Apache-2.0
+    # per README, Apache-2.0 per listing, 35
+    # stars, code-first React/TypeScript scenes,
+    # native Rust renderer, frame-by-frame
+    # preview, MP4/PNG/MOV/WebM/GIF export;
+    # house pattern contract only, host outside,
+    # no code or text copied): declared scenes
+    # supported/approximated/omitted by kind and
+    # surface, count-weighted coverage, DOM-only
+    # refused, alpha refused in mp4/gif, preview/
+    # export parity must not drift silently.
+    # Omitted high-severity scenes and unnamed
+    # high-severity approximations block; omitted
+    # low/medium scenes warn.
+    cf_good = good_codeframe()
+    cf_bad = bad_codeframe()
+    cf_warn = warn_codeframe()
+    for label, bundle in (("good", cf_good),
+                          ("bad", cf_bad),
+                          ("warn", cf_warn)):
+        print("codeframe", label,
+              codeframe_text(
+                  bundle["plan"]).splitlines()[0])
+    assert codeframe_check(cf_good["plan"])["ok"]
+    assert codeframe_check(
+        cf_good["plan"])["warnings"] == 0
+    assert codeframe_check(cf_bad["plan"])["errors"] == 2
+    assert codeframe_check(cf_warn["plan"])["ok"]
+    assert codeframe_check(
+        cf_warn["plan"])["warnings"] == 1
+    cf_rendered = cf_good["plan"]["rendered"]
+    assert cf_rendered["stats"]["scenes"] == 10
+    assert cf_rendered["stats"]["total_count"] == 120
+    assert cf_rendered["stats"][
+        "supported_count"] == 107
+    assert cf_rendered["stats"][
+        "approximated_count"] == 13
+    assert cf_rendered["stats"]["omitted_count"] == 0
+    assert cf_rendered["stats"][
+        "dom_only_scenes"] == []
+    assert cf_rendered["stats"][
+        "parity_degraded"] == []
+    assert cf_rendered["stats"]["ship_ready"]
+    assert cf_rendered["stats"][
+        "caption_coverage"] == 1.0
+    cf_bundle = _codeframe_bundle()
+    cf_at = codeframe_at(
+        "codeframe-demo", _codeframe_scenes_demo(),
+        12.0, "i3",
+        **_codeframe_kwargs_demo(cf_bundle))
+    assert cf_at["scene"]["status"] == "approximated"
+    assert cf_at["kind_rollup"]["count"] == 8
+    cf_reports = {
+        "good": codeframe_report(cf_good["plan"]),
+        "bad": codeframe_report(cf_bad["plan"]),
+        "warn": codeframe_report(cf_warn["plan"]),
+        "at_i3": cf_at}
+    cf_report_path = os.path.join(
+        OUT_DIR, "film_codeframe_report.json")
+    with open(cf_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(cf_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("codeframe report:", cf_report_path)
+    cf_demo_path = os.path.join(
+        OUT_DIR, "film_codeframe_demo.json")
+    with open(cf_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(cf_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("codeframe demo:", cf_demo_path)
+    cf_svg_path = os.path.join(
+        OUT_DIR, "film_codeframe_sheet.svg")
+    with open(cf_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(codeframe_svg_text(
+            "codeframe-demo",
+            _codeframe_scenes_demo(), 12.0,
+            **_codeframe_kwargs_demo(cf_bundle)))
+    print("codeframe svg:", cf_svg_path)
+    cf_chapters_path = os.path.join(
+        OUT_DIR, "film_codeframe_chapters.txt")
+    with open(cf_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(codeframe_chapters_text(
+            "codeframe-demo",
+            _codeframe_scenes_demo(), 12.0,
+            **_codeframe_kwargs_demo(cf_bundle)))
+    print("codeframe chapters:", cf_chapters_path)
+    cf_manifest_path = os.path.join(
+        OUT_DIR, "film_codeframe_manifest.txt")
+    with open(cf_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(codeframe_manifest_text(
+            "codeframe-demo",
+            _codeframe_scenes_demo(), 12.0,
+            **_codeframe_kwargs_demo(cf_bundle)))
+    print("codeframe manifest:", cf_manifest_path)
+    cf_export_path = os.path.join(
+        OUT_DIR, "film_codeframe_export.json")
+    with open(cf_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(codeframe_export_json_text(
+            "codeframe-demo",
+            _codeframe_scenes_demo(), 12.0,
+            **_codeframe_kwargs_demo(cf_bundle)))
+    print("codeframe export:", cf_export_path)
+    cf_csv_path = os.path.join(
+        OUT_DIR, "film_codeframe_export.csv")
+    with open(cf_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(codeframe_export_csv_text(
+            "codeframe-demo",
+            _codeframe_scenes_demo(), 12.0,
+            **_codeframe_kwargs_demo(cf_bundle)))
+    print("codeframe export csv:", cf_csv_path)
+    cf_sheet_img = _draw_codeframe_sheet(cf_good)
+    cf_sheet_path = os.path.join(
+        OUT_DIR, "film_codeframe_sheet.png")
+    cf_sheet_img.save(cf_sheet_path)
+    print("codeframe sheet:", cf_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -40788,7 +41061,11 @@ def main():
                  flb_report_path, flb_demo_path,
                  flb_svg_path, flb_chapters_path,
                  flb_manifest_path, flb_export_path,
-                 flb_csv_path, flb_sheet_path):
+                 flb_csv_path, flb_sheet_path,
+                 cf_report_path, cf_demo_path,
+                 cf_svg_path, cf_chapters_path,
+                 cf_manifest_path, cf_export_path,
+                 cf_csv_path, cf_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
