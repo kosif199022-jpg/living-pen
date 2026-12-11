@@ -4030,3 +4030,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1542/1542** (was 1529, 13 new; gate-plan 100->101, gate-report 121->122, gate-text 112->113, gate-check 100->101, gate-apply 92->93, gate-evaluate 100->101, errors_first 52->53, gate-coverage 120->121, gate-normalise 44->45, top_level_defs 1806->1823; film_check.py 79,620 lines, budget 79000->80000, dead 0/dup 0), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Wordsync word-synced narration gate (dev-10min run 124, 2026-12-11 ~06:40 +03)
+- **Slice:** Dancan254/voiceover-video-skill MIT per listing, licence unverified, contract only (host outside, no code copied; claimed non-contract licence blocks): `wordsync_compile/at/png_bytes/svg_text/chapters_text/manifest_text` + `WORDSYNC_GUARANTEES` (7) + `wordsync_plan/check/report/text/coverage` in film_check.py — declared script words with target times aligned by edit distance to measured ASR word timings; per-word error ms, early/late/on-time, missed/extra/substituted, pace drift and karaoke highlight schedule measured; wired opt-in `wordsync`, demo section 165.
+- **Proof:** `film_wordsync_report.json` sha256 `77129598…` + demo `b117fb87…` + svg `8d05fe13…` + chapters `bbe4e1d4…` + manifest `321fdc5a…` + sheet `badb021f…` byte-identical build==skill==program; sheet visually checked. 12 audit/deadcode proofs regenerated.
+- **Tests:** check_v2 **1555/1555** (was 1542, 13 new; gate-plan 101->102, gate-report 122->123, gate-text 113->114, gate-check 101->102, gate-apply 93->94, gate-evaluate 101->102, errors_first 53->54, gate-coverage 121->122, gate-normalise 45->46, top_level_defs 1823->1840; film_check.py 80,605 lines, budget 80000->81000, dead 0/dup 0), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
