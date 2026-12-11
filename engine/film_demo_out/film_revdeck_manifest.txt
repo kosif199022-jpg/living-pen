@@ -1,0 +1,14 @@
+# revdeck revdeck-demo 12.000s 6 cards 6 decisions approve 6 ship True captions 100% sha d9e5440336d7982a
+card c-home screenshot revision a1b2c3 media media/home.png verdict approve bound True assignee ana project pen-film home screenshot
+card c-cut video revision a1b2c3 media media/cut.mp4 verdict approve bound True assignee omar project pen-film cut video
+card c-grade before_after revision a1b2c3 media media/grade.png verdict approve bound True assignee ana project pen-film grade before after
+card c-live live_link revision a1b2c3 media https://example.invalid/preview verdict approve bound True assignee omar project pen-film live preview link
+card c-title screenshot revision a1b2c3 media media/title.png verdict approve bound True assignee ana project pen-film title screenshot
+card c-end video revision a1b2c3 media media/end.mp4 verdict approve bound True assignee omar project pen-film end card video
+cleanup c-home decided media/home.png
+cleanup c-cut decided media/cut.mp4
+cleanup c-grade decided media/grade.png
+cleanup c-live decided https://example.invalid/preview
+cleanup c-title decided media/title.png
+cleanup c-end decided media/end.mp4
+deck stale-approvals none changes none undecided none unknown-cards none double-decisions none

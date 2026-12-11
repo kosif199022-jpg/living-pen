@@ -1,0 +1,243 @@
+{
+  "title": "revdeck-demo",
+  "duration_s": 12.0,
+  "current_revision": "a1b2c3",
+  "cards": 6,
+  "decisions": 6,
+  "approved": 6,
+  "changes_requested": 0,
+  "later": 0,
+  "undecided": 0,
+  "ship_ready": true,
+  "sha256": "d9e5440336d7982a87a08acc4cfd10c235e09e81dbda1a707561522386f7d130",
+  "export_batch": [
+    {
+      "card": "c-home",
+      "kind": "screenshot",
+      "verdict": "approve",
+      "revision": "a1b2c3",
+      "assignee": "ana",
+      "project": "pen-film",
+      "note": "ship it"
+    },
+    {
+      "card": "c-cut",
+      "kind": "video",
+      "verdict": "approve",
+      "revision": "a1b2c3",
+      "assignee": "omar",
+      "project": "pen-film",
+      "note": "ship it"
+    },
+    {
+      "card": "c-grade",
+      "kind": "before_after",
+      "verdict": "approve",
+      "revision": "a1b2c3",
+      "assignee": "ana",
+      "project": "pen-film",
+      "note": "ship it"
+    },
+    {
+      "card": "c-live",
+      "kind": "live_link",
+      "verdict": "approve",
+      "revision": "a1b2c3",
+      "assignee": "omar",
+      "project": "pen-film",
+      "note": "ship it"
+    },
+    {
+      "card": "c-title",
+      "kind": "screenshot",
+      "verdict": "approve",
+      "revision": "a1b2c3",
+      "assignee": "ana",
+      "project": "pen-film",
+      "note": "ship it"
+    },
+    {
+      "card": "c-end",
+      "kind": "video",
+      "verdict": "approve",
+      "revision": "a1b2c3",
+      "assignee": "omar",
+      "project": "pen-film",
+      "note": "ship it"
+    }
+  ],
+  "cleanup_media": [
+    {
+      "card": "c-home",
+      "media_ref": "media/home.png",
+      "reason": "decided"
+    },
+    {
+      "card": "c-cut",
+      "media_ref": "media/cut.mp4",
+      "reason": "decided"
+    },
+    {
+      "card": "c-grade",
+      "media_ref": "media/grade.png",
+      "reason": "decided"
+    },
+    {
+      "card": "c-live",
+      "media_ref": "https://example.invalid/preview",
+      "reason": "decided"
+    },
+    {
+      "card": "c-title",
+      "media_ref": "media/title.png",
+      "reason": "decided"
+    },
+    {
+      "card": "c-end",
+      "media_ref": "media/end.mp4",
+      "reason": "decided"
+    }
+  ],
+  "card_rows": [
+    {
+      "id": "c-home",
+      "label": "home screenshot",
+      "kind": "screenshot",
+      "revision": "a1b2c3",
+      "media_ref": "media/home.png",
+      "assignee": "ana",
+      "project": "pen-film",
+      "superseded_by": "",
+      "verdict": "approve",
+      "decision_revision": "a1b2c3",
+      "note": "ship it",
+      "bound": true,
+      "state": "approve"
+    },
+    {
+      "id": "c-cut",
+      "label": "cut video",
+      "kind": "video",
+      "revision": "a1b2c3",
+      "media_ref": "media/cut.mp4",
+      "assignee": "omar",
+      "project": "pen-film",
+      "superseded_by": "",
+      "verdict": "approve",
+      "decision_revision": "a1b2c3",
+      "note": "ship it",
+      "bound": true,
+      "state": "approve"
+    },
+    {
+      "id": "c-grade",
+      "label": "grade before after",
+      "kind": "before_after",
+      "revision": "a1b2c3",
+      "media_ref": "media/grade.png",
+      "assignee": "ana",
+      "project": "pen-film",
+      "superseded_by": "",
+      "verdict": "approve",
+      "decision_revision": "a1b2c3",
+      "note": "ship it",
+      "bound": true,
+      "state": "approve"
+    },
+    {
+      "id": "c-live",
+      "label": "live preview link",
+      "kind": "live_link",
+      "revision": "a1b2c3",
+      "media_ref": "https://example.invalid/preview",
+      "assignee": "omar",
+      "project": "pen-film",
+      "superseded_by": "",
+      "verdict": "approve",
+      "decision_revision": "a1b2c3",
+      "note": "ship it",
+      "bound": true,
+      "state": "approve"
+    },
+    {
+      "id": "c-title",
+      "label": "title screenshot",
+      "kind": "screenshot",
+      "revision": "a1b2c3",
+      "media_ref": "media/title.png",
+      "assignee": "ana",
+      "project": "pen-film",
+      "superseded_by": "",
+      "verdict": "approve",
+      "decision_revision": "a1b2c3",
+      "note": "ship it",
+      "bound": true,
+      "state": "approve"
+    },
+    {
+      "id": "c-end",
+      "label": "end card video",
+      "kind": "video",
+      "revision": "a1b2c3",
+      "media_ref": "media/end.mp4",
+      "assignee": "omar",
+      "project": "pen-film",
+      "superseded_by": "",
+      "verdict": "approve",
+      "decision_revision": "a1b2c3",
+      "note": "ship it",
+      "bound": true,
+      "state": "approve"
+    }
+  ],
+  "decision_rows": [
+    {
+      "card": "c-home",
+      "verdict": "approve",
+      "revision": "a1b2c3",
+      "note": "ship it",
+      "reviewer": "owner",
+      "bound": true
+    },
+    {
+      "card": "c-cut",
+      "verdict": "approve",
+      "revision": "a1b2c3",
+      "note": "ship it",
+      "reviewer": "owner",
+      "bound": true
+    },
+    {
+      "card": "c-grade",
+      "verdict": "approve",
+      "revision": "a1b2c3",
+      "note": "ship it",
+      "reviewer": "owner",
+      "bound": true
+    },
+    {
+      "card": "c-live",
+      "verdict": "approve",
+      "revision": "a1b2c3",
+      "note": "ship it",
+      "reviewer": "owner",
+      "bound": true
+    },
+    {
+      "card": "c-title",
+      "verdict": "approve",
+      "revision": "a1b2c3",
+      "note": "ship it",
+      "reviewer": "owner",
+      "bound": true
+    },
+    {
+      "card": "c-end",
+      "verdict": "approve",
+      "revision": "a1b2c3",
+      "note": "ship it",
+      "reviewer": "owner",
+      "bound": true
+    }
+  ]
+}

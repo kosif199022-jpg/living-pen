@@ -1,0 +1,7 @@
+card c-home screenshot verdict approve revision a1b2c3 bound True assignee ana home screenshot
+card c-cut video verdict approve revision a1b2c3 bound True assignee omar cut video
+card c-grade before_after verdict approve revision a1b2c3 bound True assignee ana grade before after
+card c-live live_link verdict approve revision a1b2c3 bound True assignee omar live preview link
+card c-title screenshot verdict approve revision a1b2c3 bound True assignee ana title screenshot
+card c-end video verdict approve revision a1b2c3 bound True assignee omar end card video
+cards 6 decisions 6 approve 6 changes 0 later 0 undecided 0 export 6 cleanup 6 captions 100%

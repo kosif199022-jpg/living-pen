@@ -2,10 +2,10 @@
   "delegates": 80,
   "by_code_implementations": 1,
   "lines_before": 50724,
-  "lines_after": 109738,
+  "lines_after": 110684,
   "dead_count": 0,
   "duplicate_count": 0,
-  "top_level_defs": 2365,
+  "top_level_defs": 2384,
   "checkin_by_code": {
     "checkin-too-few-frames": 1
   },

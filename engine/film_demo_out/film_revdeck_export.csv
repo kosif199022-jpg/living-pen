@@ -1,0 +1,8 @@
+card,kind,verdict,revision,bound,assignee,project,media_ref
+c-home,screenshot,approve,a1b2c3,True,ana,pen-film,media/home.png
+c-cut,video,approve,a1b2c3,True,omar,pen-film,media/cut.mp4
+c-grade,before_after,approve,a1b2c3,True,ana,pen-film,media/grade.png
+c-live,live_link,approve,a1b2c3,True,omar,pen-film,https://example.invalid/preview
+c-title,screenshot,approve,a1b2c3,True,ana,pen-film,media/title.png
+c-end,video,approve,a1b2c3,True,omar,pen-film,media/end.mp4
+total,6,6,6,0,0,0,True

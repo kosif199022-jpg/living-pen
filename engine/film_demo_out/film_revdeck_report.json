@@ -1,0 +1,267 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "revdeck_ready": true,
+    "complete": true,
+    "revdeck_verified": true,
+    "facts": {
+      "cards": 6,
+      "decisions": 6,
+      "approved": 6,
+      "export_ready": 6,
+      "cleanup_count": 6,
+      "sha256": "d9e5440336d7982a87a08acc4cfd10c235e09e81dbda1a707561522386f7d130"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "cards",
+        "binding",
+        "verdicts",
+        "cleanup",
+        "export",
+        "captioned"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "review deck, contract-only licence"
+        },
+        {
+          "stage": "cards",
+          "status": "covered",
+          "note": "kinds, revision, media, assignee"
+        },
+        {
+          "stage": "binding",
+          "status": "covered",
+          "note": "stale approval blocks"
+        },
+        {
+          "stage": "verdicts",
+          "status": "covered",
+          "note": "approve, changes, later, undecided"
+        },
+        {
+          "stage": "cleanup",
+          "status": "covered",
+          "note": "decided or superseded media listed"
+        },
+        {
+          "stage": "export",
+          "status": "covered",
+          "note": "claimable batch, JSON/CSV rows"
+        },
+        {
+          "stage": "captioned",
+          "status": "covered",
+          "note": "coverage, reading speed, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "revdeck: 0 error(s), 0 warning(s), revdeck_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "revdeck-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (OMrice8383/reviewdeck, MIT per listing; house pattern keeps the host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "revdeck-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the timeline",
+        "hint": "caption at least half the timeline",
+        "guarantee": "captioned"
+      }
+    ],
+    "waived": [],
+    "revdeck_ready": false,
+    "complete": true,
+    "revdeck_verified": true,
+    "facts": {
+      "cards": 6,
+      "decisions": 6,
+      "approved": 6,
+      "export_ready": 6,
+      "cleanup_count": 6,
+      "sha256": "4075116aafa43836fedba6e41ff8634959570c898efe8f7620be4691d5349e22"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "cards",
+        "binding",
+        "verdicts",
+        "cleanup",
+        "export",
+        "captioned"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "review deck, contract-only licence"
+        },
+        {
+          "stage": "cards",
+          "status": "covered",
+          "note": "kinds, revision, media, assignee"
+        },
+        {
+          "stage": "binding",
+          "status": "covered",
+          "note": "stale approval blocks"
+        },
+        {
+          "stage": "verdicts",
+          "status": "covered",
+          "note": "approve, changes, later, undecided"
+        },
+        {
+          "stage": "cleanup",
+          "status": "covered",
+          "note": "decided or superseded media listed"
+        },
+        {
+          "stage": "export",
+          "status": "covered",
+          "note": "claimable batch, JSON/CSV rows"
+        },
+        {
+          "stage": "captioned",
+          "status": "covered",
+          "note": "coverage, reading speed, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "revdeck-licence": 1,
+      "revdeck-caption-coverage": 1
+    },
+    "text": "revdeck: 2 error(s), 0 warning(s), revdeck_ready=False — BLOCKED\n[revdeck-licence] licence 'MIT' is not contract-only (OMrice8383/reviewdeck, MIT per listing; house pattern keeps the host outside, no code or text copied)\n[revdeck-caption-coverage] captions cover only 0% of the timeline"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "revdeck-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled card(s) ['c-home', 'c-cut', 'c-grade', 'c-live', 'c-title', 'c-end']",
+        "hint": "label every review card",
+        "guarantee": "cards"
+      }
+    ],
+    "waived": [],
+    "revdeck_ready": true,
+    "complete": true,
+    "revdeck_verified": true,
+    "facts": {
+      "cards": 6,
+      "decisions": 6,
+      "approved": 6,
+      "export_ready": 6,
+      "cleanup_count": 6,
+      "sha256": "89857f64d0a224b371d33d1fbd989250eb14af9563f5b4292e3c2a5bd3ad6a48"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "cards",
+        "binding",
+        "verdicts",
+        "cleanup",
+        "export",
+        "captioned"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "review deck, contract-only licence"
+        },
+        {
+          "stage": "cards",
+          "status": "covered",
+          "note": "kinds, revision, media, assignee"
+        },
+        {
+          "stage": "binding",
+          "status": "covered",
+          "note": "stale approval blocks"
+        },
+        {
+          "stage": "verdicts",
+          "status": "covered",
+          "note": "approve, changes, later, undecided"
+        },
+        {
+          "stage": "cleanup",
+          "status": "covered",
+          "note": "decided or superseded media listed"
+        },
+        {
+          "stage": "export",
+          "status": "covered",
+          "note": "claimable batch, JSON/CSV rows"
+        },
+        {
+          "stage": "captioned",
+          "status": "covered",
+          "note": "coverage, reading speed, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "revdeck-unlabelled": 1
+    },
+    "text": "revdeck: 0 error(s), 1 warning(s), revdeck_ready=True — SHIPS\n[revdeck-unlabelled] unlabelled card(s) ['c-home', 'c-cut', 'c-grade', 'c-live', 'c-title', 'c-end']"
+  },
+  "at_c_cut": {
+    "card": {
+      "id": "c-cut",
+      "label": "cut video",
+      "kind": "video",
+      "revision": "a1b2c3",
+      "media_ref": "media/cut.mp4",
+      "assignee": "omar",
+      "project": "pen-film",
+      "superseded_by": "",
+      "verdict": "approve",
+      "decision_revision": "a1b2c3",
+      "note": "ship it",
+      "bound": true,
+      "state": "approve"
+    },
+    "decisions": [
+      {
+        "card": "c-cut",
+        "verdict": "approve",
+        "revision": "a1b2c3",
+        "note": "ship it",
+        "reviewer": "owner",
+        "bound": true
+      }
+    ]
+  }
+}
