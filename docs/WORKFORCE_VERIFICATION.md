@@ -343,3 +343,26 @@ PYTHONPATH=engine python engine/rose.py pen workforce-verify \
   --only PhysX --extension-profiles /trusted/profiles \
   --out /tmp/pen-physx-proof --approve-run --approve-write --require-all
 ```
+
+## libfive: زخرفة من هندسة ضمنية حقيقية (2026-12-11)
+
+تُشغّل العينة [libfive](https://github.com/libfive/libfive) عند الالتزام
+`918387a9220dbac2f7ab32fb35e274c6794439cf` على Debian 13 x86_64.
+تحسب مكتبة C الأصلية حدود حلقة وست دوائر محيطة بها؛ يفحص اختبار مستقل
+المحيط والإغلاق وتغطية ثمانية قطاعات لكل مسار، ثم يرسم القلم الناتج
+في PNG ‏256×256. لم يُستخدم رسم بديل، ولا يحتاج المسار تطبيق Studio.
+
+يستعمل الاختبار ملفَي `libfive.h` و`libfive.so` المحلّيين داخل
+`dec11-libfive/` تحت جذر الملفات الاختيارية. البناء المُراجع استخدم
+GCC 14.2 وBoost وEigen وlibpng من حزم Debian، دون واجهة Studio أو ربط
+Python وGuile، ودون RPATH في المكتبة. لا تُنسخ المكتبة الثنائية أو
+الهيدر إلى هذا المستودع. يقبل هذا الفحص البناء الذي تطابق بصمته
+[الإيصال](verification/20261211-linux/libfive-receipt.json) فقط؛
+بناءٌ مختلف يحتاج مراجعة بصمة جديدة. لا يُشترط أن تتطابق بايتات
+الصورة بين التشغيلات؛ يُشترط تطابق الهندسة ضمن حد الاختبار.
+
+```sh
+PYTHONPATH=engine python engine/rose.py pen workforce-verify \
+  --only libfive --extension-profiles /trusted/profiles \
+  --out /tmp/pen-libfive-proof --approve-run --approve-write --require-all
+```

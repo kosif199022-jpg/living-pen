@@ -27,7 +27,7 @@ from . import (compiled_curve, frame_exchange, global_drawing, go_physics,
                workforce_dec7_seexpr, workforce_dec7_tldraw, workforce_dec7_tic80,
                workforce_dec7_basic256, workforce_dec8_cindy,
                workforce_dec8_dxopal, workforce_dec8_pencil, workforce_dec09_nodebox,
-               workforce_dec11_physx)
+               workforce_dec11_physx, workforce_dec11_libfive)
 
 SCHEMA = "living-pen.workforce-proof.v1"
 HERE = Path(__file__).resolve().parent
@@ -51,7 +51,11 @@ DEC8_STROKES = {
     for module in (workforce_dec8_cindy, workforce_dec8_dxopal, workforce_dec8_pencil)
     for name in module.NAMES
 }
-DEC11_STROKES = dict.fromkeys(workforce_dec11_physx.NAMES, workforce_dec11_physx.geometry)
+DEC11_STROKES = {
+    name: module.geometry
+    for module in (workforce_dec11_physx, workforce_dec11_libfive)
+    for name in module.NAMES
+}
 DEC9_STROKES = {name: workforce_dec09_nodebox.geometry for name in workforce_dec09_nodebox.NAMES}
 PROBES = ("Python","JavaScript","Ruby","Wenyan","Lua","HSP","Paper.js","Nadesiko",
           "Java","Go","C","C++","Tonyu","Blender","FFmpeg")+workforce_extras.PNG_PROBES+workforce_extras.RENDER_TOOLS
@@ -201,7 +205,7 @@ def plan_strokes(strokes, ink=False):
 def run_png(name, root, *, profiles_root, nadesiko_dir, tonyu_dir, extension_profiles):
     if name in DEC11_STROKES:
         strokes,meta=DEC11_STROKES[name](name,root,extension_profiles)
-        return plan_points(strokes[0]),meta
+        return (plan_points(strokes[0]) if len(strokes) == 1 else plan_strokes(strokes)),meta
     if name in DEC9_STROKES:
         strokes,meta=DEC9_STROKES[name](name,root,extension_profiles)
         return plan_points(strokes[0]),meta
