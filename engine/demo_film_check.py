@@ -1287,6 +1287,19 @@ from film_check import (
     eventsfx_report,
     eventsfx_text,
     EVENTSFX_GUARANTEES,
+    motionenergy_compile,
+    motionenergy_at,
+    motionenergy_png_bytes,
+    motionenergy_svg_text,
+    motionenergy_chapters_text,
+    motionenergy_manifest_text,
+    motionenergy_track_json_text,
+    motionenergy_track_csv_text,
+    motionenergy_plan,
+    motionenergy_check,
+    motionenergy_report,
+    motionenergy_text,
+    MOTIONENERGY_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -23115,6 +23128,115 @@ def _draw_eventsfx_sheet(good):
 
 
 
+def _motionenergy_elements_demo():
+    return [
+        {"id": "hero", "label": "hero walk",
+         "weight": 1,
+         "keyframes": [
+             {"t": 0, "x": 0.1, "y": 0.5},
+             {"t": 6, "x": 0.5, "y": 0.4, "scale": 1.2},
+             {"t": 12, "x": 0.9, "y": 0.5}]},
+        {"id": "companion", "label": "companion",
+         "weight": 0.8,
+         "keyframes": [
+             {"t": 0, "x": 0.2, "y": 0.7, "scale": 0.9},
+             {"t": 6, "x": 0.5, "y": 0.65, "scale": 1.1},
+             {"t": 12, "x": 0.8, "y": 0.7,
+              "scale": 0.9}]},
+        {"id": "prop", "label": "lantern",
+         "weight": 0.5,
+         "keyframes": [
+             {"t": 0, "x": 0.3, "y": 0.3, "scale": 0.8,
+              "opacity": 0.8},
+             {"t": 6, "x": 0.55, "y": 0.35, "scale": 1,
+              "opacity": 1},
+             {"t": 12, "x": 0.75, "y": 0.3, "scale": 0.8,
+              "opacity": 0.8}]},
+        {"id": "backdrop", "label": "backdrop drift",
+         "weight": 0.3,
+         "keyframes": [
+             {"t": 0, "x": 0.5, "y": 0.5, "opacity": 0.6},
+             {"t": 12, "x": 0.55, "y": 0.5,
+              "scale": 1.1, "opacity": 0.7}]}]
+
+
+def _motionenergy_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "hero crosses the quiet square"},
+            {"start_s": 6, "end_s": 12,
+             "text": "lantern light follows them home"}]
+
+
+def _motionenergy_kwargs_demo(bundle):
+    return {"fps": bundle["fps"],
+            "captions": bundle["captions"],
+            "dead_threshold": bundle["dead_threshold"],
+            "dead_min_s": bundle["dead_min_s"],
+            "spike_factor": bundle["spike_factor"],
+            "stills": bundle["stills"]}
+
+
+def _motionenergy_bundle(**over):
+    bundle = {"board": {"name": "energy-demo"},
+              "licence": "contract-only",
+              "title": "energy-demo",
+              "elements": _motionenergy_elements_demo(),
+              "duration_s": 12.0, "fps": 24,
+              "captions": _motionenergy_captions_demo(),
+              "dead_threshold": 0.02,
+              "dead_min_s": 1.0,
+              "spike_factor": 3.0,
+              "stills": 12,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = motionenergy_compile(
+            bundle["title"], bundle["elements"],
+            bundle["duration_s"],
+            **_motionenergy_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_motionenergy():
+    return {"plan": motionenergy_plan(
+        _motionenergy_bundle())}
+
+
+def bad_motionenergy():
+    return {"plan": motionenergy_plan(
+        _motionenergy_bundle(licence="MIT", captions=[]))}
+
+
+def warn_motionenergy():
+    elements = _motionenergy_elements_demo()
+    for row in elements:
+        row["label"] = ""
+    return {"plan": motionenergy_plan(
+        _motionenergy_bundle(elements=elements))}
+
+
+def _draw_motionenergy_sheet(good):
+    """Contact sheet + guarantees."""
+    import io
+    bundle = _motionenergy_bundle()
+    strip = Image.open(io.BytesIO(
+        motionenergy_png_bytes(
+            "energy-demo", _motionenergy_elements_demo(),
+            12.0, **_motionenergy_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in MOTIONENERGY_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -30469,7 +30591,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 143
+    assert _fc_src.count("return _gate_report(") == 144
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -30729,7 +30851,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 134
+    assert _gt_src.count("return _gate_text(") == 135
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -31017,7 +31139,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 122
+    assert _gp_src.count("return _gate_plan(") == 123
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -31419,7 +31541,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 122
+    assert _gc_src.count("return _gate_check(") == 123
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -31831,8 +31953,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 140
-    assert _ga_src.count("errors_first=True") == 76
+    assert _ga_src.count("return _gate_apply_accepted(") == 141
+    assert _ga_src.count("errors_first=True") == 77
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -32283,7 +32405,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 122
+    assert _ge_src.count("return _gate_evaluate(") == 123
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -32746,7 +32868,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 142
+    assert _gcov_src.count("return _gate_coverage(") == 143
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -32786,7 +32908,8 @@ def main():
                             "foleychamber_coverage",
                             "stripboard_coverage",
                             "reelcue_coverage",
-                            "eventsfx_coverage")
+                            "eventsfx_coverage",
+                            "motionenergy_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -33283,8 +33406,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 75
-    assert _gfn_src.count("return _gate_normalise(") == 66
+        "add = _gate_finding_adder_declared(findings)") == 76
+    assert _gfn_src.count("return _gate_normalise(") == 67
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -34266,7 +34389,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 140
+        "return _gate_apply_accepted(") == 141
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -36163,6 +36286,113 @@ def main():
         OUT_DIR, "film_eventsfx_sheet.png")
     ev_sheet_img.save(ev_sheet_path)
     print("eventsfx sheet:", ev_sheet_path)
+    # 187. Motionenergy motion-energy gate
+    # (litterthanlit/continuity Apache-2.0 per listing
+    # only, licence unverified, contract only):
+    # declared element keyframes compiled into a
+    # per-frame motion-energy track with dead zones,
+    # spikes, timecoded stills and onion offsets.
+    me_good = good_motionenergy()
+    me_bad = bad_motionenergy()
+    me_warn = warn_motionenergy()
+    for label, bundle in (("good", me_good),
+                          ("bad", me_bad),
+                          ("warn", me_warn)):
+        print("motionenergy", label,
+              motionenergy_text(
+                  bundle["plan"]).splitlines()[0])
+    assert motionenergy_check(me_good["plan"])["ok"]
+    assert motionenergy_check(
+        me_good["plan"])["warnings"] == 0
+    assert motionenergy_check(me_bad["plan"])["errors"] == 2
+    assert motionenergy_check(me_warn["plan"])["ok"]
+    me_rendered = me_good["plan"]["rendered"]
+    assert me_rendered["stats"]["elements"] == 4
+    assert me_rendered["stats"]["keyframes"] == 11
+    assert me_rendered["stats"]["total_frames"] == 288
+    assert me_rendered["stats"]["dead_zones"] == 0
+    assert me_rendered["stats"]["spikes"] == 0
+    assert me_rendered["stats"]["stills"] == 12
+    assert me_rendered["stats"]["mean_energy"] > 0.15
+    assert me_rendered["stats"][
+        "caption_coverage"] == 1.0
+    assert me_rendered["stills"][0][
+        "timecode"] == "00:00:00:12"
+    assert [o["offset_frames"]
+            for o in me_rendered["onion"]] == \
+        [-2, -1, 0, 1, 2]
+    me_bundle = _motionenergy_bundle()
+    me_at = motionenergy_at(
+        "energy-demo", _motionenergy_elements_demo(),
+        12.0, 3.0, **_motionenergy_kwargs_demo(me_bundle))
+    assert me_at["frame"] == 72
+    assert me_at["elements"]["hero"]["x"] == 0.3
+    assert me_at["energy"] > 0.15
+    assert me_at["in_dead_zone"] is False
+    me_reports = {
+        "good": motionenergy_report(me_good["plan"]),
+        "bad": motionenergy_report(me_bad["plan"]),
+        "warn": motionenergy_report(me_warn["plan"]),
+        "at_3s": me_at}
+    me_report_path = os.path.join(
+        OUT_DIR, "film_motionenergy_report.json")
+    with open(me_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(me_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("motionenergy report:", me_report_path)
+    me_demo_path = os.path.join(
+        OUT_DIR, "film_motionenergy_demo.json")
+    with open(me_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(me_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("motionenergy demo:", me_demo_path)
+    me_svg_path = os.path.join(
+        OUT_DIR, "film_motionenergy_board.svg")
+    with open(me_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(motionenergy_svg_text(
+            "energy-demo", _motionenergy_elements_demo(),
+            12.0, **_motionenergy_kwargs_demo(me_bundle)))
+    print("motionenergy svg:", me_svg_path)
+    me_chapters_path = os.path.join(
+        OUT_DIR, "film_motionenergy_chapters.txt")
+    with open(me_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(motionenergy_chapters_text(
+            "energy-demo", _motionenergy_elements_demo(),
+            12.0, **_motionenergy_kwargs_demo(me_bundle)))
+    print("motionenergy chapters:", me_chapters_path)
+    me_manifest_path = os.path.join(
+        OUT_DIR, "film_motionenergy_manifest.txt")
+    with open(me_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(motionenergy_manifest_text(
+            "energy-demo", _motionenergy_elements_demo(),
+            12.0, **_motionenergy_kwargs_demo(me_bundle)))
+    print("motionenergy manifest:", me_manifest_path)
+    me_track_path = os.path.join(
+        OUT_DIR, "film_motionenergy_track.json")
+    with open(me_track_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(motionenergy_track_json_text(
+            "energy-demo", _motionenergy_elements_demo(),
+            12.0, **_motionenergy_kwargs_demo(me_bundle)))
+    print("motionenergy track:", me_track_path)
+    me_csv_path = os.path.join(
+        OUT_DIR, "film_motionenergy_track.csv")
+    with open(me_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(motionenergy_track_csv_text(
+            "energy-demo", _motionenergy_elements_demo(),
+            12.0, **_motionenergy_kwargs_demo(me_bundle)))
+    print("motionenergy track csv:", me_csv_path)
+    me_sheet_img = _draw_motionenergy_sheet(me_good)
+    me_sheet_path = os.path.join(
+        OUT_DIR, "film_motionenergy_sheet.png")
+    me_sheet_img.save(me_sheet_path)
+    print("motionenergy sheet:", me_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -36511,7 +36741,11 @@ def main():
                  ev_report_path, ev_demo_path,
                  ev_svg_path, ev_chapters_path,
                  ev_manifest_path, ev_track_path,
-                 ev_csv_path, ev_sheet_path):
+                 ev_csv_path, ev_sheet_path,
+                 me_report_path, me_demo_path,
+                 me_svg_path, me_chapters_path,
+                 me_manifest_path, me_track_path,
+                 me_csv_path, me_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
