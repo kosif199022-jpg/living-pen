@@ -4009,3 +4009,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1503/1503** (was 1500, 3 new), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Bisub bilingual-subtitle review gate (dev-10min run 121, 2026-12-11 ~05:46 +03)
+- **Slice:** joeseesun/qiaomu-screen2video licence unverified (MIT per article only), contract only (host outside, no code copied; claimed non-contract licence blocks): `bisub_compile/at/png_bytes/svg_text/chapters_text/manifest_text` + `BISUB_GUARANTEES` (7) + `bisub_plan/check/report/text/coverage` in film_check.py — two declared cue tracks paired by overlap, reviewed for offset, duration/char ratios, numbers, glossary, untranslated targets and reading speed both languages; wired opt-in `bisub`, demo section 162.
+- **Proof:** `film_bisub_report.json` sha256 `7464ec2d…` + demo `eb37afbb…` + svg `68eba411…` + chapters `265a46ab…` + manifest `98263dc1…` + sheet `04fd382d…` byte-identical build==skill==program; sheet visually checked. 12 audit/deadcode proofs regenerated.
+- **Tests:** check_v2 **1516/1516** (was 1503, 13 new; gate-plan 98->99, gate-report 119->120, gate-text 110->111, gate-check 98->99, gate-apply 90->91, gate-evaluate 98->99, errors_first 50->51, gate-coverage 118->119, top_level_defs 1771->1789; film_check.py 77,853 lines, budget 78000 held, dead 0/dup 0), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
