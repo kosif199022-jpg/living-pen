@@ -1,0 +1,22 @@
+# flabridge compatibility flabridge-demo fla
+## vector (1 items, count 40, supported 100%)
+- [x] i1 harbour outlines both supported high count 40 frames 288 note "paths kept as vectors"
+## bitmap (1 items, count 12, supported 100%)
+- [x] i2 painted backdrop import supported medium count 12 frames 24 note "bitmaps embedded"
+## gradient_fill (1 items, count 8, supported 0%)
+- [ ] i3 dawn sky wash both approximated medium count 8 frames 96 note "gradient stops flattened to four"
+## gradient_stroke (1 items, count 6, supported 100%)
+- [x] i4 lantern rim export supported low count 6 frames 48 note "stroke gradient kept"
+## symbol (1 items, count 15, supported 100%)
+- [x] i5 gull symbol both supported high count 15 frames 180 note "symbol instances kept"
+## motion_tween (1 items, count 20, supported 100%)
+- [x] i6 boat drift both supported high count 20 frames 240 note "tween keys kept"
+## shape_tween (1 items, count 5, supported 0%)
+- [ ] i7 coat flutter export approximated low count 5 frames 60 note "shape hints approximated"
+## bone (1 items, count 9, supported 100%)
+- [x] i8 braid bones import supported medium count 9 frames 108 note "bone chain kept"
+## camera (1 items, count 2, supported 100%)
+- [x] i9 wide camera both supported medium count 2 frames 288 note "camera moves kept"
+## sound (1 items, count 3, supported 100%)
+- [x] i10 bell sound export supported low count 3 frames 36 note "sound clips kept"
+items 10 count 120 supported 89% approximated 11% omitted 0% actionscript 0 degraded 0 captions 100%

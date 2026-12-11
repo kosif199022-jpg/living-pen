@@ -1,0 +1,322 @@
+{
+  "title": "flabridge-demo",
+  "duration_s": 12.0,
+  "format": "fla",
+  "native_format": ".ltoon",
+  "items": 10,
+  "total_count": 120,
+  "total_frames": 1368,
+  "supported_pct": 89.166667,
+  "approximated_pct": 10.833333,
+  "omitted_pct": 0.0,
+  "actionscript_items": 0,
+  "round_trip_degraded": 0,
+  "ship_ready": true,
+  "sha256": "d978d22db8caa7ba93c09e50d067133fa3b82448a38358ae306d7d4640d6b505",
+  "by_kind": {
+    "vector": [
+      {
+        "id": "i1",
+        "label": "harbour outlines",
+        "kind": "vector",
+        "direction": "both",
+        "status": "supported",
+        "severity": "high",
+        "note": "paths kept as vectors",
+        "ref": "",
+        "count": 40,
+        "frames": 288
+      }
+    ],
+    "bitmap": [
+      {
+        "id": "i2",
+        "label": "painted backdrop",
+        "kind": "bitmap",
+        "direction": "import",
+        "status": "supported",
+        "severity": "medium",
+        "note": "bitmaps embedded",
+        "ref": "",
+        "count": 12,
+        "frames": 24
+      }
+    ],
+    "gradient_fill": [
+      {
+        "id": "i3",
+        "label": "dawn sky wash",
+        "kind": "gradient_fill",
+        "direction": "both",
+        "status": "approximated",
+        "severity": "medium",
+        "note": "gradient stops flattened to four",
+        "ref": "",
+        "count": 8,
+        "frames": 96
+      }
+    ],
+    "gradient_stroke": [
+      {
+        "id": "i4",
+        "label": "lantern rim",
+        "kind": "gradient_stroke",
+        "direction": "export",
+        "status": "supported",
+        "severity": "low",
+        "note": "stroke gradient kept",
+        "ref": "",
+        "count": 6,
+        "frames": 48
+      }
+    ],
+    "symbol": [
+      {
+        "id": "i5",
+        "label": "gull symbol",
+        "kind": "symbol",
+        "direction": "both",
+        "status": "supported",
+        "severity": "high",
+        "note": "symbol instances kept",
+        "ref": "i1",
+        "count": 15,
+        "frames": 180
+      }
+    ],
+    "motion_tween": [
+      {
+        "id": "i6",
+        "label": "boat drift",
+        "kind": "motion_tween",
+        "direction": "both",
+        "status": "supported",
+        "severity": "high",
+        "note": "tween keys kept",
+        "ref": "",
+        "count": 20,
+        "frames": 240
+      }
+    ],
+    "shape_tween": [
+      {
+        "id": "i7",
+        "label": "coat flutter",
+        "kind": "shape_tween",
+        "direction": "export",
+        "status": "approximated",
+        "severity": "low",
+        "note": "shape hints approximated",
+        "ref": "",
+        "count": 5,
+        "frames": 60
+      }
+    ],
+    "bone": [
+      {
+        "id": "i8",
+        "label": "braid bones",
+        "kind": "bone",
+        "direction": "import",
+        "status": "supported",
+        "severity": "medium",
+        "note": "bone chain kept",
+        "ref": "",
+        "count": 9,
+        "frames": 108
+      }
+    ],
+    "camera": [
+      {
+        "id": "i9",
+        "label": "wide camera",
+        "kind": "camera",
+        "direction": "both",
+        "status": "supported",
+        "severity": "medium",
+        "note": "camera moves kept",
+        "ref": "",
+        "count": 2,
+        "frames": 288
+      }
+    ],
+    "sound": [
+      {
+        "id": "i10",
+        "label": "bell sound",
+        "kind": "sound",
+        "direction": "export",
+        "status": "supported",
+        "severity": "low",
+        "note": "sound clips kept",
+        "ref": "",
+        "count": 3,
+        "frames": 36
+      }
+    ]
+  },
+  "item_rows": [
+    {
+      "id": "i1",
+      "label": "harbour outlines",
+      "kind": "vector",
+      "direction": "both",
+      "status": "supported",
+      "severity": "high",
+      "note": "paths kept as vectors",
+      "ref": "",
+      "count": 40,
+      "frames": 288
+    },
+    {
+      "id": "i2",
+      "label": "painted backdrop",
+      "kind": "bitmap",
+      "direction": "import",
+      "status": "supported",
+      "severity": "medium",
+      "note": "bitmaps embedded",
+      "ref": "",
+      "count": 12,
+      "frames": 24
+    },
+    {
+      "id": "i3",
+      "label": "dawn sky wash",
+      "kind": "gradient_fill",
+      "direction": "both",
+      "status": "approximated",
+      "severity": "medium",
+      "note": "gradient stops flattened to four",
+      "ref": "",
+      "count": 8,
+      "frames": 96
+    },
+    {
+      "id": "i4",
+      "label": "lantern rim",
+      "kind": "gradient_stroke",
+      "direction": "export",
+      "status": "supported",
+      "severity": "low",
+      "note": "stroke gradient kept",
+      "ref": "",
+      "count": 6,
+      "frames": 48
+    },
+    {
+      "id": "i5",
+      "label": "gull symbol",
+      "kind": "symbol",
+      "direction": "both",
+      "status": "supported",
+      "severity": "high",
+      "note": "symbol instances kept",
+      "ref": "i1",
+      "count": 15,
+      "frames": 180
+    },
+    {
+      "id": "i6",
+      "label": "boat drift",
+      "kind": "motion_tween",
+      "direction": "both",
+      "status": "supported",
+      "severity": "high",
+      "note": "tween keys kept",
+      "ref": "",
+      "count": 20,
+      "frames": 240
+    },
+    {
+      "id": "i7",
+      "label": "coat flutter",
+      "kind": "shape_tween",
+      "direction": "export",
+      "status": "approximated",
+      "severity": "low",
+      "note": "shape hints approximated",
+      "ref": "",
+      "count": 5,
+      "frames": 60
+    },
+    {
+      "id": "i8",
+      "label": "braid bones",
+      "kind": "bone",
+      "direction": "import",
+      "status": "supported",
+      "severity": "medium",
+      "note": "bone chain kept",
+      "ref": "",
+      "count": 9,
+      "frames": 108
+    },
+    {
+      "id": "i9",
+      "label": "wide camera",
+      "kind": "camera",
+      "direction": "both",
+      "status": "supported",
+      "severity": "medium",
+      "note": "camera moves kept",
+      "ref": "",
+      "count": 2,
+      "frames": 288
+    },
+    {
+      "id": "i10",
+      "label": "bell sound",
+      "kind": "sound",
+      "direction": "export",
+      "status": "supported",
+      "severity": "low",
+      "note": "sound clips kept",
+      "ref": "",
+      "count": 3,
+      "frames": 36
+    }
+  ],
+  "round_trip_rows": [
+    {
+      "id": "i1",
+      "status": "supported",
+      "degraded": false
+    },
+    {
+      "id": "i3",
+      "status": "approximated",
+      "degraded": false
+    },
+    {
+      "id": "i4",
+      "status": "supported",
+      "degraded": false
+    },
+    {
+      "id": "i5",
+      "status": "supported",
+      "degraded": false
+    },
+    {
+      "id": "i6",
+      "status": "supported",
+      "degraded": false
+    },
+    {
+      "id": "i7",
+      "status": "approximated",
+      "degraded": false
+    },
+    {
+      "id": "i9",
+      "status": "supported",
+      "degraded": false
+    },
+    {
+      "id": "i10",
+      "status": "supported",
+      "degraded": false
+    }
+  ]
+}

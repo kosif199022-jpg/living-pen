@@ -1,0 +1,33 @@
+# flabridge flabridge-demo 12.000s fla native .ltoon 10 items count 120 supported 89% approximated 11% omitted 0% ship True captions 100% sha d978d22db8caa7ba
+kind bitmap items 1 count 12 frames 24 supported 100% approximated 0% omitted 0%
+kind bone items 1 count 9 frames 108 supported 100% approximated 0% omitted 0%
+kind camera items 1 count 2 frames 288 supported 100% approximated 0% omitted 0%
+kind gradient_fill items 1 count 8 frames 96 supported 0% approximated 100% omitted 0%
+kind gradient_stroke items 1 count 6 frames 48 supported 100% approximated 0% omitted 0%
+kind motion_tween items 1 count 20 frames 240 supported 100% approximated 0% omitted 0%
+kind shape_tween items 1 count 5 frames 60 supported 0% approximated 100% omitted 0%
+kind sound items 1 count 3 frames 36 supported 100% approximated 0% omitted 0%
+kind symbol items 1 count 15 frames 180 supported 100% approximated 0% omitted 0%
+kind vector items 1 count 40 frames 288 supported 100% approximated 0% omitted 0%
+direction both items 5 count 85 supported 91% approximated 9% omitted 0%
+direction export items 3 count 14 supported 64% approximated 36% omitted 0%
+direction import items 2 count 21 supported 100% approximated 0% omitted 0%
+item i1 harbour outlines vector both supported high count 40 frames 288 ref - note "paths kept as vectors"
+item i2 painted backdrop bitmap import supported medium count 12 frames 24 ref - note "bitmaps embedded"
+item i3 dawn sky wash gradient_fill both approximated medium count 8 frames 96 ref - note "gradient stops flattened to four"
+item i4 lantern rim gradient_stroke export supported low count 6 frames 48 ref - note "stroke gradient kept"
+item i5 gull symbol symbol both supported high count 15 frames 180 ref i1 note "symbol instances kept"
+item i6 boat drift motion_tween both supported high count 20 frames 240 ref - note "tween keys kept"
+item i7 coat flutter shape_tween export approximated low count 5 frames 60 ref - note "shape hints approximated"
+item i8 braid bones bone import supported medium count 9 frames 108 ref - note "bone chain kept"
+item i9 wide camera camera both supported medium count 2 frames 288 ref - note "camera moves kept"
+item i10 bell sound sound export supported low count 3 frames 36 ref - note "sound clips kept"
+round-trip i1 reimport supported degraded False
+round-trip i3 reimport approximated degraded False
+round-trip i4 reimport supported degraded False
+round-trip i5 reimport supported degraded False
+round-trip i6 reimport supported degraded False
+round-trip i7 reimport approximated degraded False
+round-trip i9 reimport supported degraded False
+round-trip i10 reimport supported degraded False
+actionscript none omitted-high none approx-no-note none none degraded none round-trip-missing none

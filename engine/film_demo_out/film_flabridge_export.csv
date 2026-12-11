@@ -1,0 +1,12 @@
+item,label,kind,direction,status,severity,count,frames,note
+i1,harbour outlines,vector,both,supported,high,40,288,paths kept as vectors
+i2,painted backdrop,bitmap,import,supported,medium,12,24,bitmaps embedded
+i3,dawn sky wash,gradient_fill,both,approximated,medium,8,96,gradient stops flattened to four
+i4,lantern rim,gradient_stroke,export,supported,low,6,48,stroke gradient kept
+i5,gull symbol,symbol,both,supported,high,15,180,symbol instances kept
+i6,boat drift,motion_tween,both,supported,high,20,240,tween keys kept
+i7,coat flutter,shape_tween,export,approximated,low,5,60,shape hints approximated
+i8,braid bones,bone,import,supported,medium,9,108,bone chain kept
+i9,wide camera,camera,both,supported,medium,2,288,camera moves kept
+i10,bell sound,sound,export,supported,low,3,36,sound clips kept
+total,fla,.ltoon,10,120,1368,89.166667,10.833333,0.0

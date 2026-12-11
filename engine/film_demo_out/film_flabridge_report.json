@@ -1,0 +1,283 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "flabridge_ready": true,
+    "complete": true,
+    "flabridge_verified": true,
+    "facts": {
+      "items": 10,
+      "total_count": 120,
+      "supported_pct": 89.166667,
+      "approximated_pct": 10.833333,
+      "omitted_pct": 0.0,
+      "ship_ready": true,
+      "sha256": "d978d22db8caa7ba93c09e50d067133fa3b82448a38358ae306d7d4640d6b505"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "items",
+        "kinds",
+        "compatibility",
+        "roundtrip",
+        "coverage",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "items",
+          "status": "covered",
+          "note": "id, label, count, frames, note"
+        },
+        {
+          "stage": "kinds",
+          "status": "covered",
+          "note": "fla/xfl, native, ActionScript blocks"
+        },
+        {
+          "stage": "compatibility",
+          "status": "covered",
+          "note": "omissions and approximations named"
+        },
+        {
+          "stage": "roundtrip",
+          "status": "covered",
+          "note": "silent degradation blocks"
+        },
+        {
+          "stage": "coverage",
+          "status": "covered",
+          "note": "count-weighted, per kind/direction"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "flabridge: 0 error(s), 0 warning(s), flabridge_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "flabridge-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (alvillafm/LibreToon, MIT per GitHub listing, 27 stars, Rust 2D animation app v1.0.2; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "flabridge-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the timeline",
+        "hint": "caption at least half the timeline",
+        "guarantee": "exports"
+      }
+    ],
+    "waived": [],
+    "flabridge_ready": false,
+    "complete": true,
+    "flabridge_verified": true,
+    "facts": {
+      "items": 10,
+      "total_count": 120,
+      "supported_pct": 89.166667,
+      "approximated_pct": 10.833333,
+      "omitted_pct": 0.0,
+      "ship_ready": true,
+      "sha256": "abc2d2142560b4a80cbc5f7428483d5786542992b7f2bce6dcbe0586c15925fd"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "items",
+        "kinds",
+        "compatibility",
+        "roundtrip",
+        "coverage",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "items",
+          "status": "covered",
+          "note": "id, label, count, frames, note"
+        },
+        {
+          "stage": "kinds",
+          "status": "covered",
+          "note": "fla/xfl, native, ActionScript blocks"
+        },
+        {
+          "stage": "compatibility",
+          "status": "covered",
+          "note": "omissions and approximations named"
+        },
+        {
+          "stage": "roundtrip",
+          "status": "covered",
+          "note": "silent degradation blocks"
+        },
+        {
+          "stage": "coverage",
+          "status": "covered",
+          "note": "count-weighted, per kind/direction"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "flabridge-licence": 1,
+      "flabridge-caption-coverage": 1
+    },
+    "text": "flabridge: 2 error(s), 0 warning(s), flabridge_ready=False — BLOCKED\n[flabridge-licence] licence 'MIT' is not contract-only (alvillafm/LibreToon, MIT per GitHub listing, 27 stars, Rust 2D animation app v1.0.2; house pattern contract-only, host outside, no code or text copied)\n[flabridge-caption-coverage] captions cover only 0% of the timeline"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "flabridge-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled item(s) ['i10']",
+        "hint": "label every interchange item",
+        "guarantee": "items"
+      }
+    ],
+    "waived": [],
+    "flabridge_ready": true,
+    "complete": true,
+    "flabridge_verified": true,
+    "facts": {
+      "items": 10,
+      "total_count": 120,
+      "supported_pct": 89.166667,
+      "approximated_pct": 10.833333,
+      "omitted_pct": 0.0,
+      "ship_ready": true,
+      "sha256": "9ea10ad2a02bc1ac5786d94f4704d4fc9883704ac9159c71bde6184a42f7243f"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "items",
+        "kinds",
+        "compatibility",
+        "roundtrip",
+        "coverage",
+        "exports"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "items",
+          "status": "covered",
+          "note": "id, label, count, frames, note"
+        },
+        {
+          "stage": "kinds",
+          "status": "covered",
+          "note": "fla/xfl, native, ActionScript blocks"
+        },
+        {
+          "stage": "compatibility",
+          "status": "covered",
+          "note": "omissions and approximations named"
+        },
+        {
+          "stage": "roundtrip",
+          "status": "covered",
+          "note": "silent degradation blocks"
+        },
+        {
+          "stage": "coverage",
+          "status": "covered",
+          "note": "count-weighted, per kind/direction"
+        },
+        {
+          "stage": "exports",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "flabridge-unlabelled": 1
+    },
+    "text": "flabridge: 0 error(s), 1 warning(s), flabridge_ready=True — SHIPS\n[flabridge-unlabelled] unlabelled item(s) ['i10']"
+  },
+  "at_i3": {
+    "item": {
+      "id": "i3",
+      "label": "dawn sky wash",
+      "kind": "gradient_fill",
+      "direction": "both",
+      "status": "approximated",
+      "severity": "medium",
+      "note": "gradient stops flattened to four",
+      "ref": "",
+      "count": 8,
+      "frames": 96
+    },
+    "round_trip": [
+      {
+        "id": "i3",
+        "status": "approximated",
+        "degraded": false
+      }
+    ],
+    "kind_rollup": {
+      "items": 1,
+      "count": 8,
+      "frames": 96,
+      "supported": 0,
+      "supported_count": 0,
+      "supported_frames": 0,
+      "supported_pct": 0.0,
+      "approximated": 1,
+      "approximated_count": 8,
+      "approximated_frames": 96,
+      "approximated_pct": 100.0,
+      "omitted": 0,
+      "omitted_count": 0,
+      "omitted_frames": 0,
+      "omitted_pct": 0.0,
+      "omitted_high": [],
+      "actionscript": []
+    }
+  }
+}
