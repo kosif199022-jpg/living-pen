@@ -3967,3 +3967,10 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **1435/1435** (was 1430, 5 new), py_compile clean, demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Recordly cursor-loop/bounce/sway gate (2026-12-11 ~04:25 +03)
+- **Slice:** Recordly AGPL record-only (DO-NOT-EMBED), contract only (recorder host outside, no code copied; claimed embeddable licence blocks): `cursorloop_compile/at/png_bytes/svg_text/chapters_text/manifest_text` + `CURSORLOOP_GUARANTEES` (7) + `cursorloop_plan/check/report/text/coverage` in film_check.py — declared cursor segments (id/span/label/waypoints/mode repeat/pingpong/bounce/sway/loops/sway amplitude+frequency/bounce easing) compiled to per-frame positions, closure error + seam velocity + bounces + sway max + path/peak/idle + captions measured; wired opt-in `cursorloop`, demo section 156 (4 segments, 160 frames, closure 0.0px, bounces 3, sway 11.1px, captions 100%, SHIPS 0/0; bad AGPL+outside 2 BLOCKED; warn unlabelled).
+- **Proof:** `film_cursorloop_report.json` sha256 `591daa7c…` + demo `bcab9def…` + svg `958c09b9…` + chapters `85e44890…` + manifest `d962c77a…` + sheet `6fc95ab1…` byte-identical build==skill==program; sheet visually checked. Audit/deadcode proofs regenerated.
+- **Tests:** check_v2 **1448/1448** (was 1435, 13 new; gate-plan 93->94, gate-report 114->115, gate-text 105->106, gate-check 93->94, gate-apply 85->86, gate-evaluate 93->94, errors_first 45->46, gate-coverage 113->114, top_level_defs 1682->1701; film_check.py 73,482 lines, line budget 74000, dead 0/dup 0), py_compile clean, demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
