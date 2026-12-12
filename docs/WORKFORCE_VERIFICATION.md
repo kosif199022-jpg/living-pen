@@ -308,3 +308,61 @@ PYTHONPATH=engine python engine/rose.py pen workforce-verify \
 الإجمالي ٩٦ مثبتًا، منها ٧١ في فحص Linux الحالي و٢٥ بأدلة سابقة؛
 ٧٣ مسارًا لم يثبت تشغيله، و٤ مراجع بحثية. الإضافات اختيارية وليست
 اعتماديات للتثبيت الأساسي.
+
+## إعادة تحقق دفعة ٨ ديسمبر على main الأحدث
+
+[تقرير إعادة التحقق](verification/20261209-linux/DEC8-BASE-REFRESH.md):
+CindyScript وPencil Code وDXOpal اجتازت المسارات نفسها على الأساس الأحدث،
+وطابقت الصور بصماتها السابقة؛ لا زيادة مكررة في العدد التراكمي.
+
+## تحقق NodeBox مستقل على Linux (٩ ديسمبر)
+
+[إعداد NodeBox وإثبات الرسم](verification/20261209-linux/NODEBOX.md): تشغيل مكتبة
+NodeBox 3.2.0 الأصلية في وضع بلا واجهة، و٣٣ نقطة تُراجع وتُرسم في القلم.
+إجمالي الإثباتات التراكمية مع الدفعات السابقة ١٠٠ من ١٧٣، منها أربعة
+أعيد التحقق منها في هذه الدفعة؛ ٦٩ لم تُؤهّل وأربعة مراجع غير تنفيذية.
+
+## PhysX: رسم مسار ارتداد مُحاكى (2026-12-11)
+
+النواة الأصلية **PhysX 5.12.0** من [واجهة physx-js-webidl](https://github.com/fabmax/physx-js-webidl)
+الإصدار 2.9.1، مبنية إلى WebAssembly. هذا تشغيل للنواة الأصلية، لا نسخة
+تنفيذية لنظام التشغيل ولا محاكاة بديلة في JavaScript. يمر 145 موضعًا
+محسوبًا عبر محرك الرسم، مع مراجعة معادلة السقوط قبل الاصطدام وارتدادين
+عند العينتين 48 و127. الناتج صورة PNG ‏256×256؛ لا يتضمن هذا الاختبار GPU
+أو مشهدًا عامًا أو تأثيرات سينمائية كاملة.
+
+جهّز ملفَي `physx-js-webidl.mjs` و`physx-js-webidl.wasm` من
+[حزمة الإصدار 2.9.1](https://www.npmjs.com/package/physx-js-webidl/v/2.9.1)
+في `dec11-physx/` تحت جذر الملفات الاختيارية. لا تُنزّل المهارة أو
+تُثبّت هذه الحزمة تلقائيًا. يتحقق المسار من الحجم وSHA-256 لكلا الملفين،
+ويستخدم Node 24 لاستضافة WASM دون شبكة أو طلبات مستخدم. لا تُضمّن ملفات
+الطرف الثالث في المستودع. انظر [إيصال التجربة](verification/20261211-linux/physx-receipt.json).
+
+```sh
+PYTHONPATH=engine python engine/rose.py pen workforce-verify \
+  --only PhysX --extension-profiles /trusted/profiles \
+  --out /tmp/pen-physx-proof --approve-run --approve-write --require-all
+```
+
+## libfive: زخرفة من هندسة ضمنية حقيقية (2026-12-11)
+
+تُشغّل العينة [libfive](https://github.com/libfive/libfive) عند الالتزام
+`918387a9220dbac2f7ab32fb35e274c6794439cf` على Debian 13 x86_64.
+تحسب مكتبة C الأصلية حدود حلقة وست دوائر محيطة بها؛ يفحص اختبار مستقل
+المحيط والإغلاق وتغطية ثمانية قطاعات لكل مسار، ثم يرسم القلم الناتج
+في PNG ‏256×256. لم يُستخدم رسم بديل، ولا يحتاج المسار تطبيق Studio.
+
+يستعمل الاختبار ملفَي `libfive.h` و`libfive.so` المحلّيين داخل
+`dec11-libfive/` تحت جذر الملفات الاختيارية. البناء المُراجع استخدم
+GCC 14.2 وBoost وEigen وlibpng من حزم Debian، دون واجهة Studio أو ربط
+Python وGuile، ودون RPATH في المكتبة. لا تُنسخ المكتبة الثنائية أو
+الهيدر إلى هذا المستودع. يقبل هذا الفحص البناء الذي تطابق بصمته
+[الإيصال](verification/20261211-linux/libfive-receipt.json) فقط؛
+بناءٌ مختلف يحتاج مراجعة بصمة جديدة. لا يُشترط أن تتطابق بايتات
+الصورة بين التشغيلات؛ يُشترط تطابق الهندسة ضمن حد الاختبار.
+
+```sh
+PYTHONPATH=engine python engine/rose.py pen workforce-verify \
+  --only libfive --extension-profiles /trusted/profiles \
+  --out /tmp/pen-libfive-proof --approve-run --approve-write --require-all
+```
