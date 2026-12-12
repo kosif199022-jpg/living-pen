@@ -1884,6 +1884,20 @@ from film_check import (
     movelib_text,
     movelib_coverage,
     MOVELIB_GUARANTEES,
+    soundcut_compile,
+    soundcut_at,
+    soundcut_png_bytes,
+    soundcut_svg_text,
+    soundcut_chapters_text,
+    soundcut_manifest_text,
+    soundcut_export_json_text,
+    soundcut_export_csv_text,
+    soundcut_plan,
+    soundcut_check,
+    soundcut_report,
+    soundcut_text,
+    soundcut_coverage,
+    SOUNDCUT_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -29782,6 +29796,137 @@ def _draw_movelib_sheet(good):
     return img
 
 
+def _soundcut_source_demo():
+    return {"id": "harbour-talk", "sha256": "a" * 64,
+            "duration_s": 20.0, "local_only": True,
+            "original_modified": False, "cloud": False,
+            "uploading": False,
+            "private_copy": {"hardlink": True,
+                             "separate_instance": True,
+                             "sha256": "b" * 64}}
+
+
+def _soundcut_edits_demo():
+    return [{"id": "e1", "kind": "filler", "text": "um",
+             "approved": False, "applied": True},
+            {"id": "e2", "kind": "stutter", "text": "the the",
+             "approved": False, "applied": True},
+            {"id": "e3", "kind": "retake", "text": "first take",
+             "approved": False, "applied": True},
+            {"id": "e4", "kind": "dead_signoff", "text": "so yeah bye",
+             "approved": False, "applied": True},
+            {"id": "e5", "kind": "meaning", "text": "drop the price line",
+             "approved": True, "applied": True}]
+
+
+def _soundcut_segments_demo():
+    return [{"id": "hook", "start_s": 0.0, "end_s": 3.0,
+             "label": "Hook line", "source_in_s": 1.0,
+             "source_out_s": 4.0, "voice_start_s": 1.02,
+             "voice_stop_s": 3.98, "transcript_start_s": 1.3,
+             "transcript_end_s": 4.2,
+             "breath": {"kept_s": 0.10, "gain_db": -48.0}},
+            {"id": "point", "start_s": 3.0, "end_s": 6.0,
+             "label": "Main point", "source_in_s": 5.0,
+             "source_out_s": 8.0, "voice_start_s": 5.0,
+             "voice_stop_s": 8.0, "transcript_start_s": 5.4,
+             "transcript_end_s": 7.8,
+             "breath": {"kept_s": 0.0, "gain_db": 0.0}},
+            {"id": "proof", "start_s": 6.0, "end_s": 9.0,
+             "label": "Proof line", "source_in_s": 9.5,
+             "source_out_s": 12.5, "voice_start_s": 9.48,
+             "voice_stop_s": 12.5, "transcript_start_s": 9.9,
+             "transcript_end_s": 12.1,
+             "breath": {"kept_s": 0.12, "gain_db": -52.0}},
+            {"id": "close", "start_s": 9.0, "end_s": 12.0,
+             "label": "Close line", "source_in_s": 14.0,
+             "source_out_s": 17.0, "voice_start_s": 14.0,
+             "voice_stop_s": 17.03, "transcript_start_s": 13.7,
+             "transcript_end_s": 17.4,
+             "breath": {"kept_s": 0.0, "gain_db": 0.0}}]
+
+
+def _soundcut_kwargs_demo(bundle):
+    return {k: bundle[k] for k in ("hook", "exports", "verification",
+                                   "captions", "probes", "duration_s",
+                                   "fps")}
+
+
+def _soundcut_bundle(**over):
+    bundle = {"board": {"name": "soundcut-demo"},
+              "licence": "contract-only", "title": "soundcut-demo",
+              "source": _soundcut_source_demo(),
+              "script_edits": _soundcut_edits_demo(),
+              "segments": _soundcut_segments_demo(),
+              "hook": {"text": "The tide log writes itself",
+                       "at_s": 0.5},
+              "exports": [{"kind": "mp4", "sha256": "e" * 64,
+                           "aspect": "9:16", "width": 1080,
+                           "height": 1920}],
+              "verification": {"verified": True, "listened": True,
+                               "transcript_match": 0.98,
+                               "frames": 288, "sha256": "e" * 64},
+              "captions": [
+                  {"start_s": 0.0, "end_s": 3.0, "segment": "hook",
+                   "source_start_s": 1.0, "source_end_s": 4.0,
+                   "text": "The tide log writes itself"},
+                  {"start_s": 3.0, "end_s": 6.0, "segment": "point",
+                   "source_start_s": 5.0, "source_end_s": 8.0,
+                   "text": "Panels reveal the day"},
+                  {"start_s": 6.0, "end_s": 9.0, "segment": "proof",
+                   "source_start_s": 9.5, "source_end_s": 12.5,
+                   "text": "The dial shows the tide"},
+                  {"start_s": 9.0, "end_s": 12.0, "segment": "close",
+                   "source_start_s": 14.0, "source_end_s": 17.0,
+                   "text": "Start free today"}],
+              "probes": [{"t_s": 1.5, "expect_segment": "hook"},
+                         {"t_s": 7.5, "expect_segment": "proof"},
+                         {"t_s": 11.0, "expect_segment": "close"}],
+              "duration_s": 12.0, "fps": 24,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = soundcut_compile(
+            bundle["title"], bundle["source"], bundle["script_edits"],
+            bundle["segments"], **_soundcut_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_soundcut():
+    return {"plan": soundcut_plan(_soundcut_bundle())}
+
+
+def bad_soundcut():
+    return {"plan": soundcut_plan(_soundcut_bundle(licence="MIT",
+                                                   captions=[]))}
+
+
+def warn_soundcut():
+    segments = _soundcut_segments_demo()
+    segments[1]["label"] = ""
+    return {"plan": soundcut_plan(_soundcut_bundle(segments=segments))}
+
+
+def _draw_soundcut_sheet(good):
+    """Soundcut sheet + guarantees."""
+    import io
+    bundle = _soundcut_bundle()
+    strip = Image.open(io.BytesIO(soundcut_png_bytes(
+        "soundcut-demo", bundle["source"], bundle["script_edits"],
+        _soundcut_segments_demo(), **_soundcut_kwargs_demo(bundle))))
+    img = Image.new("RGB", (strip.width, strip.height + 216), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in SOUNDCUT_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -37136,7 +37281,7 @@ def main():
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
     assert _fc_src.count("return _gate_report(") == 1
-    assert _fc_src.count(' = _gate_report_fn("') == 188
+    assert _fc_src.count(' = _gate_report_fn("') == 189
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -37397,7 +37542,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
     assert _gt_src.count("return _gate_text(") == 1
-    assert _gt_src.count(' = _gate_text_fn("') == 179
+    assert _gt_src.count(' = _gate_text_fn("') == 180
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -37685,7 +37830,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 167
+    assert _gp_src.count("return _gate_plan(") == 168
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -38087,7 +38232,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 167
+    assert _gc_src.count("return _gate_check(") == 168
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -38499,8 +38644,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 185
-    assert _ga_src.count("errors_first=True") == 121
+    assert _ga_src.count("return _gate_apply_accepted(") == 186
+    assert _ga_src.count("errors_first=True") == 122
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -38951,7 +39096,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 167
+    assert _ge_src.count("return _gate_evaluate(") == 168
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -39414,7 +39559,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 187
+    assert _gcov_src.count("return _gate_coverage(") == 188
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -39499,7 +39644,8 @@ def main():
                             "leasecut_coverage",
                             "fcpbridge_coverage",
                             "edljson_coverage",
-                            "movelib_coverage")
+                            "movelib_coverage",
+                            "soundcut_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -39996,8 +40142,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 120
-    assert _gfn_src.count("return _gate_normalise(") == 111
+        "add = _gate_finding_adder_declared(findings)") == 121
+    assert _gfn_src.count("return _gate_normalise(") == 112
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -40979,7 +41125,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 185
+        "return _gate_apply_accepted(") == 186
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -47937,6 +48083,77 @@ def main():
     _draw_movelib_sheet(mv_good).save(mv_sheet_path)
     mv_paths.append(mv_sheet_path)
     print("movelib sheet:", mv_sheet_path)
+    # 232) Soundcut local short-form sound-anchored cut gate
+    # (shorts model): local-only untouched source on a private
+    # hardlink copy, meaning-approved script edits, cuts on the
+    # voice, breath slivers near silence, timeline-only captions,
+    # listen-check.
+    sc_good, sc_bad, sc_warn = good_soundcut(), bad_soundcut(), warn_soundcut()
+    for label, item in (("good", sc_good), ("bad", sc_bad),
+                        ("warn", sc_warn)):
+        print("soundcut", label, soundcut_text(item["plan"]).splitlines()[0])
+    assert soundcut_check(sc_good["plan"])["ok"]
+    assert soundcut_check(sc_good["plan"])["soundcut_ready"]
+    assert not soundcut_check(sc_bad["plan"])["ok"]
+    assert soundcut_check(sc_bad["plan"])["errors"] == 2
+    assert soundcut_check(sc_warn["plan"])["ok"]
+    assert soundcut_check(sc_warn["plan"])["warnings"] == 1
+    sc_rendered = _soundcut_bundle()["rendered"]
+    assert sc_rendered["stats"]["edits"] == 5
+    assert sc_rendered["stats"]["edit_kinds"] == [
+        "dead_signoff", "filler", "meaning", "retake", "stutter"]
+    assert sc_rendered["stats"]["segments"] == 4
+    assert sc_rendered["stats"]["removed_s"] == 8.0
+    assert sc_rendered["stats"]["breath_slivers"] == 2
+    assert sc_rendered["stats"]["max_anchor_error_s"] <= 0.05
+    assert sc_rendered["stats"]["hook_at_s"] == 0.5
+    assert sc_rendered["stats"]["transcript_match"] == 0.98
+    assert sc_rendered["stats"]["aspect"] == "9:16"
+    assert sc_rendered["frames"] == 288
+    assert sc_rendered["stats"]["ship_ready"]
+    assert sc_rendered["stats"]["caption_coverage"] == 1.0
+    sc_bundle = _soundcut_bundle()
+    sc_at = soundcut_at("soundcut-demo", sc_bundle["source"],
+                        sc_bundle["script_edits"],
+                        _soundcut_segments_demo(), 1.5,
+                        **_soundcut_kwargs_demo(sc_bundle))
+    assert sc_at["frame"] == 36 and sc_at["segment"] == "hook"
+    assert sc_at["source_t_s"] == 2.5 and sc_at["hook_active"]
+    assert sc_at["caption"] == "The tide log writes itself"
+    sc_again = soundcut_at("soundcut-demo", sc_bundle["source"],
+                           sc_bundle["script_edits"],
+                           _soundcut_segments_demo(), 1.5,
+                           **_soundcut_kwargs_demo(sc_bundle))
+    assert sc_again["sha256"] == sc_at["sha256"]
+    sc_reports = {"good": soundcut_report(sc_good["plan"]),
+                  "bad": soundcut_report(sc_bad["plan"]),
+                  "warn": soundcut_report(sc_warn["plan"]),
+                  "at_1_5s": sc_at}
+    sc_paths = []
+    for name, payload in (("film_soundcut_report.json", sc_reports),
+                          ("film_soundcut_demo.json", sc_rendered)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, ensure_ascii=False)
+        sc_paths.append(path)
+        print("soundcut", name, path)
+    for name, fn in (("film_soundcut_sheet.svg", soundcut_svg_text),
+                     ("film_soundcut_chapters.txt", soundcut_chapters_text),
+                     ("film_soundcut_manifest.txt", soundcut_manifest_text),
+                     ("film_soundcut_export.json", soundcut_export_json_text),
+                     ("film_soundcut_export.csv", soundcut_export_csv_text)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(fn("soundcut-demo", sc_bundle["source"],
+                        sc_bundle["script_edits"],
+                        _soundcut_segments_demo(),
+                        **_soundcut_kwargs_demo(sc_bundle)))
+        sc_paths.append(path)
+        print("soundcut", name, path)
+    sc_sheet_path = os.path.join(OUT_DIR, "film_soundcut_sheet.png")
+    _draw_soundcut_sheet(sc_good).save(sc_sheet_path)
+    sc_paths.append(sc_sheet_path)
+    print("soundcut sheet:", sc_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -48422,7 +48639,7 @@ def main():
                  tdc_svg_path, tdc_chapters_path,
                  tdc_manifest_path, tdc_export_path,
                  tdc_csv_path, tdc_sheet_path,
-                 *mv_paths):
+                 *mv_paths, *sc_paths):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
