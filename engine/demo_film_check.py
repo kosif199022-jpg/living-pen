@@ -1811,6 +1811,21 @@ from film_check import (
     coedit_text,
     coedit_coverage,
     COEDIT_GUARANTEES,
+    txedit_compile,
+    txedit_at,
+    txedit_step_hash,
+    txedit_png_bytes,
+    txedit_svg_text,
+    txedit_chapters_text,
+    txedit_manifest_text,
+    txedit_export_json_text,
+    txedit_export_csv_text,
+    txedit_plan,
+    txedit_check,
+    txedit_report,
+    txedit_text,
+    txedit_coverage,
+    TXEDIT_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -29039,6 +29054,120 @@ def _draw_coedit_sheet(good):
     return img
 
 
+def _txedit_words_demo():
+    texts = ["The", "harbour", "wakes", "slowly", "um", "the", "bell",
+             "rings", "twice", "we", "check", "the", "log", "now"]
+    starts = [0.0, 0.7, 1.4, 2.1, 3.0, 4.0, 4.7, 5.4, 6.1, 7.0, 7.7, 8.4,
+              10.2, 11.0]
+    return [{"id": "w%d" % (i + 1), "text": t, "start_s": s,
+             "end_s": round(s + 0.6, 2), "speaker": "host"}
+            for i, (t, s) in enumerate(zip(texts, starts))]
+
+
+def _txedit_segments_demo():
+    return [{"id": "open", "start_s": 0, "end_s": 3,
+             "source_start_s": 0, "source_end_s": 3},
+            {"id": "bell", "start_s": 3, "end_s": 8,
+             "source_start_s": 4, "source_end_s": 9},
+            {"id": "close", "start_s": 8, "end_s": 10,
+             "source_start_s": 10, "source_end_s": 12}]
+
+
+def _txedit_steps_demo():
+    rows = [(1, "transcribe", "local word transcript", "t1"),
+            (2, "silence", "drop the pause", "t2"),
+            (3, "cut-words", "drop the filler take", "t3"),
+            (4, "captions", "caption the cut", "t4"),
+            (5, "export", "mp4 plus FCPXML", "t5")]
+    steps, prev = [], "src1"
+    for seq, kind, summary, after in rows:
+        h = txedit_step_hash(prev, seq, kind, after)
+        steps.append({"seq": seq, "kind": kind, "summary": summary,
+                      "undoable": True, "before_hash": prev,
+                      "after_hash": after, "hash": h})
+        prev = h
+    return steps
+
+
+def _txedit_kwargs_demo(bundle):
+    return {k: bundle[k] for k in ("source", "transcript", "cuts", "steps",
+                                   "cursor", "exports", "verification",
+                                   "captions", "probes", "duration_s", "fps")}
+
+
+def _txedit_bundle(**over):
+    bundle = {"board": {"name": "txedit-demo"}, "licence": "contract-only",
+              "title": "txedit-demo", "words": _txedit_words_demo(),
+              "segments": _txedit_segments_demo(),
+              "source": {"local": True, "workspace_confined": True,
+                         "hash": "src1", "duration_s": 12.0},
+              "transcript": {"local": True, "engine": "whisper.cpp",
+                             "model_hash": "m1", "language": "en"},
+              "cuts": [{"id": "c1", "kind": "words", "start_s": 3.0,
+                        "end_s": 4.0, "word_ids": ["w5"]},
+                       {"id": "c2", "kind": "silence", "start_s": 9.0,
+                        "end_s": 10.0, "word_ids": []}],
+              "steps": _txedit_steps_demo(), "cursor": 5,
+              "exports": [{"kind": "mp4", "hash": "e-mp4", "fps": 24},
+                          {"kind": "fcpxml", "hash": "e-fcp",
+                           "version": "1.10", "frames": 240},
+                          {"kind": "xmeml", "hash": "e-xml",
+                           "srt_hash": "e-srt"}],
+              "verification": {"verified": True, "frames": 240,
+                               "hash": "e-mp4", "aspect": "9:16",
+                               "cut_flags": 0, "loudness_lufs": -14.5},
+              "captions": [{"start_s": i * 2.5, "end_s": i * 2.5 + 2.5,
+                            "text": t}
+                           for i, t in enumerate(
+                               ["The harbour wakes", "The bell rings twice",
+                                "We check the log", "The tide turned early"])],
+              "probes": [{"t_s": 1.5, "expect_word": "wakes",
+                          "expect_segment": "open"},
+                         {"t_s": 8.5, "expect_word": "log",
+                          "expect_segment": "close"}],
+              "duration_s": 10.0, "fps": 24,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = txedit_compile(bundle["title"], bundle["words"],
+                                            bundle["segments"],
+                                            **_txedit_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_txedit():
+    return {"plan": txedit_plan(_txedit_bundle())}
+
+
+def bad_txedit():
+    return {"plan": txedit_plan(_txedit_bundle(licence="MIT", captions=[]))}
+
+
+def warn_txedit():
+    words = _txedit_words_demo()
+    words[0]["speaker"] = ""
+    return {"plan": txedit_plan(_txedit_bundle(words=words))}
+
+
+def _draw_txedit_sheet(good):
+    """Txedit sheet + guarantees."""
+    import io
+    bundle = _txedit_bundle()
+    strip = Image.open(io.BytesIO(txedit_png_bytes(
+        "txedit-demo", _txedit_words_demo(), _txedit_segments_demo(),
+        **_txedit_kwargs_demo(bundle))))
+    img = Image.new("RGB", (strip.width, strip.height + 216), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in TXEDIT_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]), fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -36392,7 +36521,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 183
+    assert _fc_src.count("return _gate_report(") == 184
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -36653,7 +36782,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
     assert _gt_src.count("return _gate_text(") == 1
-    assert _gt_src.count(' = _gate_text_fn("') == 174
+    assert _gt_src.count(' = _gate_text_fn("') == 175
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -36941,7 +37070,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 162
+    assert _gp_src.count("return _gate_plan(") == 163
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -37343,7 +37472,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 162
+    assert _gc_src.count("return _gate_check(") == 163
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -37755,8 +37884,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 180
-    assert _ga_src.count("errors_first=True") == 116
+    assert _ga_src.count("return _gate_apply_accepted(") == 181
+    assert _ga_src.count("errors_first=True") == 117
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -38207,7 +38336,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 162
+    assert _ge_src.count("return _gate_evaluate(") == 163
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -38670,7 +38799,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 182
+    assert _gcov_src.count("return _gate_coverage(") == 183
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -38750,7 +38879,8 @@ def main():
                             "htmltl_coverage",
                             "motionpack_coverage",
                             "truedoc_coverage",
-                            "coedit_coverage")
+                            "coedit_coverage",
+                            "txedit_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -39247,8 +39377,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 115
-    assert _gfn_src.count("return _gate_normalise(") == 106
+        "add = _gate_finding_adder_declared(findings)") == 116
+    assert _gfn_src.count("return _gate_normalise(") == 107
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -40230,7 +40360,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 180
+        "return _gate_apply_accepted(") == 181
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -46896,6 +47026,60 @@ def main():
     ced_sheet_path = os.path.join(OUT_DIR, "film_coedit_sheet.png")
     _draw_coedit_sheet(ced_good).save(ced_sheet_path)
     print("coedit sheet:", ced_sheet_path)
+    # 227) Txedit transcript-edit gate (MakeMyClip/editor model): local
+    # word transcript, word/silence cuts, undoable steps, FCPXML export.
+    txe_good, txe_bad, txe_warn = good_txedit(), bad_txedit(), warn_txedit()
+    for label, item in (("good", txe_good), ("bad", txe_bad), ("warn", txe_warn)):
+        print("txedit", label, txedit_text(item["plan"]).splitlines()[0])
+    assert txedit_check(txe_good["plan"])["ok"]
+    assert txedit_check(txe_good["plan"])["txedit_ready"]
+    assert not txedit_check(txe_bad["plan"])["ok"]
+    assert txedit_check(txe_bad["plan"])["errors"] == 2
+    assert txedit_check(txe_warn["plan"])["ok"]
+    assert txedit_check(txe_warn["plan"])["warnings"] == 1
+    txe_rendered = _txedit_bundle()["rendered"]
+    assert txe_rendered["stats"]["words"] == 14
+    assert txe_rendered["stats"]["words_kept"] == 13
+    assert txe_rendered["stats"]["words_removed"] == 1
+    assert txe_rendered["stats"]["removed_s"] == 2.0
+    assert txe_rendered["stats"]["steps"] == 5
+    assert txe_rendered["frames"] == 240
+    assert txe_rendered["stats"]["ship_ready"]
+    assert txe_rendered["stats"]["caption_coverage"] == 1.0
+    txe_bundle = _txedit_bundle()
+    txe_at = txedit_at("txedit-demo", _txedit_words_demo(),
+                       _txedit_segments_demo(), 1.5,
+                       **_txedit_kwargs_demo(txe_bundle))
+    assert txe_at["frame"] == 36 and txe_at["segment"] == "open"
+    assert txe_at["word"] == "wakes"
+    assert txe_at["caption"] == "The harbour wakes"
+    txe_again = txedit_at("txedit-demo", _txedit_words_demo(),
+                          _txedit_segments_demo(), 1.5,
+                          **_txedit_kwargs_demo(txe_bundle))
+    assert txe_again["sha256"] == txe_at["sha256"]
+    txe_reports = {"good": txedit_report(txe_good["plan"]),
+                   "bad": txedit_report(txe_bad["plan"]),
+                   "warn": txedit_report(txe_warn["plan"]), "at_1_5s": txe_at}
+    for name, payload in (("film_txedit_report.json", txe_reports),
+                          ("film_txedit_demo.json", txe_rendered)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, ensure_ascii=False)
+        print("txedit", name, path)
+    for name, fn in (("film_txedit_sheet.svg", txedit_svg_text),
+                     ("film_txedit_chapters.txt", txedit_chapters_text),
+                     ("film_txedit_manifest.txt", txedit_manifest_text),
+                     ("film_txedit_export.json", txedit_export_json_text),
+                     ("film_txedit_export.csv", txedit_export_csv_text)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(fn("txedit-demo", _txedit_words_demo(),
+                        _txedit_segments_demo(),
+                        **_txedit_kwargs_demo(txe_bundle)))
+        print("txedit", name, path)
+    txe_sheet_path = os.path.join(OUT_DIR, "film_txedit_sheet.png")
+    _draw_txedit_sheet(txe_good).save(txe_sheet_path)
+    print("txedit sheet:", txe_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
