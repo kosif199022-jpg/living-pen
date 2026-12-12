@@ -1,0 +1,12 @@
+txedit manifest: txedit-demo
+words: 14 kept: 13 removed: 1 cuts: 2 steps: 5 segments: 3
+removed_s: 2.000 head: 01b5070bc59d13aa
+sha256: cb3edc0281600435eb372865adc3305e7ea13905a59952602072af6cb8e32f91
+step 1 transcribe c5c0ac6f3c47eb32
+step 2 silence 95cd7993f9521c40
+step 3 cut-words a3e14b6a5186d9fb
+step 4 captions f1327708c38a3fea
+step 5 export 01b5070bc59d13aa
+export mp4 e-mp4
+export fcpxml e-fcp
+export xmeml e-xml

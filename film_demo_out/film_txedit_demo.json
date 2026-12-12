@@ -1,0 +1,335 @@
+{
+  "title": "txedit-demo",
+  "source": {
+    "local": true,
+    "workspace_confined": true,
+    "hash": "src1",
+    "duration_s": 12.0
+  },
+  "transcript": {
+    "local": true,
+    "engine": "whisper.cpp",
+    "model_hash": "m1",
+    "language": "en"
+  },
+  "words": [
+    {
+      "id": "w1",
+      "text": "The",
+      "start_s": 0.0,
+      "end_s": 0.6,
+      "speaker": "host"
+    },
+    {
+      "id": "w2",
+      "text": "harbour",
+      "start_s": 0.7,
+      "end_s": 1.3,
+      "speaker": "host"
+    },
+    {
+      "id": "w3",
+      "text": "wakes",
+      "start_s": 1.4,
+      "end_s": 2.0,
+      "speaker": "host"
+    },
+    {
+      "id": "w4",
+      "text": "slowly",
+      "start_s": 2.1,
+      "end_s": 2.7,
+      "speaker": "host"
+    },
+    {
+      "id": "w5",
+      "text": "um",
+      "start_s": 3.0,
+      "end_s": 3.6,
+      "speaker": "host"
+    },
+    {
+      "id": "w6",
+      "text": "the",
+      "start_s": 4.0,
+      "end_s": 4.6,
+      "speaker": "host"
+    },
+    {
+      "id": "w7",
+      "text": "bell",
+      "start_s": 4.7,
+      "end_s": 5.3,
+      "speaker": "host"
+    },
+    {
+      "id": "w8",
+      "text": "rings",
+      "start_s": 5.4,
+      "end_s": 6.0,
+      "speaker": "host"
+    },
+    {
+      "id": "w9",
+      "text": "twice",
+      "start_s": 6.1,
+      "end_s": 6.7,
+      "speaker": "host"
+    },
+    {
+      "id": "w10",
+      "text": "we",
+      "start_s": 7.0,
+      "end_s": 7.6,
+      "speaker": "host"
+    },
+    {
+      "id": "w11",
+      "text": "check",
+      "start_s": 7.7,
+      "end_s": 8.3,
+      "speaker": "host"
+    },
+    {
+      "id": "w12",
+      "text": "the",
+      "start_s": 8.4,
+      "end_s": 9.0,
+      "speaker": "host"
+    },
+    {
+      "id": "w13",
+      "text": "log",
+      "start_s": 10.2,
+      "end_s": 10.8,
+      "speaker": "host"
+    },
+    {
+      "id": "w14",
+      "text": "now",
+      "start_s": 11.0,
+      "end_s": 11.6,
+      "speaker": "host"
+    }
+  ],
+  "cuts": [
+    {
+      "id": "c1",
+      "kind": "words",
+      "start_s": 3.0,
+      "end_s": 4.0,
+      "word_ids": [
+        "w5"
+      ]
+    },
+    {
+      "id": "c2",
+      "kind": "silence",
+      "start_s": 9.0,
+      "end_s": 10.0,
+      "word_ids": []
+    }
+  ],
+  "segments": [
+    {
+      "id": "open",
+      "start_s": 0.0,
+      "end_s": 3.0,
+      "source_start_s": 0.0,
+      "source_end_s": 3.0
+    },
+    {
+      "id": "bell",
+      "start_s": 3.0,
+      "end_s": 8.0,
+      "source_start_s": 4.0,
+      "source_end_s": 9.0
+    },
+    {
+      "id": "close",
+      "start_s": 8.0,
+      "end_s": 10.0,
+      "source_start_s": 10.0,
+      "source_end_s": 12.0
+    }
+  ],
+  "steps": [
+    {
+      "seq": 1,
+      "kind": "transcribe",
+      "summary": "local word transcript",
+      "undoable": true,
+      "before_hash": "src1",
+      "after_hash": "t1",
+      "hash": "c5c0ac6f3c47eb32"
+    },
+    {
+      "seq": 2,
+      "kind": "silence",
+      "summary": "drop the pause",
+      "undoable": true,
+      "before_hash": "c5c0ac6f3c47eb32",
+      "after_hash": "t2",
+      "hash": "95cd7993f9521c40"
+    },
+    {
+      "seq": 3,
+      "kind": "cut-words",
+      "summary": "drop the filler take",
+      "undoable": true,
+      "before_hash": "95cd7993f9521c40",
+      "after_hash": "t3",
+      "hash": "a3e14b6a5186d9fb"
+    },
+    {
+      "seq": 4,
+      "kind": "captions",
+      "summary": "caption the cut",
+      "undoable": true,
+      "before_hash": "a3e14b6a5186d9fb",
+      "after_hash": "t4",
+      "hash": "f1327708c38a3fea"
+    },
+    {
+      "seq": 5,
+      "kind": "export",
+      "summary": "mp4 plus FCPXML",
+      "undoable": true,
+      "before_hash": "f1327708c38a3fea",
+      "after_hash": "t5",
+      "hash": "01b5070bc59d13aa"
+    }
+  ],
+  "cursor": 5,
+  "exports": [
+    {
+      "kind": "mp4",
+      "hash": "e-mp4",
+      "version": "",
+      "frames": null,
+      "fps": 24,
+      "srt_hash": ""
+    },
+    {
+      "kind": "fcpxml",
+      "hash": "e-fcp",
+      "version": "1.10",
+      "frames": 240,
+      "fps": null,
+      "srt_hash": ""
+    },
+    {
+      "kind": "xmeml",
+      "hash": "e-xml",
+      "version": "",
+      "frames": null,
+      "fps": null,
+      "srt_hash": "e-srt"
+    }
+  ],
+  "verification": {
+    "verified": true,
+    "frames": 240,
+    "hash": "e-mp4",
+    "aspect": "9:16",
+    "cut_flags": 0,
+    "loudness_lufs": -14.5
+  },
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 2.5,
+      "text": "The harbour wakes"
+    },
+    {
+      "start_s": 2.5,
+      "end_s": 5.0,
+      "text": "The bell rings twice"
+    },
+    {
+      "start_s": 5.0,
+      "end_s": 7.5,
+      "text": "We check the log"
+    },
+    {
+      "start_s": 7.5,
+      "end_s": 10.0,
+      "text": "The tide turned early"
+    }
+  ],
+  "probes": [
+    {
+      "t_s": 1.5,
+      "expect_word": "wakes",
+      "expect_segment": "open",
+      "word": "wakes",
+      "segment": "open",
+      "passed": true
+    },
+    {
+      "t_s": 8.5,
+      "expect_word": "log",
+      "expect_segment": "close",
+      "word": "log",
+      "segment": "close",
+      "passed": true
+    }
+  ],
+  "duration_s": 10.0,
+  "fps": 24.0,
+  "frames": 240,
+  "stats": {
+    "words": 14,
+    "words_removed": 1,
+    "words_kept": 13,
+    "cuts": 2,
+    "cuts_by_kind": {
+      "silence": 1,
+      "retake": 0,
+      "words": 1
+    },
+    "removed_s": 2.0,
+    "segments": 3,
+    "steps": 5,
+    "cursor": 5,
+    "can_undo": true,
+    "can_redo": false,
+    "exports": 3,
+    "export_kinds": [
+      "mp4",
+      "fcpxml",
+      "xmeml"
+    ],
+    "caption_coverage": 1.0,
+    "caption_chunks": 4,
+    "duration_s": 10.0,
+    "source_duration_s": 12.0,
+    "head_hash": "01b5070bc59d13aa",
+    "bad_source": [],
+    "bad_transcript": [],
+    "bad_words": [],
+    "duplicate_words": [],
+    "bad_cuts": [],
+    "cut_word_mismatch": [],
+    "bad_segments": [],
+    "duplicate_segments": [],
+    "tiling": [],
+    "accounted": [],
+    "bad_steps": [],
+    "chain_breaks": [],
+    "not_undoable": [],
+    "bad_cursor": [],
+    "bad_exports": [],
+    "missing_mp4": false,
+    "missing_fcpxml": false,
+    "bad_verification": [],
+    "big_chunks": [],
+    "fast_captions": [],
+    "timeline_outside": [],
+    "probe_unknown": [],
+    "probe_mismatches": [],
+    "unlabelled": [],
+    "ship_ready": true
+  },
+  "sha256": "cb3edc0281600435eb372865adc3305e7ea13905a59952602072af6cb8e32f91"
+}

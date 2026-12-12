@@ -1,0 +1,291 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "txedit_ready": true,
+    "complete": true,
+    "txedit_verified": true,
+    "facts": {
+      "words": 14,
+      "words_kept": 13,
+      "words_removed": 1,
+      "cuts": 2,
+      "cuts_by_kind": {
+        "silence": 1,
+        "retake": 0,
+        "words": 1
+      },
+      "removed_s": 2.0,
+      "steps": 5,
+      "segments": 3,
+      "frames": 240,
+      "export_kinds": [
+        "mp4",
+        "fcpxml",
+        "xmeml"
+      ],
+      "caption_coverage": 1.0,
+      "ship_ready": true
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "transcript",
+        "cuts",
+        "steps",
+        "nle",
+        "cutcheck",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "local confined source, contract-only licence"
+        },
+        {
+          "stage": "transcript",
+          "status": "covered",
+          "note": "local word-level transcript, ordered words"
+        },
+        {
+          "stage": "cuts",
+          "status": "covered",
+          "note": "word/silence/retake cuts, accounted segments"
+        },
+        {
+          "stage": "steps",
+          "status": "covered",
+          "note": "undoable step hash chain, cursor"
+        },
+        {
+          "stage": "nle",
+          "status": "covered",
+          "note": "mp4 plus FCPXML 1.10 and xmeml/SRT"
+        },
+        {
+          "stage": "cutcheck",
+          "status": "covered",
+          "note": "frames, hash, loudness, aspect, no clipped word"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "captions, probes, hashed state"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "txedit: 0 error(s), 0 warning(s), txedit_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "txedit-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (MakeMyClip/editor, MIT per listing; transcript-edit contract; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "txedit-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the piece",
+        "hint": "caption at least half the piece",
+        "guarantee": "totals"
+      }
+    ],
+    "waived": [],
+    "txedit_ready": false,
+    "complete": true,
+    "txedit_verified": true,
+    "facts": {
+      "words": 14,
+      "words_kept": 13,
+      "words_removed": 1,
+      "cuts": 2,
+      "cuts_by_kind": {
+        "silence": 1,
+        "retake": 0,
+        "words": 1
+      },
+      "removed_s": 2.0,
+      "steps": 5,
+      "segments": 3,
+      "frames": 240,
+      "export_kinds": [
+        "mp4",
+        "fcpxml",
+        "xmeml"
+      ],
+      "caption_coverage": 0.0,
+      "ship_ready": false
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "transcript",
+        "cuts",
+        "steps",
+        "nle",
+        "cutcheck",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "local confined source, contract-only licence"
+        },
+        {
+          "stage": "transcript",
+          "status": "covered",
+          "note": "local word-level transcript, ordered words"
+        },
+        {
+          "stage": "cuts",
+          "status": "covered",
+          "note": "word/silence/retake cuts, accounted segments"
+        },
+        {
+          "stage": "steps",
+          "status": "covered",
+          "note": "undoable step hash chain, cursor"
+        },
+        {
+          "stage": "nle",
+          "status": "covered",
+          "note": "mp4 plus FCPXML 1.10 and xmeml/SRT"
+        },
+        {
+          "stage": "cutcheck",
+          "status": "covered",
+          "note": "frames, hash, loudness, aspect, no clipped word"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "captions, probes, hashed state"
+        }
+      ]
+    },
+    "by_code": {
+      "txedit-licence": 1,
+      "txedit-caption-coverage": 1
+    },
+    "text": "txedit: 2 error(s), 0 warning(s), txedit_ready=False — BLOCKED\n[txedit-licence] licence 'MIT' is not contract-only (MakeMyClip/editor, MIT per listing; transcript-edit contract; house pattern contract-only, host outside, no code or text copied)\n[txedit-caption-coverage] captions cover only 0% of the piece"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "txedit-unlabelled",
+        "severity": "warning",
+        "message": "words without a speaker ['w1']",
+        "hint": "label every speaker",
+        "guarantee": "transcript"
+      }
+    ],
+    "waived": [],
+    "txedit_ready": true,
+    "complete": true,
+    "txedit_verified": true,
+    "facts": {
+      "words": 14,
+      "words_kept": 13,
+      "words_removed": 1,
+      "cuts": 2,
+      "cuts_by_kind": {
+        "silence": 1,
+        "retake": 0,
+        "words": 1
+      },
+      "removed_s": 2.0,
+      "steps": 5,
+      "segments": 3,
+      "frames": 240,
+      "export_kinds": [
+        "mp4",
+        "fcpxml",
+        "xmeml"
+      ],
+      "caption_coverage": 1.0,
+      "ship_ready": true
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "transcript",
+        "cuts",
+        "steps",
+        "nle",
+        "cutcheck",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "local confined source, contract-only licence"
+        },
+        {
+          "stage": "transcript",
+          "status": "covered",
+          "note": "local word-level transcript, ordered words"
+        },
+        {
+          "stage": "cuts",
+          "status": "covered",
+          "note": "word/silence/retake cuts, accounted segments"
+        },
+        {
+          "stage": "steps",
+          "status": "covered",
+          "note": "undoable step hash chain, cursor"
+        },
+        {
+          "stage": "nle",
+          "status": "covered",
+          "note": "mp4 plus FCPXML 1.10 and xmeml/SRT"
+        },
+        {
+          "stage": "cutcheck",
+          "status": "covered",
+          "note": "frames, hash, loudness, aspect, no clipped word"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "captions, probes, hashed state"
+        }
+      ]
+    },
+    "by_code": {
+      "txedit-unlabelled": 1
+    },
+    "text": "txedit: 0 error(s), 1 warning(s), txedit_ready=True — SHIPS\n[txedit-unlabelled] words without a speaker ['w1']"
+  },
+  "at_1_5s": {
+    "t_s": 1.5,
+    "frame": 36,
+    "segment": "open",
+    "source_t_s": 1.5,
+    "word": "wakes",
+    "caption": "The harbour wakes",
+    "sha256": "459f3404cfff8ff5069203b6dab55c88b9bd93d5fcb2a213f933b9180b4ef07d"
+  }
+}

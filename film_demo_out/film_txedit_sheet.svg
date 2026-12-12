@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="300">
+<rect width="1100" height="300" fill="#181820"/>
+<rect x="150" y="40" width="610" height="30" fill="#343848"/>
+<rect x="150.0" y="43" width="183.0" height="24" fill="#35a58c"/>
+<text x="153.0" y="58" fill="#f0f0f5" font-size="11">open</text>
+<rect x="333.0" y="43" width="305.0" height="24" fill="#35a58c"/>
+<text x="336.0" y="58" fill="#f0f0f5" font-size="11">bell</text>
+<rect x="638.0" y="43" width="122.0" height="24" fill="#35a58c"/>
+<text x="641.0" y="58" fill="#f0f0f5" font-size="11">close</text>
+<rect x="150" y="90" width="610" height="30" fill="#343848"/>
+<rect x="150.0" y="93" width="152.5" height="24" fill="#e9c46a"/>
+<text x="153.0" y="108" fill="#f0f0f5" font-size="11">The harbour </text>
+<rect x="302.5" y="93" width="152.5" height="24" fill="#e9c46a"/>
+<text x="305.5" y="108" fill="#f0f0f5" font-size="11">The bell rin</text>
+<rect x="455.0" y="93" width="152.5" height="24" fill="#e9c46a"/>
+<text x="458.0" y="108" fill="#f0f0f5" font-size="11">We check the</text>
+<rect x="607.5" y="93" width="152.5" height="24" fill="#e9c46a"/>
+<text x="610.5" y="108" fill="#f0f0f5" font-size="11">The tide tur</text>
+<text x="30" y="220" fill="#b4f0c8" font-size="13">txedit txedit-demo: 2 cuts, 5 steps, captions 100%</text>
+</svg>
