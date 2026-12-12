@@ -4451,3 +4451,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **2489/2489** (was 2486 claimed; in this environment 2488/2489 before the arap fix, sole failure pre-existing; 3 new audit tests; 25 wiring asserts moved from `x=x in src` forwarding text to signature membership; top_level_defs 2726 unchanged; deadcode chars 5,180,059 < 5.2M; dead 0/dup 0). py_compile clean; demo exit 0 build tree.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Threegate director-gates contract gate (dev-10min run 175, 2026-12-12 ~03:45 +03)
+
+- **Slice:** ZLHad/OpenVideoHarness (MIT verified at study, 56 stars, STUDIED 13) queued HIGH slice — three-gate model + self-check contract + sound-first timing — done contract-only as `threegate`: 2-3 concept cards with exactly one pick settling idea/look/hook before code; keyframed storyboard shots each with a viewer takeaway; gate-2 approval required past 90 s, for heavy 3D or a paid service; sound declared first, every shot start hangs on a timed cue (past 0.25 s blocks, past 0.05 s warns); 20-point self-check with a named fix per failure; 8-axis fresh-context review (under 5 blocks, mean under 6.5 warns); first-draft gate with contact sheet plus least-liked passage or 2-3 versions; probes verified; caption coverage/speed. Host/studio/rendering outside, no code or text copied.
+- **Proof:** `film_threegate_report.json` sha256 `39e4adff…` + demo `682e4d7c…` + svg `0ac18252…` + chapters `9deb8dc9…` + manifest `6b6992d7…` + export json `38d35ca7…` + csv `7ccb917b…` + sheet `3a2c90db…` (visually checked clean) + regenerated audit/deadcode proofs, byte-identical build==skill==program.
+- **Tests:** check_v2 **2518/2518** (was 2489, 29 new; gate delegate counts +1 each, top_level_defs 2726->2746, film_check.py 128,323 lines, deadcode budget 5.2M->5.3M chars, dead 0/dup 0). py_compile clean all three trees; demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
