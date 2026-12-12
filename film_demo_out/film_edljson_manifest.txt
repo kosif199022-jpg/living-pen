@@ -1,0 +1,7 @@
+edljson manifest: edljson-demo
+assets: 4 logged: 2 highlights: 2 clips: 4 overlays: 2
+aspect: 9:16 quality: high document: d9f6e81bc8403a65
+sha256: c3c5ab5f32944ae8050eb086c541b4eecb6fa430db1a2d928708d50ef8d155f4
+highlight h1 Best dawn lines results 3
+highlight h2 Cutaways results 1
+export mp4 high eeeeeeeeeeeeeeee

@@ -1,0 +1,366 @@
+{
+  "title": "edljson-demo",
+  "document": {
+    "schema": "edl-json",
+    "version": 1,
+    "document_sha256": "d9f6e81bc8403a65b4149f0779c330bb1675ceb5c6a1f749beb0db785a6b628c",
+    "declared_sha256": "d9f6e81bc8403a65b4149f0779c330bb1675ceb5c6a1f749beb0db785a6b628c",
+    "surfaces": [
+      {
+        "kind": "human",
+        "document_sha256": "d9f6e81bc8403a65b4149f0779c330bb1675ceb5c6a1f749beb0db785a6b628c"
+      },
+      {
+        "kind": "agent",
+        "document_sha256": "d9f6e81bc8403a65b4149f0779c330bb1675ceb5c6a1f749beb0db785a6b628c"
+      }
+    ]
+  },
+  "assets": [
+    {
+      "id": "bell",
+      "kind": "video",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "duration_s": 15.0
+    },
+    {
+      "id": "chart",
+      "kind": "still",
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "duration_s": 10.0
+    },
+    {
+      "id": "harbour",
+      "kind": "video",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "duration_s": 20.0
+    },
+    {
+      "id": "theme",
+      "kind": "music",
+      "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "duration_s": 30.0
+    }
+  ],
+  "footage_log": [
+    {
+      "asset": "bell",
+      "shows": "Bell tower over the quay",
+      "best_lines": [
+        {
+          "t_s": 2.0,
+          "text": "The bell rings twice"
+        }
+      ],
+      "cutaway_moments": [
+        3.5
+      ],
+      "readable_text": [
+        "QUAY 4"
+      ]
+    },
+    {
+      "asset": "harbour",
+      "shows": "Boats leaving at dawn",
+      "best_lines": [
+        {
+          "t_s": 3.0,
+          "text": "The harbour wakes"
+        },
+        {
+          "t_s": 11.0,
+          "text": "The tide turned early"
+        }
+      ],
+      "cutaway_moments": [
+        4.5,
+        12.0
+      ],
+      "readable_text": [
+        "MV KESTREL"
+      ]
+    }
+  ],
+  "highlights": [
+    {
+      "id": "h1",
+      "title": "Best dawn lines",
+      "ask": "strongest spoken lines at dawn",
+      "results": [
+        {
+          "asset": "harbour",
+          "t_s": 3.0,
+          "score": 0.95,
+          "selected": true,
+          "on_timeline": true
+        },
+        {
+          "asset": "bell",
+          "t_s": 2.0,
+          "score": 0.8,
+          "selected": true,
+          "on_timeline": true
+        },
+        {
+          "asset": "harbour",
+          "t_s": 11.0,
+          "score": 0.7,
+          "selected": true,
+          "on_timeline": true
+        }
+      ]
+    },
+    {
+      "id": "h2",
+      "title": "Cutaways",
+      "ask": "clean cutaway moments",
+      "results": [
+        {
+          "asset": "bell",
+          "t_s": 3.5,
+          "score": 0.6,
+          "selected": false,
+          "on_timeline": true
+        }
+      ]
+    }
+  ],
+  "timeline": [
+    {
+      "id": "open",
+      "asset": "harbour",
+      "start_s": 0.0,
+      "end_s": 3.0,
+      "source_in_s": 2.0,
+      "source_out_s": 5.0,
+      "label": "Harbour opening"
+    },
+    {
+      "id": "ring",
+      "asset": "bell",
+      "start_s": 3.0,
+      "end_s": 7.0,
+      "source_in_s": 1.0,
+      "source_out_s": 5.0,
+      "label": "Bell rings"
+    },
+    {
+      "id": "map",
+      "asset": "chart",
+      "start_s": 7.0,
+      "end_s": 10.0,
+      "source_in_s": 0.0,
+      "source_out_s": 3.0,
+      "label": "Log check"
+    },
+    {
+      "id": "tide",
+      "asset": "harbour",
+      "start_s": 10.0,
+      "end_s": 12.0,
+      "source_in_s": 10.0,
+      "source_out_s": 12.0,
+      "label": "Tide title"
+    }
+  ],
+  "overlays": [
+    {
+      "id": "title",
+      "text": "Harbour dawn",
+      "start_s": 0.5,
+      "end_s": 2.5,
+      "z": 1,
+      "style": {
+        "colour": "#ffffff",
+        "box": true,
+        "outline": false
+      }
+    },
+    {
+      "id": "credit",
+      "text": "Quay 4",
+      "start_s": 10.0,
+      "end_s": 12.0,
+      "z": 1,
+      "style": {
+        "colour": "#ffe9a8",
+        "box": false,
+        "outline": true
+      }
+    }
+  ],
+  "audio": [
+    {
+      "id": "music",
+      "asset": "theme",
+      "start_s": 0.0,
+      "end_s": 12.0,
+      "gain": 0.8,
+      "source_in_s": 4.0
+    }
+  ],
+  "format": {
+    "aspect": "9:16",
+    "width": 1080,
+    "height": 1920,
+    "crop": {
+      "x": 0.1,
+      "y": 0.0,
+      "w": 0.8,
+      "h": 1.0,
+      "hold_aspect": null
+    },
+    "pip": {
+      "x": 0.65,
+      "y": 0.05,
+      "w": 0.3,
+      "h": 0.2
+    }
+  },
+  "comments": [
+    {
+      "t_s": 1.5,
+      "author": "human-1",
+      "text": "Keep this line",
+      "resolved": true
+    },
+    {
+      "t_s": 8.0,
+      "author": "agent-1",
+      "text": "Chart is readable",
+      "resolved": false
+    }
+  ],
+  "share": {
+    "scope": "edit",
+    "document_sha256": "d9f6e81bc8403a65b4149f0779c330bb1675ceb5c6a1f749beb0db785a6b628c"
+  },
+  "exports": [
+    {
+      "kind": "mp4",
+      "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "quality": "high",
+      "width": 1080,
+      "height": 1920
+    }
+  ],
+  "verification": {
+    "verified": true,
+    "frames": 288,
+    "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 3.0,
+      "text": "The harbour wakes"
+    },
+    {
+      "start_s": 3.0,
+      "end_s": 6.0,
+      "text": "The bell rings twice"
+    },
+    {
+      "start_s": 6.0,
+      "end_s": 9.0,
+      "text": "We check the log"
+    },
+    {
+      "start_s": 9.0,
+      "end_s": 12.0,
+      "text": "The tide turned early"
+    }
+  ],
+  "probes": [
+    {
+      "t_s": 1.5,
+      "expect_clip": "open",
+      "expect_overlay": "title",
+      "clip": "open",
+      "overlays": [
+        "title"
+      ],
+      "passed": true
+    },
+    {
+      "t_s": 6.5,
+      "expect_clip": "ring",
+      "expect_overlay": null,
+      "clip": "ring",
+      "overlays": [],
+      "passed": true
+    },
+    {
+      "t_s": 11.0,
+      "expect_clip": "tide",
+      "expect_overlay": "credit",
+      "clip": "tide",
+      "overlays": [
+        "credit"
+      ],
+      "passed": true
+    }
+  ],
+  "duration_s": 12.0,
+  "fps": 24.0,
+  "frames": 288,
+  "stats": {
+    "assets": 4,
+    "asset_kinds": [
+      "music",
+      "still",
+      "video"
+    ],
+    "logged": 2,
+    "best_lines": 3,
+    "cutaways": 3,
+    "highlights": 2,
+    "highlight_results": 4,
+    "selected": 3,
+    "clips": 4,
+    "overlays": 2,
+    "audio": 1,
+    "comments": 2,
+    "resolved_comments": 1,
+    "aspect": "9:16",
+    "quality": "high",
+    "document_sha256": "d9f6e81bc8403a65b4149f0779c330bb1675ceb5c6a1f749beb0db785a6b628c",
+    "caption_coverage": 1.0,
+    "caption_chunks": 4,
+    "duration_s": 12.0,
+    "bad_document": [],
+    "bad_assets": [],
+    "duplicate_assets": [],
+    "bad_log": [],
+    "duplicate_log": [],
+    "unlogged_used": [],
+    "unlogged_unused": [],
+    "bad_highlights": [],
+    "duplicate_highlights": [],
+    "unsorted_results": [],
+    "selected_unused": [],
+    "bad_clips": [],
+    "duplicate_clips": [],
+    "unaligned": [],
+    "bad_source_range": [],
+    "tiling": [],
+    "bad_duration": [],
+    "bad_overlays": [],
+    "overlay_z_clash": [],
+    "bad_audio": [],
+    "bad_format": [],
+    "bad_comments": [],
+    "bad_share": [],
+    "bad_exports": [],
+    "missing_mp4": false,
+    "bad_verification": [],
+    "big_chunks": [],
+    "fast_captions": [],
+    "timeline_outside": [],
+    "probe_unknown": [],
+    "probe_mismatches": [],
+    "unlabelled": [],
+    "ship_ready": true
+  },
+  "sha256": "c3c5ab5f32944ae8050eb086c541b4eecb6fa430db1a2d928708d50ef8d155f4"
+}
