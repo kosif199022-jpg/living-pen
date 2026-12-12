@@ -1927,6 +1927,12 @@ from film_check import (
     samplecut_coverage,
     samplecut_settings_hash,
     SAMPLECUT_GUARANTEES,
+    springseq_compile, springseq_at, springseq_png_bytes,
+    springseq_svg_text, springseq_chapters_text,
+    springseq_manifest_text, springseq_export_json_text,
+    springseq_export_csv_text, springseq_plan, springseq_check,
+    springseq_report, springseq_text, springseq_coverage,
+    springseq_spring_value, SPRINGSEQ_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -30208,6 +30214,135 @@ def _draw_samplecut_sheet(good):
     return img
 
 
+
+def _springseq_sequences_demo():
+    sp = {"damping": 12, "stiffness": 120, "mass": 1}
+    return [{"id": "hook", "start_frame": 0, "duration_frames": 90,
+             "kind": "kinetic", "label": "Hook", "spring": dict(sp),
+             "stagger_frames": 6, "items": 4,
+             "clamp_left": True, "clamp_right": True},
+            {"id": "explain", "start_frame": 90,
+             "duration_frames": 90, "kind": "reveal",
+             "label": "Explain", "spring": dict(sp),
+             "stagger_frames": 5, "items": 3,
+             "clamp_left": True, "clamp_right": True},
+            {"id": "photo", "start_frame": 180,
+             "duration_frames": 90, "kind": "kenburns",
+             "label": "Photo", "spring": dict(sp),
+             "stagger_frames": 0, "items": 1,
+             "clamp_left": True, "clamp_right": True},
+            {"id": "close", "start_frame": 270,
+             "duration_frames": 90, "kind": "lower_third",
+             "label": "Close", "spring": dict(sp),
+             "stagger_frames": 4, "items": 2,
+             "clamp_left": True, "clamp_right": True}]
+
+
+def _springseq_kwargs_demo(bundle):
+    return {k: bundle[k] for k in ("captions", "layers", "audio",
+                                   "exports", "verification",
+                                   "probes")}
+
+
+def _springseq_bundle(**over):
+    bundle = {"board": {"name": "springseq-demo"},
+              "licence": "contract-only",
+              "title": "springseq-demo",
+              "composition": {"id": "reel", "width": 1080,
+                              "height": 1920, "fps": 30,
+                              "duration_frames": 360,
+                              "uses_random": False,
+                              "uses_wall_clock": False},
+              "sequences": _springseq_sequences_demo(),
+              "review": {"draft_sha256": "a" * 64,
+                         "final_sha256": "b" * 64,
+                         "inspected_frames": [10, 100, 200, 300],
+                         "fixes": [{"frame": 100,
+                                    "note": "caption overlap",
+                                    "applied": True}],
+                         "approved": True},
+              "captions": [
+                  {"start_frame": 0, "end_frame": 90,
+                   "sequence": "hook",
+                   "text": "The tide log writes itself",
+                   "sync_checked": True},
+                  {"start_frame": 90, "end_frame": 180,
+                   "sequence": "explain",
+                   "text": "Panels reveal the day",
+                   "sync_checked": True},
+                  {"start_frame": 180, "end_frame": 270,
+                   "sequence": "photo",
+                   "text": "The dial shows the tide",
+                   "sync_checked": True},
+                  {"start_frame": 270, "end_frame": 360,
+                   "sequence": "close",
+                   "text": "Start free today",
+                   "sync_checked": True}],
+              "layers": [{"id": "grade1", "kind": "grade",
+                          "licence": "own"},
+                         {"id": "grain1", "kind": "grain",
+                          "licence": "own", "amount": 0.03}],
+              "audio": {"measured_lufs": -15.2,
+                        "true_peak_dbtp": -1.5},
+              "exports": [{"kind": "mp4", "sha256": "c" * 64,
+                           "width": 1080, "height": 1920}],
+              "verification": {"verified": True, "frames": 360,
+                               "sha256": "c" * 64,
+                               "checklist": {
+                                   "frames_inspected": True,
+                                   "captions_checked": True,
+                                   "audio_checked": True,
+                                   "deterministic": True}},
+              "probes": [{"frame": 45, "expect_sequence": "hook"},
+                         {"frame": 200, "expect_sequence": "photo"},
+                         {"frame": 330, "expect_sequence": "close"}],
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = springseq_compile(
+            bundle["title"], bundle["composition"],
+            bundle["sequences"], bundle["review"],
+            **_springseq_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_springseq():
+    return {"plan": springseq_plan(_springseq_bundle())}
+
+
+def bad_springseq():
+    return {"plan": springseq_plan(_springseq_bundle(
+        licence="MIT", captions=[]))}
+
+
+def warn_springseq():
+    seqs = _springseq_sequences_demo()
+    seqs[1]["label"] = ""
+    return {"plan": springseq_plan(
+        _springseq_bundle(sequences=seqs))}
+
+
+def _draw_springseq_sheet(good):
+    import io
+    bundle = _springseq_bundle()
+    strip = Image.open(io.BytesIO(springseq_png_bytes(
+        "springseq-demo", bundle["composition"],
+        bundle["sequences"], bundle["review"],
+        **_springseq_kwargs_demo(bundle))))
+    img = Image.new("RGB", (strip.width, strip.height + 240),
+                    (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in SPRINGSEQ_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -37562,7 +37697,7 @@ def main():
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
     assert _fc_src.count("return _gate_report(") == 1
-    assert _fc_src.count(' = _gate_report_fn("') == 191
+    assert _fc_src.count(' = _gate_report_fn("') == 192
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -37823,7 +37958,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
     assert _gt_src.count("return _gate_text(") == 1
-    assert _gt_src.count(' = _gate_text_fn("') == 182
+    assert _gt_src.count(' = _gate_text_fn("') == 183
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -38111,7 +38246,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 170
+    assert _gp_src.count("return _gate_plan(") == 171
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -38515,7 +38650,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
     assert _gc_src.count("return _gate_check(") == 1
-    assert _gc_src.count(' = _gate_check_fn("') == 170
+    assert _gc_src.count(' = _gate_check_fn("') == 171
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -38927,8 +39062,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 188
-    assert _ga_src.count("errors_first=True") == 124
+    assert _ga_src.count("return _gate_apply_accepted(") == 189
+    assert _ga_src.count("errors_first=True") == 125
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -39379,7 +39514,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 170
+    assert _ge_src.count("return _gate_evaluate(") == 171
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -39842,7 +39977,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 190
+    assert _gcov_src.count("return _gate_coverage(") == 191
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -39930,7 +40065,8 @@ def main():
                             "movelib_coverage",
                             "soundcut_coverage",
                             "showreel_coverage",
-                            "samplecut_coverage")
+                            "samplecut_coverage",
+                            "springseq_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -40428,7 +40564,7 @@ def main():
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
         "add = _gate_finding_adder_declared(findings)") == 123
-    assert _gfn_src.count("return _gate_normalise(") == 114
+    assert _gfn_src.count("return _gate_normalise(") == 115
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -41410,7 +41546,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 188
+        "return _gate_apply_accepted(") == 189
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -48589,6 +48725,74 @@ def main():
     _draw_samplecut_sheet(sm_good).save(sm_sheet_path)
     sm_paths.append(sm_sheet_path)
     print("samplecut sheet:", sm_sheet_path)
+    # 235) Springseq spring choreography gate (claude-remotion-
+    # skill model): frame-deterministic sequences, computed
+    # spring values, render-inspect-fix loop.
+    sp_good, sp_bad, sp_warn = (good_springseq(), bad_springseq(),
+                                warn_springseq())
+    for label, item in (("good", sp_good), ("bad", sp_bad),
+                        ("warn", sp_warn)):
+        print("springseq", label,
+              springseq_text(item["plan"]).splitlines()[0])
+    assert springseq_check(sp_good["plan"])["ok"]
+    assert springseq_check(sp_good["plan"])["springseq_ready"]
+    assert not springseq_check(sp_bad["plan"])["ok"]
+    assert springseq_check(sp_bad["plan"])["errors"] == 2
+    assert springseq_check(sp_warn["plan"])["ok"]
+    assert springseq_check(sp_warn["plan"])["warnings"] == 1
+    sp_rendered = _springseq_bundle()["rendered"]
+    assert sp_rendered["stats"]["sequences"] == 4
+    assert sp_rendered["frames"] == 360
+    assert sp_rendered["stats"]["inspected"] == 4
+    assert sp_rendered["stats"]["fixes"] == 1
+    assert sp_rendered["stats"]["ship_ready"]
+    assert sp_rendered["stats"]["caption_coverage"] == 1.0
+    sp_bundle = _springseq_bundle()
+    sp_at = springseq_at("springseq-demo", sp_bundle["composition"],
+                         sp_bundle["sequences"], sp_bundle["review"],
+                         45, **_springseq_kwargs_demo(sp_bundle))
+    assert sp_at["sequence"] == "hook" and sp_at["items_started"] == 4
+    assert sp_at["caption"] == "The tide log writes itself"
+    assert 0.9 < sp_at["spring_value"] < 1.1
+    sp_again = springseq_at("springseq-demo",
+                            sp_bundle["composition"],
+                            sp_bundle["sequences"],
+                            sp_bundle["review"], 45,
+                            **_springseq_kwargs_demo(sp_bundle))
+    assert sp_again["sha256"] == sp_at["sha256"]
+    sp_reports = {"good": springseq_report(sp_good["plan"]),
+                  "bad": springseq_report(sp_bad["plan"]),
+                  "warn": springseq_report(sp_warn["plan"]),
+                  "at_frame_45": sp_at}
+    sp_paths = []
+    for name, payload in (("film_springseq_report.json", sp_reports),
+                          ("film_springseq_demo.json", sp_rendered)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, ensure_ascii=False)
+        sp_paths.append(path)
+        print("springseq", name, path)
+    for name, fn in (("film_springseq_sheet.svg",
+                      springseq_svg_text),
+                     ("film_springseq_chapters.txt",
+                      springseq_chapters_text),
+                     ("film_springseq_manifest.txt",
+                      springseq_manifest_text),
+                     ("film_springseq_export.json",
+                      springseq_export_json_text),
+                     ("film_springseq_export.csv",
+                      springseq_export_csv_text)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(fn("springseq-demo", sp_bundle["composition"],
+                        sp_bundle["sequences"], sp_bundle["review"],
+                        **_springseq_kwargs_demo(sp_bundle)))
+        sp_paths.append(path)
+        print("springseq", name, path)
+    sp_sheet_path = os.path.join(OUT_DIR, "film_springseq_sheet.png")
+    _draw_springseq_sheet(sp_good).save(sp_sheet_path)
+    sp_paths.append(sp_sheet_path)
+    print("springseq sheet:", sp_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -49074,7 +49278,8 @@ def main():
                  tdc_svg_path, tdc_chapters_path,
                  tdc_manifest_path, tdc_export_path,
                  tdc_csv_path, tdc_sheet_path,
-                 *mv_paths, *sc_paths, *sr_paths, *sm_paths):
+                 *mv_paths, *sc_paths, *sr_paths, *sm_paths,
+                 *sp_paths):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
