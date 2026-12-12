@@ -1,0 +1,305 @@
+{
+  "title": "bestcut-demo",
+  "recording": {
+    "id": "rec1",
+    "label": "Harbour match",
+    "kind": "gameplay",
+    "duration_s": 600.0,
+    "hash": "a1b2c3",
+    "untouched": true
+  },
+  "output_duration_s": 45.0,
+  "declared_duration_s": 45.0,
+  "target_s": 45.0,
+  "fps": 30.0,
+  "frames": 1350,
+  "candidates": [
+    {
+      "id": "c1",
+      "label": "Opening goal",
+      "in_s": 10.0,
+      "out_s": 22.0,
+      "signals": {
+        "audio": 0.9,
+        "visual": 0.8,
+        "speech": 0.5
+      },
+      "score": 0.78,
+      "declared_score": 0.78,
+      "override_reason": "",
+      "reframe": {
+        "mode": "crop",
+        "aspect": "9:16",
+        "yaw": null,
+        "pitch": null,
+        "fov": null
+      },
+      "rank": 3
+    },
+    {
+      "id": "c2",
+      "label": "Photo finish",
+      "in_s": 100.0,
+      "out_s": 115.0,
+      "signals": {
+        "audio": 0.95,
+        "visual": 0.9,
+        "speech": 0.6
+      },
+      "score": 0.86,
+      "declared_score": 0.86,
+      "override_reason": "",
+      "reframe": {
+        "mode": "crop",
+        "aspect": "9:16",
+        "yaw": null,
+        "pitch": null,
+        "fov": null
+      },
+      "rank": 1
+    },
+    {
+      "id": "c3",
+      "label": "Quiet lap",
+      "in_s": 200.0,
+      "out_s": 210.0,
+      "signals": {
+        "audio": 0.5,
+        "visual": 0.4,
+        "speech": 0.5
+      },
+      "score": 0.46,
+      "declared_score": 0.46,
+      "override_reason": "",
+      "reframe": {
+        "mode": "crop",
+        "aspect": "9:16",
+        "yaw": null,
+        "pitch": null,
+        "fov": null
+      },
+      "rank": 4
+    },
+    {
+      "id": "c4",
+      "label": "Final save",
+      "in_s": 300.0,
+      "out_s": 318.0,
+      "signals": {
+        "audio": 0.85,
+        "visual": 0.95,
+        "speech": 0.7
+      },
+      "score": 0.86,
+      "declared_score": 0.86,
+      "override_reason": "",
+      "reframe": {
+        "mode": "crop",
+        "aspect": "9:16",
+        "yaw": null,
+        "pitch": null,
+        "fov": null
+      },
+      "rank": 2
+    }
+  ],
+  "clips": [
+    {
+      "id": "c1",
+      "label": "Opening goal",
+      "in_s": 10.0,
+      "out_s": 22.0,
+      "signals": {
+        "audio": 0.9,
+        "visual": 0.8,
+        "speech": 0.5
+      },
+      "score": 0.78,
+      "declared_score": 0.78,
+      "override_reason": "",
+      "reframe": {
+        "mode": "crop",
+        "aspect": "9:16",
+        "yaw": null,
+        "pitch": null,
+        "fov": null
+      },
+      "rank": 3,
+      "start_s": 0.0,
+      "end_s": 12.0
+    },
+    {
+      "id": "c2",
+      "label": "Photo finish",
+      "in_s": 100.0,
+      "out_s": 115.0,
+      "signals": {
+        "audio": 0.95,
+        "visual": 0.9,
+        "speech": 0.6
+      },
+      "score": 0.86,
+      "declared_score": 0.86,
+      "override_reason": "",
+      "reframe": {
+        "mode": "crop",
+        "aspect": "9:16",
+        "yaw": null,
+        "pitch": null,
+        "fov": null
+      },
+      "rank": 1,
+      "start_s": 12.0,
+      "end_s": 27.0
+    },
+    {
+      "id": "c4",
+      "label": "Final save",
+      "in_s": 300.0,
+      "out_s": 318.0,
+      "signals": {
+        "audio": 0.85,
+        "visual": 0.95,
+        "speech": 0.7
+      },
+      "score": 0.86,
+      "declared_score": 0.86,
+      "override_reason": "",
+      "reframe": {
+        "mode": "crop",
+        "aspect": "9:16",
+        "yaw": null,
+        "pitch": null,
+        "fov": null
+      },
+      "rank": 2,
+      "start_s": 27.0,
+      "end_s": 45.0
+    }
+  ],
+  "selected": [
+    "c2",
+    "c4",
+    "c1"
+  ],
+  "protected": [
+    {
+      "id": "p1",
+      "kind": "dialogue",
+      "label": "Commentary line",
+      "in_s": 98.0,
+      "out_s": 100.0
+    },
+    {
+      "id": "p2",
+      "kind": "event",
+      "label": "Save reaction",
+      "in_s": 318.0,
+      "out_s": 325.0
+    }
+  ],
+  "exports": [
+    "final_mp4",
+    "clips",
+    "transcript",
+    "vertical"
+  ],
+  "local": {
+    "hosted_models": false,
+    "originals_unchanged": true
+  },
+  "probes": [
+    {
+      "t_s": 1.0,
+      "expect_clip": "c1",
+      "passed": true,
+      "clip": "c1",
+      "source_t": 11.0
+    },
+    {
+      "t_s": 20.0,
+      "expect_clip": "c2",
+      "passed": true,
+      "clip": "c2",
+      "source_t": 108.0
+    },
+    {
+      "t_s": 40.0,
+      "expect_clip": "c4",
+      "passed": true,
+      "clip": "c4",
+      "source_t": 313.0
+    }
+  ],
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 22.5,
+      "text": "the opening goal stuns the harbour",
+      "words": [
+        "the",
+        "opening",
+        "goal",
+        "stuns",
+        "the",
+        "harbour"
+      ]
+    },
+    {
+      "start_s": 22.5,
+      "end_s": 45.0,
+      "text": "a final save seals the match",
+      "words": [
+        "a",
+        "final",
+        "save",
+        "seals",
+        "the",
+        "match"
+      ]
+    }
+  ],
+  "stats": {
+    "candidates": 4,
+    "selected": 3,
+    "protected": 2,
+    "output_duration_s": 45.0,
+    "mean_selected_score": 0.833333,
+    "best_score": 0.86,
+    "compression_ratio": 0.075,
+    "target_drift": 0.0,
+    "bad_format": [],
+    "kind_bad": false,
+    "bad_recording": [],
+    "hosted_on": false,
+    "originals_changed": false,
+    "bad_candidates": [],
+    "score_mismatch": [],
+    "missing_signals": [],
+    "unknown_selected": [],
+    "over_max": false,
+    "below_min": [],
+    "skipped_higher": [],
+    "overlaps": [],
+    "bad_protected": [],
+    "protected_cuts": [],
+    "bad_exports": [],
+    "no_final": false,
+    "bad_reframe": [],
+    "missing_reframe": [],
+    "duration_mismatch": false,
+    "duplicate_candidates": [],
+    "duplicate_selected": [],
+    "unlabelled": [],
+    "probe_mismatches": [],
+    "probe_unknown": [],
+    "probe_outside": [],
+    "timeline_outside": [],
+    "caption_coverage": 1.0,
+    "fast_captions": [],
+    "no_candidates": false,
+    "no_selection": false,
+    "ship_ready": true
+  },
+  "sha256": "b72761d36752e603353661f21b8b19805b82c4d658f880decdf9ec2201d18661"
+}

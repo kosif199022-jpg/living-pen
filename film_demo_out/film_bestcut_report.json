@@ -1,0 +1,259 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "bestcut_ready": true,
+    "complete": true,
+    "bestcut_verified": true,
+    "facts": {
+      "candidates": 4,
+      "selected": 3,
+      "frames": 1350,
+      "output_duration_s": 45.0,
+      "mean_selected_score": 0.833333,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "b72761d36752e603353661f21b8b19805b82c4d658f880decdf9ec2201d18661"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "recording",
+        "ranking",
+        "selection",
+        "protected",
+        "reframe",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "recording",
+          "status": "covered",
+          "note": "untouched original, local only"
+        },
+        {
+          "stage": "ranking",
+          "status": "covered",
+          "note": "weighted score, computed rank"
+        },
+        {
+          "stage": "selection",
+          "status": "covered",
+          "note": "top of ranking, chronological"
+        },
+        {
+          "stage": "protected",
+          "status": "covered",
+          "note": "no cut through dialogue/event"
+        },
+        {
+          "stage": "reframe",
+          "status": "covered",
+          "note": "360 yaw/pitch/fov, vertical crop"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "measured totals, captions"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "bestcut: 0 error(s), 0 warning(s), bestcut_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "bestcut-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (FerventOrange/cutpoint, MIT, highlight-selection contract; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "bestcut-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the assembly",
+        "hint": "caption at least half the assembly",
+        "guarantee": "totals"
+      }
+    ],
+    "waived": [],
+    "bestcut_ready": false,
+    "complete": true,
+    "bestcut_verified": true,
+    "facts": {
+      "candidates": 4,
+      "selected": 3,
+      "frames": 1350,
+      "output_duration_s": 45.0,
+      "mean_selected_score": 0.833333,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "d549d1e17107c37e01702c053db15370aacd7801189dd9460bc1d0a31a3856c2"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "recording",
+        "ranking",
+        "selection",
+        "protected",
+        "reframe",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "recording",
+          "status": "covered",
+          "note": "untouched original, local only"
+        },
+        {
+          "stage": "ranking",
+          "status": "covered",
+          "note": "weighted score, computed rank"
+        },
+        {
+          "stage": "selection",
+          "status": "covered",
+          "note": "top of ranking, chronological"
+        },
+        {
+          "stage": "protected",
+          "status": "covered",
+          "note": "no cut through dialogue/event"
+        },
+        {
+          "stage": "reframe",
+          "status": "covered",
+          "note": "360 yaw/pitch/fov, vertical crop"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "measured totals, captions"
+        }
+      ]
+    },
+    "by_code": {
+      "bestcut-licence": 1,
+      "bestcut-caption-coverage": 1
+    },
+    "text": "bestcut: 2 error(s), 0 warning(s), bestcut_ready=False — BLOCKED\n[bestcut-licence] licence 'MIT' is not contract-only (FerventOrange/cutpoint, MIT, highlight-selection contract; house pattern contract-only, host outside, no code or text copied)\n[bestcut-caption-coverage] captions cover only 0% of the assembly"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "bestcut-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled candidate(s) ['c4']",
+        "hint": "label every candidate moment",
+        "guarantee": "ranking"
+      }
+    ],
+    "waived": [],
+    "bestcut_ready": true,
+    "complete": true,
+    "bestcut_verified": true,
+    "facts": {
+      "candidates": 4,
+      "selected": 3,
+      "frames": 1350,
+      "output_duration_s": 45.0,
+      "mean_selected_score": 0.833333,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "312b9698d1fd0acdcfac1fcad49dad790d074889b38424c4b4ddce0a024fe393"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "recording",
+        "ranking",
+        "selection",
+        "protected",
+        "reframe",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "recording",
+          "status": "covered",
+          "note": "untouched original, local only"
+        },
+        {
+          "stage": "ranking",
+          "status": "covered",
+          "note": "weighted score, computed rank"
+        },
+        {
+          "stage": "selection",
+          "status": "covered",
+          "note": "top of ranking, chronological"
+        },
+        {
+          "stage": "protected",
+          "status": "covered",
+          "note": "no cut through dialogue/event"
+        },
+        {
+          "stage": "reframe",
+          "status": "covered",
+          "note": "360 yaw/pitch/fov, vertical crop"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "measured totals, captions"
+        }
+      ]
+    },
+    "by_code": {
+      "bestcut-unlabelled": 1
+    },
+    "text": "bestcut: 0 error(s), 1 warning(s), bestcut_ready=True — SHIPS\n[bestcut-unlabelled] unlabelled candidate(s) ['c4']"
+  },
+  "at_20": {
+    "t_s": 20.0,
+    "clip": "c2",
+    "source_t": 108.0,
+    "rank": 1,
+    "score": 0.86,
+    "kind": "gameplay",
+    "caption": {
+      "word_index": 5,
+      "word": "harbour"
+    },
+    "sha256": "2f79f14dce654ec0e8056c015c917fde1bd7f1e155ef732580659b554dc66b4f"
+  }
+}

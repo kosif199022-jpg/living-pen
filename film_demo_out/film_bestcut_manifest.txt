@@ -1,0 +1,5 @@
+bestcut bestcut-demo
+recording rec1 gameplay 600.0s untouched True
+candidates 4 selected 3 output 45.000s frames 1350 mean score 0.833 best 0.860
+compression 0.075 target drift 0.000 exports final_mp4,clips,transcript,vertical captions 100%
+ship_ready True sha256 b72761d36752e603353661f21b8b19805b82c4d658f880decdf9ec2201d18661
