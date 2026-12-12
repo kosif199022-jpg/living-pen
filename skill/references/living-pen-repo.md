@@ -4414,3 +4414,80 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 
 - **Upload:** @@UPLOAD@@
+
+## Mathtrack math-lesson timeline contract gate (dev-10min run 172, 2026-12-12 ~02:30 +03)
+
+- **Source:** AniMathIO/AniMathIO, MIT per listing, 13 stars — desktop editor for math animation videos: media, editable LaTeX, graphs and shapes on a multi-track timeline, clip speed edits maintaining pitch. House pattern contract only, host outside, no code or text copied; claimed non-contract licence blocks. Grep-verified 0 hits for animath/mathtrack in discovery log + engine before run.
+
+- **Capability:** `mathtrack_compile`/`mathtrack_at` — media/latex/graph/shape/audio/caption tracks, clips bind to same-kind declared tracks and never overlap on one track; LaTeX balanced braces/dollars; graph f(x) sampled at 41 points by a whitelisted AST evaluator (numbers, x, pi/e, arithmetic, sin/cos/tan/sqrt/exp/log/abs) with computed y-range and singularity count; speed honesty source=(end-start)*speed within 2%, speed!=1 without pitch_preserve warns; probes {t_s,expect_clip} verified; `mathtrack_at` deterministic active set with LaTeX reveal chars and graph point at playhead, hashed, out-of-range refused; png/svg/chapters/manifest/export-json/export-csv + MATHTRACK_GUARANTEES (7) + plan/check/report/text/coverage via collapsed `_gate_*`; wired opt-in `mathtrack` into check_storyboard (one bundle table line)/check_report. Demo section 212: 4 tracks, 4 clips, 480 frames, graph 41 samples y 0..4, probes 3/3, at 13s voice+curve point [0,0], captions 100% SHIPS 0/0; bad MIT+no captions 2 BLOCKED; warn unlabelled 1 warning SHIPS; sheet visually checked clean.
+
+- **Proof:** `film_mathtrack_report.json` sha256 `8a6d4d06…` + demo `275f8774…` + svg `6998f4c3…` + chapters `49db0cde…` + manifest `f4c2a04b…` + export json `55907752…` + csv `d84e5da1…` + sheet `e89ad7c4…` + regenerated audit/deadcode proofs; all 21 proofs byte-identical build==skill==program (verified by hash).
+
+- **Tests:** check_v2 **2462/2462** (was 2441, 21 new; gate-plan 147->148, gate-report 168->169, gate-text 159->160, gate-check 147->148, gate-apply 165->166, gate-evaluate 147->148, errors_first 101->102, gate-coverage 167->168, gate-normalise 91->92, adder_declared 100->101; top_level_defs 2683->2706; film_check.py 126,714 lines, budget 126000->127000, deadcode chars 5,155,529 < 5.2M; dead 0/dup 0). py_compile clean; demo exit 0 build tree.
+
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+
+- **Upload:** @@UPLOAD@@
+
+## Beatgrid two-engine local reel contract gate (dev-10min run 173, 2026-12-12 ~03:00 +03)
+
+- **Source:** Octonove/invokard-studio, MIT per listing, 6 stars — videos made with code on the user's own machine: montage engine (own footage/photos, voice, music ducked under voice, word-by-word captions with key word highlighted, cuts on the beat, headlines/chips/charts/wipes/end cards, cover frame) + drawn-animation engine joining as transparent layer or shot; nothing AI-generated, uploaded or paid. House pattern contract only, host outside, no code or text copied; claimed non-contract licence blocks. Grep-verified 0 hits for beatgrid in engine before run; invokard-studio was a logged fresh lead from run 172.
+
+- **Capability:** `beatgrid_compile`/`beatgrid_at` — shots tile the piece with local own/drawn/stock sources only (AI-generated or uploading blocks); every cut measured against the declared BPM grid (deviation past a quarter beat blocks, past one frame warns); layers bind to declared shots, overlapping layers never share a z-level, drawn transparent layers must declare alpha; voice windows duck music (duck_gain<gain, measured duck coverage); word-by-word captions name a key word that really occurs; cover frame inside a shot, end card closes; probes {t_s,expect_shot} verified; `beatgrid_at` deterministic shot/layers/beat index+phase/caption word+key/ducked gain, hashed, out-of-range refused; png/svg/chapters/manifest/export-json/export-csv + BEATGRID_GUARANTEES (7) + plan/check/report/text/coverage via collapsed `_gate_*`; wired opt-in `beatgrid` into check_storyboard (one bundle table line)/check_report. Demo section 213: 4 shots, 4 layers, 360 frames, cuts 3/3 on grid at 120 BPM, duck 75%, cover s1, probes 3/3, at 7.5s s3 beat 15 phase 0 ducked gain 0.2, captions 100% SHIPS 0/0; bad MIT+no captions 2 BLOCKED; warn unlabelled 1 warning SHIPS; sheet visually checked clean.
+
+- **Proof:** `film_beatgrid_report.json` sha256 `b97072a1…` + demo `0ec442ad…` + svg `dfe88e2e…` + chapters `8198bc2e…` + manifest `63d36056…` + export json `c891726a…` + csv `93e054ea…` + sheet `14a7eccd…` + regenerated audit/deadcode proofs; all 21 proofs byte-identical build==skill==program (verified by hash).
+
+- **Tests:** check_v2 **2486/2486** (was 2462, 24 new; gate-plan 148->149, gate-report 169->170, gate-text 160->161, gate-check 148->149, gate-apply 166->167, gate-evaluate 148->149, errors_first 102->103, gate-coverage 168->169, gate-normalise 92->93, adder_declared 101->102; top_level_defs 2706->2726; film_check.py 127,666 lines, budget 127000->128000, deadcode chars 5,195,897 < 5.2M; dead 0/dup 0). py_compile clean; demo exit 0 build tree.
+
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+
+- **Upload:** @@UPLOAD@@
+
+## Audit/refactor: check_report forwarding collapsed (dev-10min run 174, 2026-12-12 ~03:30 +03)
+
+- **Slice:** every-6th audit run. `check_report` carried a second hand-written copy of all 210 `check_storyboard` parameters plus 210 explicit forwarding assignments; collapsed into one binding against `check_storyboard.__code__` parameter names with identical TypeError wording (unknown keyword, multiple values, too-many-positional) and `__signature__` copied from `check_storyboard` (return annotation dict), so introspection still lists every gate and a new gate is declared once. film_check.py 127,666 -> 127,342 lines (-324); line budgets tightened 128000 -> 127500 in 5 asserts, exact-line asserts updated in 5.
+- **Also fixed:** arap `handle_error` float noise 1.29e-14 snapped to 0.0 below 1e-12; `test_arap_good_ready` was failing in this environment before the change (verified on the untouched skill tree copy).
+- **Proof:** equivalence before/after JSON byte-identical, sha256 `2b00ab3e…` (8 combined gates: 27 errors, 1 warning, 28 findings; empty; positional; bad-bundle ValueError; 3 binding TypeErrors; 210 params matching) + audit report `hidden_files/audit-174/report.json` sha256 `e7775456…` + 13 regenerated audit/deadcode proofs + `film_arap_report.json` sha256 `0b9a1a0d…`, byte-identical build==skill==program.
+- **Tests:** check_v2 **2489/2489** (was 2486 claimed; in this environment 2488/2489 before the arap fix, sole failure pre-existing; 3 new audit tests; 25 wiring asserts moved from `x=x in src` forwarding text to signature membership; top_level_defs 2726 unchanged; deadcode chars 5,180,059 < 5.2M; dead 0/dup 0). py_compile clean; demo exit 0 build tree.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
+
+## Threegate director-gates contract gate (dev-10min run 175, 2026-12-12 ~03:45 +03)
+
+- **Slice:** ZLHad/OpenVideoHarness (MIT verified at study, 56 stars, STUDIED 13) queued HIGH slice — three-gate model + self-check contract + sound-first timing — done contract-only as `threegate`: 2-3 concept cards with exactly one pick settling idea/look/hook before code; keyframed storyboard shots each with a viewer takeaway; gate-2 approval required past 90 s, for heavy 3D or a paid service; sound declared first, every shot start hangs on a timed cue (past 0.25 s blocks, past 0.05 s warns); 20-point self-check with a named fix per failure; 8-axis fresh-context review (under 5 blocks, mean under 6.5 warns); first-draft gate with contact sheet plus least-liked passage or 2-3 versions; probes verified; caption coverage/speed. Host/studio/rendering outside, no code or text copied.
+- **Proof:** `film_threegate_report.json` sha256 `39e4adff…` + demo `682e4d7c…` + svg `0ac18252…` + chapters `9deb8dc9…` + manifest `6b6992d7…` + export json `38d35ca7…` + csv `7ccb917b…` + sheet `3a2c90db…` (visually checked clean) + regenerated audit/deadcode proofs, byte-identical build==skill==program.
+- **Tests:** check_v2 **2518/2518** (was 2489, 29 new; gate delegate counts +1 each, top_level_defs 2726->2746, film_check.py 128,323 lines, deadcode budget 5.2M->5.3M chars, dead 0/dup 0). py_compile clean all three trees; demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
+
+## Tackdiff agent-edit diff contract gate (dev-10min run 176, 2026-12-12 ~04:05 +03)
+
+- **Slice:** WeftCut/WeftCut (MIT per GitHub listing, 585 stars) fresh lead — done contract-only as `tackdiff`: restorable checkpoint created before the agent session, timeline diff of added/removed/modified clips with before-and-after details, merged affected ranges and measured diff coverage, every edit in the undo history, one approve-all/revert-all decision (pending warns, pending+export blocks), tacks pinning note/question/issue to time stretches (unresolved issue blocks), deterministic frame-driven motifs (non-deterministic blocks), probes {t_s,expect_edit}/{t_s,expect_tack}, caption coverage/speed; host editor/MCP outside, no code or text copied, claimed non-contract licence blocks.
+- **Proof:** `film_tackdiff_report.json` sha256 `0f858b72…` + demo `41e44ff4…` + svg `c76eb292…` + chapters `3e5065c7…` + manifest `96b61f5b…` + export json `ac8ab2e2…` + csv `e62af6df…` + sheet `33876f1a…` (visually checked clean) + 13 regenerated audit/deadcode proofs byte-identical build==skill==program.
+- **Tests:** check_v2 **2547/2547** (was 2518, 29 new; gate delegate counts +1 each, top_level_defs 2746->2766, film_check.py 129,243 lines, line budget 129000->130000, deadcode chars 5,260,488 < 5.3M budget unchanged, dead 0/dup 0). py_compile clean all three trees; demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
+
+## Cutlist non-destructive cut-list contract gate (dev-10min run 177, 2026-12-12 ~04:38 +03)
+
+- **Slice:** Forward-Future/scarlet (MIT, ~1.9k stars) — done contract-only as `cutlist`: agents edit a cut list over untouched hashed sources, ordered segments tile the output with a computed output-to-source mapping (probes {t_s,expect_segment}/{t_s,expect_source_t}), removed spans classified filler/dead_air/retake/false_start/other with measured seconds per kind (overlap with kept blocks, unclassified warns), incremental render ranges vs the previous version (unchanged in render set blocks, full re-render on small change warns), workflow talking_head/podcast/short/other, framing rows, caption coverage/speed; host editor/agents/transcription outside, no code or text copied, claimed non-contract licence blocks.
+- **Proof:** `film_cutlist_report.json` sha256 `0af4cec6…` + demo `4759d0c3…` + svg `8b933627…` + chapters `d0ddcaad…` + manifest `36fd8689…` + export json `cd1c7a5d…` + csv `36815470…` + sheet `5cdfa54f…` (visually checked clean) + 13 regenerated audit/deadcode proofs byte-identical build==skill==program.
+- **Tests:** check_v2 **2576/2576** (was 2547, 29 new; gate delegate counts +1 each, top_level_defs 2766->2786, film_check.py 130,299 lines, line budget 130000->131000, deadcode chars 5,304,530, budget 5.3M->5.4M, dead 0/dup 0). py_compile clean all three trees; demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
+
+## Bestcut highlight-selection contract gate (dev-10min run 178, 2026-12-12 ~05:00 +03)
+
+- **Slice:** FerventOrange/cutpoint (MIT, 10 stars) queued lead — done contract-only as `bestcut`: untouched hashed recording (gameplay/action_cam/sport/talk/360), local-only analysis (hosted model blocks), candidate moments with audio/visual/speech signals and a computed weighted score (declared mismatch blocks), computed ranking score-then-earliest, selection proven top-of-ranking within max_clips/min_score (skipped higher without a named override blocks), chronological assembly to target, no cut strictly inside a protected dialogue/event span, 360 yaw/pitch/fov and vertical 9:16 reframe declarations, probes {t_s,expect_clip}, caption coverage/speed; host/analysis/rendering outside, no code or text copied, claimed non-contract licence blocks. Sweep also verified OrellBuehler/kerf is PolyForm Noncommercial — record-only, not taken.
+- **Proof:** `film_bestcut_report.json` sha256 `94991419…` + demo `9157aa18…` + svg `4949c3c2…` + chapters `5bd04877…` + manifest `b9e34d07…` + export json `4f78de69…` + csv `f31454cd…` + sheet `75098e5a…` (visually checked; narrow-bar labels lightened after first render).
+- **Tests:** check_v2 **2602/2602** (was 2576, 26 new; gate delegate counts +1 each, top_level_defs 2786->2806, film_check.py 131,294 lines, line budget 131000->132000, deadcode chars under 5.4M budget, dead 0/dup 0). py_compile clean all three trees; demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
+
+## Editrun staged edit-run contract gate (dev-10min run 179, 2026-12-12 ~05:20 +03)
+
+- **Slice:** dongnguyenvie/bashcut-agent-kit (MIT, 6 stars) queued lead — done contract-only as `editrun`: ask-once intake with declared route/recipe (re-asking a settled field blocks, unanswered required blocks apply/export), ordered evidence-backed stage checklist (done needs label+hash evidence, later done over earlier required pending blocks, skipped needs a reason, checklist % computed), plan checked without editing then applied as one undoable edit including captions/titles/ducking (missing captions blocks, titles/ducking warn, batched vs individual calls measured), footage-survey and draft-critic audits (fail/pending blocks export, unresolved critical blocks), user workflow gates before a named stage (proceeding past pending/rejected blocks), probes {stage_id,expect_status}, caption coverage/speed; distinct from cutlist (cut list), tackdiff (agent-edit diff) and threegate (director gates); host/editor outside, no code or text copied, claimed non-contract licence blocks.
+- **Proof:** `film_editrun_report.json` sha256 `7481c8a7…` + demo `351e4737…` + svg `88678fef…` + chapters `5a42ff26…` + manifest `ac68911a…` + export json `837446ab…` + csv `e5580872…` + sheet `120f7fd0…` (visually checked clean).
+- **Tests:** check_v2 **2631/2631** all three trees (was 2602, 29 new; gate delegate counts +1 each, top_level_defs 2806->2826, film_check.py 132,384 lines, line budget 132000->133000, deadcode chars 5,390,271 under 5.4M budget, dead 0/dup 0). py_compile clean all three trees; demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
