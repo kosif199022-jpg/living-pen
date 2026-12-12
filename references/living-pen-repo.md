@@ -4655,3 +4655,12 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Sync:** 3 engine + 21 proof byte-identical build==skill==program; SKILL.md 401→402 lines, api-inventory 417→418 lines.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+### Dev-10min run 198 — 2026-12-12 ~13:23 +03 — (a) engine audit/refactor (every-6th) + (g) sweep
+- **Slice:** all 169 templated gate `*_check` wrappers in `film_check.py` collapsed into one `_gate_check_fn(kind, article)` factory beside `_gate_check`; each gate keeps name/qualname via one-line binding, evaluate/coverage resolved by name at call time exactly as wrappers did, docstrings normalized to the one template (10 variants); stale `_gate_check` docstring count corrected; demo audit section 131 updated (delegates 169).
+- **Proof:** equivalence fingerprint (all 169 checks × empty/junk/wrong-kind/minimal plans incl. exact error wording, names, qualnames) byte-identical before/after sha256 `998e649c…`; `film_gate_check_audit_report.json` sha256 `033cd15a…` + 12 regenerated audit/deadcode proofs byte-identical build==skill==program. film_check.py 144,566→143,842 lines (-724), top_level_defs 2697→2529, dead 0/dup 0.
+- **Tests:** check_v2 **3038/3038** (was 3035, 3 new audit tests), py_compile clean, demo exit 0.
+- **Sync:** 3 engine + 13 proof byte-identical build==skill==program; SKILL.md 402→403 lines, api-inventory 418→419 lines (docs copy 414).
+- **Sweep:** frankxai/awesome-motion-design-agent-skills (CC0-1.0, 346 stars) fresh lead logged not taken; artemnovitckii/claude-animation-skills, CineCode, HyperFrames, Remotion, Manim, Lemo, pixelfx already logged. Discovery log 6,796→6,798.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
