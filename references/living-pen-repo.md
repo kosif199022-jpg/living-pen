@@ -4459,3 +4459,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **2518/2518** (was 2489, 29 new; gate delegate counts +1 each, top_level_defs 2726->2746, film_check.py 128,323 lines, deadcode budget 5.2M->5.3M chars, dead 0/dup 0). py_compile clean all three trees; demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Tackdiff agent-edit diff contract gate (dev-10min run 176, 2026-12-12 ~04:05 +03)
+
+- **Slice:** WeftCut/WeftCut (MIT per GitHub listing, 585 stars) fresh lead — done contract-only as `tackdiff`: restorable checkpoint created before the agent session, timeline diff of added/removed/modified clips with before-and-after details, merged affected ranges and measured diff coverage, every edit in the undo history, one approve-all/revert-all decision (pending warns, pending+export blocks), tacks pinning note/question/issue to time stretches (unresolved issue blocks), deterministic frame-driven motifs (non-deterministic blocks), probes {t_s,expect_edit}/{t_s,expect_tack}, caption coverage/speed; host editor/MCP outside, no code or text copied, claimed non-contract licence blocks.
+- **Proof:** `film_tackdiff_report.json` sha256 `0f858b72…` + demo `41e44ff4…` + svg `c76eb292…` + chapters `3e5065c7…` + manifest `96b61f5b…` + export json `ac8ab2e2…` + csv `e62af6df…` + sheet `33876f1a…` (visually checked clean) + 13 regenerated audit/deadcode proofs byte-identical build==skill==program.
+- **Tests:** check_v2 **2547/2547** (was 2518, 29 new; gate delegate counts +1 each, top_level_defs 2746->2766, film_check.py 129,243 lines, line budget 129000->130000, deadcode chars 5,260,488 < 5.3M budget unchanged, dead 0/dup 0). py_compile clean all three trees; demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
