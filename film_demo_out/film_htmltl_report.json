@@ -1,0 +1,264 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "htmltl_ready": true,
+    "complete": true,
+    "htmltl_verified": true,
+    "facts": {
+      "scenes": 3,
+      "elements": 4,
+      "assets": 2,
+      "caption_coverage": 1.0,
+      "probes_passed": 2,
+      "ship_ready": true,
+      "sha256": "cca68e4294fe2b54cb33b2b62db97fd4629cee3b8f1a90d795a471b12ef6a16b"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "page",
+        "scenes",
+        "elements",
+        "assets",
+        "captions",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "page, contract-only licence"
+        },
+        {
+          "stage": "page",
+          "status": "covered",
+          "note": "local hashed page, deterministic"
+        },
+        {
+          "stage": "scenes",
+          "status": "covered",
+          "note": "tiling scenes with copy"
+        },
+        {
+          "stage": "elements",
+          "status": "covered",
+          "note": "timed elements bound to scenes"
+        },
+        {
+          "stage": "assets",
+          "status": "covered",
+          "note": "local hashed assets, font declared"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "bounded chunks, coverage measured"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "mp4 export at fps/size, probes"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "htmltl: 0 error(s), 0 warning(s), htmltl_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "htmltl-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (clawnify/OpenMotion, MIT; HTML timeline contract; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "htmltl-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the piece",
+        "hint": "caption at least half the piece",
+        "guarantee": "captions"
+      }
+    ],
+    "waived": [],
+    "htmltl_ready": false,
+    "complete": true,
+    "htmltl_verified": true,
+    "facts": {
+      "scenes": 3,
+      "elements": 4,
+      "assets": 2,
+      "caption_coverage": 0.0,
+      "probes_passed": 2,
+      "ship_ready": false,
+      "sha256": "457cf1b3bec1237aab9c9abf88509071581c43405da05889663a0e6d2dc145c5"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "page",
+        "scenes",
+        "elements",
+        "assets",
+        "captions",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "page, contract-only licence"
+        },
+        {
+          "stage": "page",
+          "status": "covered",
+          "note": "local hashed page, deterministic"
+        },
+        {
+          "stage": "scenes",
+          "status": "covered",
+          "note": "tiling scenes with copy"
+        },
+        {
+          "stage": "elements",
+          "status": "covered",
+          "note": "timed elements bound to scenes"
+        },
+        {
+          "stage": "assets",
+          "status": "covered",
+          "note": "local hashed assets, font declared"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "bounded chunks, coverage measured"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "mp4 export at fps/size, probes"
+        }
+      ]
+    },
+    "by_code": {
+      "htmltl-licence": 1,
+      "htmltl-caption-coverage": 1
+    },
+    "text": "htmltl: 2 error(s), 0 warning(s), htmltl_ready=False — BLOCKED\n[htmltl-licence] licence 'MIT' is not contract-only (clawnify/OpenMotion, MIT; HTML timeline contract; house pattern contract-only, host outside, no code or text copied)\n[htmltl-caption-coverage] captions cover only 0% of the piece"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "htmltl-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled scene/element/asset ['s1']",
+        "hint": "label every scene, element and asset",
+        "guarantee": "scenes"
+      }
+    ],
+    "waived": [],
+    "htmltl_ready": true,
+    "complete": true,
+    "htmltl_verified": true,
+    "facts": {
+      "scenes": 3,
+      "elements": 4,
+      "assets": 2,
+      "caption_coverage": 1.0,
+      "probes_passed": 2,
+      "ship_ready": true,
+      "sha256": "87968e7672de0adabe37e2c880819f7f13e97a39e3bd01be63d27f4c0ff2a30b"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "page",
+        "scenes",
+        "elements",
+        "assets",
+        "captions",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "page, contract-only licence"
+        },
+        {
+          "stage": "page",
+          "status": "covered",
+          "note": "local hashed page, deterministic"
+        },
+        {
+          "stage": "scenes",
+          "status": "covered",
+          "note": "tiling scenes with copy"
+        },
+        {
+          "stage": "elements",
+          "status": "covered",
+          "note": "timed elements bound to scenes"
+        },
+        {
+          "stage": "assets",
+          "status": "covered",
+          "note": "local hashed assets, font declared"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "bounded chunks, coverage measured"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "mp4 export at fps/size, probes"
+        }
+      ]
+    },
+    "by_code": {
+      "htmltl-unlabelled": 1
+    },
+    "text": "htmltl: 0 error(s), 1 warning(s), htmltl_ready=True — SHIPS\n[htmltl-unlabelled] unlabelled scene/element/asset ['s1']"
+  },
+  "at_1s": {
+    "t_s": 1.0,
+    "frame": 30,
+    "scene": "s1",
+    "elements": [
+      {
+        "id": "bg",
+        "kind": "image",
+        "z": 0.0,
+        "progress": 0.25
+      },
+      {
+        "id": "title",
+        "kind": "text",
+        "z": 2.0,
+        "progress": 0.166667
+      }
+    ],
+    "caption": "The harbour wakes",
+    "sha256": "195ecb52e2fd9c1da79e4fa4229b79836a634d6677ea1b3368715727b8205b68"
+  }
+}

@@ -1,0 +1,6 @@
+htmltl manifest: htmltl-demo
+page: index.html 1080x1920 deterministic True
+scenes: 3 elements: 4 assets: 2
+sha256: cca68e4294fe2b54cb33b2b62db97fd4629cee3b8f1a90d795a471b12ef6a16b
+asset font1 font fonts/amiri.woff2 f1
+asset img1 image img/harbour.png i1

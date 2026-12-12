@@ -1,9 +1,9 @@
 {
   "module": "film_check",
-  "source_chars": 5558469,
-  "source_lines": 136660,
-  "top_level_defs": 2833,
-  "private_defs": 1108,
+  "source_chars": 5593280,
+  "source_lines": 137581,
+  "top_level_defs": 2853,
+  "private_defs": 1115,
   "dead": [],
   "dead_count": 0,
   "dead_lines": 0,
@@ -11,5 +11,5 @@
   "stale_allow": [],
   "duplicates": [],
   "duplicate_count": 0,
-  "sha256": "3fa0ec2bcf6e1b6c2615a75c6521047161e7dac6eecf3d0c94f4f7bef6d48130"
+  "sha256": "27a62f41999e47fe584541c9d61484381e16d38376ca6285fa225cf68f67e27d"
 }

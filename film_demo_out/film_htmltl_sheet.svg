@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="300">
+<rect width="1100" height="300" fill="#181820"/>
+<rect x="150" y="40" width="610" height="30" fill="#343848"/>
+<rect x="150.0" y="43" width="203.3" height="24" fill="#35a58c"/>
+<text x="153.0" y="58" fill="#f0f0f5" font-size="11">s1</text>
+<rect x="353.3" y="43" width="203.3" height="24" fill="#35a58c"/>
+<text x="356.3" y="58" fill="#f0f0f5" font-size="11">s2</text>
+<rect x="556.7" y="43" width="203.3" height="24" fill="#35a58c"/>
+<text x="559.7" y="58" fill="#f0f0f5" font-size="11">s3</text>
+<rect x="150" y="90" width="610" height="30" fill="#343848"/>
+<rect x="150.0" y="93" width="203.3" height="24" fill="#78a0e6"/>
+<text x="153.0" y="108" fill="#f0f0f5" font-size="11">bg</text>
+<rect x="175.4" y="93" width="152.5" height="24" fill="#78a0e6"/>
+<text x="178.4" y="108" fill="#f0f0f5" font-size="11">title</text>
+<rect x="353.3" y="93" width="203.3" height="24" fill="#78a0e6"/>
+<text x="356.3" y="108" fill="#f0f0f5" font-size="11">card</text>
+<rect x="582.1" y="93" width="152.5" height="24" fill="#78a0e6"/>
+<text x="585.1" y="108" fill="#f0f0f5" font-size="11">outro</text>
+<rect x="150" y="140" width="610" height="30" fill="#343848"/>
+<rect x="150.0" y="143" width="101.7" height="24" fill="#e9c46a"/>
+<text x="153.0" y="158" fill="#f0f0f5" font-size="11">The harbour </text>
+<rect x="251.7" y="143" width="101.7" height="24" fill="#e9c46a"/>
+<text x="254.7" y="158" fill="#f0f0f5" font-size="11">Boats drift </text>
+<rect x="353.3" y="143" width="101.7" height="24" fill="#e9c46a"/>
+<text x="356.3" y="158" fill="#f0f0f5" font-size="11">Light on wat</text>
+<rect x="455.0" y="143" width="101.7" height="24" fill="#e9c46a"/>
+<text x="458.0" y="158" fill="#f0f0f5" font-size="11">Morning tide</text>
+<rect x="556.7" y="143" width="101.7" height="24" fill="#e9c46a"/>
+<text x="559.7" y="158" fill="#f0f0f5" font-size="11">Sails catch </text>
+<rect x="658.3" y="143" width="101.7" height="24" fill="#e9c46a"/>
+<text x="661.3" y="158" fill="#f0f0f5" font-size="11">Day begins n</text>
+<text x="30" y="220" fill="#b4f0c8" font-size="13">htmltl htmltl-demo: 3 scenes, 4 elements, 2 assets, captions 100%</text>
+</svg>

@@ -1,0 +1,205 @@
+{
+  "assets": [
+    {
+      "hash": "f1",
+      "id": "font1",
+      "kind": "font",
+      "label": "Amiri",
+      "src": "fonts/amiri.woff2"
+    },
+    {
+      "hash": "i1",
+      "id": "img1",
+      "kind": "image",
+      "label": "Harbour",
+      "src": "img/harbour.png"
+    }
+  ],
+  "captions": [
+    {
+      "end_s": 2.0,
+      "start_s": 0.0,
+      "text": "The harbour wakes"
+    },
+    {
+      "end_s": 4.0,
+      "start_s": 2.0,
+      "text": "Boats drift out"
+    },
+    {
+      "end_s": 6.0,
+      "start_s": 4.0,
+      "text": "Light on water"
+    },
+    {
+      "end_s": 8.0,
+      "start_s": 6.0,
+      "text": "Morning tide rises"
+    },
+    {
+      "end_s": 10.0,
+      "start_s": 8.0,
+      "text": "Sails catch wind"
+    },
+    {
+      "end_s": 12.0,
+      "start_s": 10.0,
+      "text": "Day begins now"
+    }
+  ],
+  "duration_s": 12.0,
+  "elements": [
+    {
+      "animation": "scale",
+      "easing": "linear",
+      "end_s": 4.0,
+      "id": "bg",
+      "kind": "image",
+      "label": "Backdrop",
+      "scene": "s1",
+      "start_s": 0.0,
+      "z": 0.0
+    },
+    {
+      "animation": "fade",
+      "easing": "ease_out",
+      "end_s": 3.5,
+      "id": "title",
+      "kind": "text",
+      "label": "Title",
+      "scene": "s1",
+      "start_s": 0.5,
+      "z": 2.0
+    },
+    {
+      "animation": "slide",
+      "easing": "ease_in_out",
+      "end_s": 8.0,
+      "id": "card",
+      "kind": "shape",
+      "label": "Card",
+      "scene": "s2",
+      "start_s": 4.0,
+      "z": 1.0
+    },
+    {
+      "animation": "fade",
+      "easing": "ease_in",
+      "end_s": 11.5,
+      "id": "outro",
+      "kind": "text",
+      "label": "Outro",
+      "scene": "s3",
+      "start_s": 8.5,
+      "z": 2.0
+    }
+  ],
+  "exports": [
+    {
+      "fps": 30.0,
+      "height": 1920.0,
+      "id": "e1",
+      "kind": "mp4",
+      "width": 1080.0
+    },
+    {
+      "fps": 30.0,
+      "height": 1920.0,
+      "id": "e2",
+      "kind": "srt",
+      "width": 1080.0
+    }
+  ],
+  "fps": 30.0,
+  "frames": 360,
+  "page": {
+    "deterministic": true,
+    "file": "index.html",
+    "hash": "page1",
+    "height": 1920.0,
+    "uses_random": false,
+    "uses_wallclock": false,
+    "width": 1080.0
+  },
+  "probes": [
+    {
+      "elements": [
+        "bg",
+        "title"
+      ],
+      "expect_element": "title",
+      "expect_scene": "s1",
+      "passed": true,
+      "scene": "s1",
+      "t_s": 1.0
+    },
+    {
+      "elements": [
+        "card"
+      ],
+      "expect_element": "card",
+      "expect_scene": "s2",
+      "passed": true,
+      "scene": "s2",
+      "t_s": 6.0
+    }
+  ],
+  "scenes": [
+    {
+      "copy": "The harbour wakes",
+      "end_s": 4.0,
+      "id": "s1",
+      "label": "Open",
+      "start_s": 0.0
+    },
+    {
+      "copy": "Boats drift out",
+      "end_s": 8.0,
+      "id": "s2",
+      "label": "Drift",
+      "start_s": 4.0
+    },
+    {
+      "copy": "Light on water",
+      "end_s": 12.0,
+      "id": "s3",
+      "label": "Light",
+      "start_s": 8.0
+    }
+  ],
+  "sha256": "cca68e4294fe2b54cb33b2b62db97fd4629cee3b8f1a90d795a471b12ef6a16b",
+  "stats": {
+    "assets": 2,
+    "bad_assets": [],
+    "bad_elements": [],
+    "bad_exports": [],
+    "bad_format": [],
+    "bad_page": [],
+    "bad_scenes": [],
+    "big_chunks": [],
+    "caption_chunks": 6,
+    "caption_coverage": 1.0,
+    "duplicate_assets": [],
+    "duplicate_elements": [],
+    "duplicate_scenes": [],
+    "duration_s": 12.0,
+    "elements": 4,
+    "fast_captions": [],
+    "fps_mismatch": [],
+    "missing_font": false,
+    "missing_mp4": false,
+    "no_elements": false,
+    "no_scenes": false,
+    "probe_mismatches": [],
+    "probe_unknown": [],
+    "scenes": 3,
+    "ship_ready": true,
+    "short_scenes": [],
+    "size_mismatch": [],
+    "tiling_bad": [],
+    "timeline_outside": [],
+    "unlabelled": [],
+    "z_clashes": []
+  },
+  "title": "htmltl-demo"
+}
