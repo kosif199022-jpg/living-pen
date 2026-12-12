@@ -1,0 +1,5 @@
+# adplan chapters: adplan-demo
+0.000 s1 The harbour wakes
+4.000 s2 First pour at dawn
+8.000 s3 Steam over the quay
+12.000 s4 Visit at dawn

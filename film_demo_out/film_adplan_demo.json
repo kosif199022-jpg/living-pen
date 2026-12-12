@@ -1,0 +1,248 @@
+{
+  "title": "adplan-demo",
+  "brief": {
+    "sentence": "A harbour cafe wakes before the town",
+    "product": "Harbour cafe",
+    "audience": "early risers",
+    "cta": "Visit at dawn",
+    "recipe": "hook-demo-cta"
+  },
+  "questions": [
+    {
+      "question": "Who is it for?",
+      "answer": "early risers"
+    },
+    {
+      "question": "What action?",
+      "answer": "visit at dawn"
+    }
+  ],
+  "shots": [
+    {
+      "id": "s1",
+      "label": "Hook",
+      "start_s": 0.0,
+      "end_s": 4.0,
+      "copy": "The harbour wakes",
+      "still_hash": "still1",
+      "still_cost": 0.25,
+      "transition_in": "cut"
+    },
+    {
+      "id": "s2",
+      "label": "Pour",
+      "start_s": 4.0,
+      "end_s": 8.0,
+      "copy": "First pour at dawn",
+      "still_hash": "still2",
+      "still_cost": 0.25,
+      "transition_in": "fade"
+    },
+    {
+      "id": "s3",
+      "label": "Steam",
+      "start_s": 8.0,
+      "end_s": 12.0,
+      "copy": "Steam over the quay",
+      "still_hash": "still3",
+      "still_cost": 0.25,
+      "transition_in": "wipe"
+    },
+    {
+      "id": "s4",
+      "label": "CTA",
+      "start_s": 12.0,
+      "end_s": 15.0,
+      "copy": "Visit at dawn",
+      "still_hash": "still4",
+      "still_cost": 0.25,
+      "transition_in": "dissolve"
+    }
+  ],
+  "approvals": {
+    "preview_approved": true,
+    "cost_approved": true,
+    "approved_cost": 12.5
+  },
+  "assets": [
+    {
+      "id": "a1",
+      "label": "Shot one",
+      "kind": "shot",
+      "hash": "h1",
+      "cost": 2.0,
+      "shot": "s1",
+      "generated": true
+    },
+    {
+      "id": "a2",
+      "label": "Shot two",
+      "kind": "shot",
+      "hash": "h2",
+      "cost": 2.0,
+      "shot": "s2",
+      "generated": true
+    },
+    {
+      "id": "a3",
+      "label": "Shot three",
+      "kind": "shot",
+      "hash": "h3",
+      "cost": 2.0,
+      "shot": "s3",
+      "generated": true
+    },
+    {
+      "id": "a4",
+      "label": "Shot four",
+      "kind": "shot",
+      "hash": "h4",
+      "cost": 2.0,
+      "shot": "s4",
+      "generated": true
+    },
+    {
+      "id": "m1",
+      "label": "Music",
+      "kind": "music",
+      "hash": "hm",
+      "cost": 1.5,
+      "shot": null,
+      "generated": true
+    },
+    {
+      "id": "v1",
+      "label": "Voiceover",
+      "kind": "voice",
+      "hash": "hv",
+      "cost": 1.0,
+      "shot": null,
+      "generated": true
+    },
+    {
+      "id": "x1",
+      "label": "Cup clink",
+      "kind": "sfx",
+      "hash": "hx",
+      "cost": 0.5,
+      "shot": "s2",
+      "generated": true
+    }
+  ],
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 4.0,
+      "text": "The harbour wakes",
+      "words": [
+        "The",
+        "harbour",
+        "wakes"
+      ]
+    },
+    {
+      "start_s": 4.0,
+      "end_s": 8.0,
+      "text": "First pour at dawn",
+      "words": [
+        "First",
+        "pour",
+        "at",
+        "dawn"
+      ]
+    },
+    {
+      "start_s": 8.0,
+      "end_s": 12.0,
+      "text": "Steam over the quay",
+      "words": [
+        "Steam",
+        "over",
+        "the",
+        "quay"
+      ]
+    },
+    {
+      "start_s": 12.0,
+      "end_s": 15.0,
+      "text": "Visit at dawn",
+      "words": [
+        "Visit",
+        "at",
+        "dawn"
+      ]
+    }
+  ],
+  "exports": [
+    {
+      "id": "e1",
+      "label": "Reel",
+      "kind": "mp4",
+      "fps": 30.0
+    },
+    {
+      "id": "e2",
+      "label": "Subs",
+      "kind": "srt",
+      "fps": 30.0
+    }
+  ],
+  "probes": [
+    {
+      "t_s": 1.0,
+      "expect_shot": "s1",
+      "shot": "s1",
+      "passed": true
+    },
+    {
+      "t_s": 13.0,
+      "expect_shot": "s4",
+      "shot": "s4",
+      "passed": true
+    }
+  ],
+  "duration_s": 15.0,
+  "fps": 30.0,
+  "frames": 450,
+  "stats": {
+    "shots": 4,
+    "questions": 2,
+    "assets": 7,
+    "still_cost": 1.0,
+    "generated_cost": 11.0,
+    "total_cost": 12.0,
+    "approved_cost": 12.5,
+    "still_share": 0.083333,
+    "caption_coverage": 1.0,
+    "caption_chunks": 4,
+    "duration_s": 15.0,
+    "no_shots": false,
+    "no_assets": false,
+    "bad_brief": [],
+    "bad_questions": [],
+    "question_count_bad": false,
+    "bad_shots": [],
+    "duplicate_shots": [],
+    "duplicate_assets": [],
+    "tiling_bad": [],
+    "short_shots": [],
+    "bad_assets": [],
+    "missing_kinds": [],
+    "over_budget": false,
+    "unapproved_generation": false,
+    "preview_approved": true,
+    "cost_approved": true,
+    "big_chunks": [],
+    "fast_captions": [],
+    "timeline_outside": [],
+    "bad_exports": [],
+    "fps_mismatch": [],
+    "missing_mp4": false,
+    "bad_format": [],
+    "probe_unknown": [],
+    "probe_mismatches": [],
+    "unlabelled": [],
+    "ship_ready": true
+  },
+  "sha256": "b6fcb454b8221b69d41760074a8209a96d825840eaf7542a06dc7147980d37ad"
+}

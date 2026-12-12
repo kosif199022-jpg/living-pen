@@ -1,0 +1,12 @@
+adplan manifest: adplan-demo
+sentence: A harbour cafe wakes before the town
+shots: 4 assets: 7
+still_cost: 1.00 total_cost: 12.00 approved_cost: 12.50
+sha256: b6fcb454b8221b69d41760074a8209a96d825840eaf7542a06dc7147980d37ad
+asset a1 shot h1 2.00
+asset a2 shot h2 2.00
+asset a3 shot h3 2.00
+asset a4 shot h4 2.00
+asset m1 music hm 1.50
+asset v1 voice hv 1.00
+asset x1 sfx hx 0.50

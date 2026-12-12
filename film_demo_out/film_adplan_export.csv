@@ -1,0 +1,8 @@
+id,kind,hash,cost,shot,generated
+a1,shot,h1,2.00,s1,True
+a2,shot,h2,2.00,s2,True
+a3,shot,h3,2.00,s3,True
+a4,shot,h4,2.00,s4,True
+m1,music,hm,1.50,,True
+v1,voice,hv,1.00,,True
+x1,sfx,hx,0.50,s2,True

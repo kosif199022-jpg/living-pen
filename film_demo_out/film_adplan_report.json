@@ -1,0 +1,260 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "adplan_ready": true,
+    "complete": true,
+    "adplan_verified": true,
+    "facts": {
+      "shots": 4,
+      "assets": 7,
+      "still_cost": 1.0,
+      "total_cost": 12.0,
+      "approved_cost": 12.5,
+      "caption_coverage": 1.0,
+      "probes_passed": 2,
+      "ship_ready": true,
+      "sha256": "b6fcb454b8221b69d41760074a8209a96d825840eaf7542a06dc7147980d37ad"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "brief",
+        "storyboard",
+        "approval",
+        "assets",
+        "captions",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "brief",
+          "status": "covered",
+          "note": "one sentence, 2-3 answered questions"
+        },
+        {
+          "stage": "storyboard",
+          "status": "covered",
+          "note": "tiling shots, copy, cheap stills"
+        },
+        {
+          "stage": "approval",
+          "status": "covered",
+          "note": "preview+cost approved before assets"
+        },
+        {
+          "stage": "assets",
+          "status": "covered",
+          "note": "hashed shot/music/voice/sfx assets"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "bounded chunks, transitions declared"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "cost totals, mp4 export, probes"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "adplan: 0 error(s), 0 warning(s), adplan_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "adplan-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (brandup-academy/cutkit-ai, MIT; one-sentence ad contract; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "adplan-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the piece",
+        "hint": "caption at least half the piece",
+        "guarantee": "captions"
+      }
+    ],
+    "waived": [],
+    "adplan_ready": false,
+    "complete": true,
+    "adplan_verified": true,
+    "facts": {
+      "shots": 4,
+      "assets": 7,
+      "still_cost": 1.0,
+      "total_cost": 12.0,
+      "approved_cost": 12.5,
+      "caption_coverage": 0.0,
+      "probes_passed": 2,
+      "ship_ready": false,
+      "sha256": "8f85b29bfec4605ee02d02641631d8b06cbf658ccf1099ac2820f3088cbf38d1"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "brief",
+        "storyboard",
+        "approval",
+        "assets",
+        "captions",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "brief",
+          "status": "covered",
+          "note": "one sentence, 2-3 answered questions"
+        },
+        {
+          "stage": "storyboard",
+          "status": "covered",
+          "note": "tiling shots, copy, cheap stills"
+        },
+        {
+          "stage": "approval",
+          "status": "covered",
+          "note": "preview+cost approved before assets"
+        },
+        {
+          "stage": "assets",
+          "status": "covered",
+          "note": "hashed shot/music/voice/sfx assets"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "bounded chunks, transitions declared"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "cost totals, mp4 export, probes"
+        }
+      ]
+    },
+    "by_code": {
+      "adplan-licence": 1,
+      "adplan-caption-coverage": 1
+    },
+    "text": "adplan: 2 error(s), 0 warning(s), adplan_ready=False — BLOCKED\n[adplan-licence] licence 'MIT' is not contract-only (brandup-academy/cutkit-ai, MIT; one-sentence ad contract; house pattern contract-only, host outside, no code or text copied)\n[adplan-caption-coverage] captions cover only 0% of the piece"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "adplan-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled shot/asset ['s1']",
+        "hint": "label every shot and asset",
+        "guarantee": "storyboard"
+      }
+    ],
+    "waived": [],
+    "adplan_ready": true,
+    "complete": true,
+    "adplan_verified": true,
+    "facts": {
+      "shots": 4,
+      "assets": 7,
+      "still_cost": 1.0,
+      "total_cost": 12.0,
+      "approved_cost": 12.5,
+      "caption_coverage": 1.0,
+      "probes_passed": 2,
+      "ship_ready": true,
+      "sha256": "8daa357a16b7984e28571653b1cc42c421142cd65292963e994e1c6a8b2cbbd8"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "brief",
+        "storyboard",
+        "approval",
+        "assets",
+        "captions",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "brief",
+          "status": "covered",
+          "note": "one sentence, 2-3 answered questions"
+        },
+        {
+          "stage": "storyboard",
+          "status": "covered",
+          "note": "tiling shots, copy, cheap stills"
+        },
+        {
+          "stage": "approval",
+          "status": "covered",
+          "note": "preview+cost approved before assets"
+        },
+        {
+          "stage": "assets",
+          "status": "covered",
+          "note": "hashed shot/music/voice/sfx assets"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "bounded chunks, transitions declared"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "cost totals, mp4 export, probes"
+        }
+      ]
+    },
+    "by_code": {
+      "adplan-unlabelled": 1
+    },
+    "text": "adplan: 0 error(s), 1 warning(s), adplan_ready=True — SHIPS\n[adplan-unlabelled] unlabelled shot/asset ['s1']"
+  },
+  "at_1s": {
+    "t_s": 1.0,
+    "frame": 30,
+    "shot": "s1",
+    "copy": "The harbour wakes",
+    "caption": "The harbour wakes",
+    "transition_in": "cut",
+    "total_cost": 12.0,
+    "approved_cost": 12.5,
+    "sha256": "da711e9adff95a89ec50a90cac77fb6d49db1236dc1dac82bcc31671db4fd0e3"
+  }
+}
