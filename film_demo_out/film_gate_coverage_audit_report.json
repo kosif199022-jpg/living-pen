@@ -2,10 +2,10 @@
   "delegates": 115,
   "coverage_implementations": 1,
   "lines_before": 69771,
-  "lines_after": 141273,
-  "lines_saved": -71502,
+  "lines_after": 140817,
+  "lines_saved": -71046,
   "dead_count": 0,
   "duplicate_count": 0,
-  "top_level_defs": 2782,
+  "top_level_defs": 2598,
   "battery_sha256": "f5aac6b423fa9b8859de0ea19dacd4f368cffecb508955c1f6d17554206c4c6d"
 }
