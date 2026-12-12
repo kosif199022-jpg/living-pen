@@ -1,11 +1,11 @@
 {
-  "delegates": 80,
+  "delegates": 185,
   "by_code_implementations": 1,
   "lines_before": 50724,
-  "lines_after": 129243,
+  "lines_after": 143812,
   "dead_count": 0,
   "duplicate_count": 0,
-  "top_level_defs": 2766,
+  "top_level_defs": 2678,
   "checkin_by_code": {
     "checkin-too-few-frames": 1
   },

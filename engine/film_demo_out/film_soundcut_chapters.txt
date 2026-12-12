@@ -1,0 +1,5 @@
+# soundcut chapters: soundcut-demo
+0.000 hook source 1.000-4.000 voice 1.020-3.980 Hook line
+3.000 point source 5.000-8.000 voice 5.000-8.000 Main point
+6.000 proof source 9.500-12.500 voice 9.480-12.500 Proof line
+9.000 close source 14.000-17.000 voice 14.000-17.030 Close line

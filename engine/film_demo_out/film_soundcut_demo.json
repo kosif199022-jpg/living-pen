@@ -1,0 +1,249 @@
+{
+  "title": "soundcut-demo",
+  "source": {
+    "id": "harbour-talk",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "duration_s": 20.0,
+    "local_only": true,
+    "original_modified": false,
+    "cloud": false,
+    "uploading": false,
+    "private_copy": {
+      "hardlink": true,
+      "separate_instance": true,
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  },
+  "script_edits": [
+    {
+      "id": "e1",
+      "kind": "filler",
+      "text": "um",
+      "approved": false,
+      "applied": true
+    },
+    {
+      "id": "e2",
+      "kind": "stutter",
+      "text": "the the",
+      "approved": false,
+      "applied": true
+    },
+    {
+      "id": "e3",
+      "kind": "retake",
+      "text": "first take",
+      "approved": false,
+      "applied": true
+    },
+    {
+      "id": "e4",
+      "kind": "dead_signoff",
+      "text": "so yeah bye",
+      "approved": false,
+      "applied": true
+    },
+    {
+      "id": "e5",
+      "kind": "meaning",
+      "text": "drop the price line",
+      "approved": true,
+      "applied": true
+    }
+  ],
+  "hook": {
+    "text": "The tide log writes itself",
+    "at_s": 0.5
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "start_s": 0.0,
+      "end_s": 3.0,
+      "label": "Hook line",
+      "source_in_s": 1.0,
+      "source_out_s": 4.0,
+      "voice_start_s": 1.02,
+      "voice_stop_s": 3.98,
+      "transcript_start_s": 1.3,
+      "transcript_end_s": 4.2,
+      "breath": {
+        "kept_s": 0.1,
+        "gain_db": -48.0
+      }
+    },
+    {
+      "id": "point",
+      "start_s": 3.0,
+      "end_s": 6.0,
+      "label": "Main point",
+      "source_in_s": 5.0,
+      "source_out_s": 8.0,
+      "voice_start_s": 5.0,
+      "voice_stop_s": 8.0,
+      "transcript_start_s": 5.4,
+      "transcript_end_s": 7.8,
+      "breath": {
+        "kept_s": 0.0,
+        "gain_db": 0.0
+      }
+    },
+    {
+      "id": "proof",
+      "start_s": 6.0,
+      "end_s": 9.0,
+      "label": "Proof line",
+      "source_in_s": 9.5,
+      "source_out_s": 12.5,
+      "voice_start_s": 9.48,
+      "voice_stop_s": 12.5,
+      "transcript_start_s": 9.9,
+      "transcript_end_s": 12.1,
+      "breath": {
+        "kept_s": 0.12,
+        "gain_db": -52.0
+      }
+    },
+    {
+      "id": "close",
+      "start_s": 9.0,
+      "end_s": 12.0,
+      "label": "Close line",
+      "source_in_s": 14.0,
+      "source_out_s": 17.0,
+      "voice_start_s": 14.0,
+      "voice_stop_s": 17.03,
+      "transcript_start_s": 13.7,
+      "transcript_end_s": 17.4,
+      "breath": {
+        "kept_s": 0.0,
+        "gain_db": 0.0
+      }
+    }
+  ],
+  "exports": [
+    {
+      "kind": "mp4",
+      "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "aspect": "9:16",
+      "width": 1080,
+      "height": 1920
+    }
+  ],
+  "verification": {
+    "verified": true,
+    "listened": true,
+    "transcript_match": 0.98,
+    "frames": 288,
+    "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 3.0,
+      "text": "The tide log writes itself",
+      "segment": "hook",
+      "source_start_s": 1.0,
+      "source_end_s": 4.0
+    },
+    {
+      "start_s": 3.0,
+      "end_s": 6.0,
+      "text": "Panels reveal the day",
+      "segment": "point",
+      "source_start_s": 5.0,
+      "source_end_s": 8.0
+    },
+    {
+      "start_s": 6.0,
+      "end_s": 9.0,
+      "text": "The dial shows the tide",
+      "segment": "proof",
+      "source_start_s": 9.5,
+      "source_end_s": 12.5
+    },
+    {
+      "start_s": 9.0,
+      "end_s": 12.0,
+      "text": "Start free today",
+      "segment": "close",
+      "source_start_s": 14.0,
+      "source_end_s": 17.0
+    }
+  ],
+  "probes": [
+    {
+      "t_s": 1.5,
+      "expect_segment": "hook",
+      "segment": "hook",
+      "source_t_s": 2.5,
+      "passed": true
+    },
+    {
+      "t_s": 7.5,
+      "expect_segment": "proof",
+      "segment": "proof",
+      "source_t_s": 11.0,
+      "passed": true
+    },
+    {
+      "t_s": 11.0,
+      "expect_segment": "close",
+      "segment": "close",
+      "source_t_s": 16.0,
+      "passed": true
+    }
+  ],
+  "duration_s": 12.0,
+  "fps": 24.0,
+  "frames": 288,
+  "stats": {
+    "edits": 5,
+    "edit_kinds": [
+      "dead_signoff",
+      "filler",
+      "meaning",
+      "retake",
+      "stutter"
+    ],
+    "segments": 4,
+    "source_duration_s": 20.0,
+    "removed_s": 8.0,
+    "max_anchor_error_s": 0.030000000000001137,
+    "breath_slivers": 2,
+    "hook_at_s": 0.5,
+    "transcript_match": 0.98,
+    "aspect": "9:16",
+    "caption_coverage": 1.0,
+    "caption_chunks": 4,
+    "duration_s": 12.0,
+    "bad_source": [],
+    "source_touched": [],
+    "bad_private_copy": [],
+    "bad_edits": [],
+    "duplicate_edits": [],
+    "meaning_unapproved": [],
+    "bad_hook": [],
+    "bad_segments": [],
+    "duplicate_segments": [],
+    "unanchored": [],
+    "breath_loud": [],
+    "unaligned": [],
+    "tiling": [],
+    "bad_duration": [],
+    "bad_exports": [],
+    "missing_mp4": false,
+    "bad_verification": [],
+    "not_listened": [],
+    "big_chunks": [],
+    "fast_captions": [],
+    "timeline_outside": [],
+    "caption_removed": [],
+    "probe_unknown": [],
+    "probe_mismatches": [],
+    "unapplied_edits": [],
+    "unlabelled": [],
+    "ship_ready": true
+  },
+  "sha256": "a193eab834765f168ff22231889c9169f0e53ada9aee955161cc91185ee59e24"
+}

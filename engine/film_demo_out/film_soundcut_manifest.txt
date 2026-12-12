@@ -1,0 +1,6 @@
+soundcut manifest: soundcut-demo
+edits: 5 segments: 4 removed: 8.0s slivers: 2
+aspect: 9:16 anchor: 0.030s match: 0.98
+sha256: a193eab834765f168ff22231889c9169f0e53ada9aee955161cc91185ee59e24
+source harbour-talk local-only private hardlink bbbbbbbbbbbbbbbb
+export mp4 9:16 eeeeeeeeeeeeeeee

@@ -1,0 +1,5 @@
+segment,start_s,end_s,source_in_s,source_out_s
+hook,0.000,3.000,1.000,4.000
+point,3.000,6.000,5.000,8.000
+proof,6.000,9.000,9.500,12.500
+close,9.000,12.000,14.000,17.000
