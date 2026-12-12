@@ -1841,6 +1841,20 @@ from film_check import (
     leasecut_text,
     leasecut_coverage,
     LEASECUT_GUARANTEES,
+    fcpbridge_compile,
+    fcpbridge_at,
+    fcpbridge_png_bytes,
+    fcpbridge_svg_text,
+    fcpbridge_chapters_text,
+    fcpbridge_manifest_text,
+    fcpbridge_export_json_text,
+    fcpbridge_export_csv_text,
+    fcpbridge_plan,
+    fcpbridge_check,
+    fcpbridge_report,
+    fcpbridge_text,
+    fcpbridge_coverage,
+    FCPBRIDGE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -29309,6 +29323,109 @@ def _draw_leasecut_sheet(good):
     return img
 
 
+def _fcpbridge_clips_demo():
+    return [{"id": "open", "role": "video", "start": "0/1 s",
+             "duration": "72/24 s", "label": "Harbour opening"},
+            {"id": "bell", "role": "dialogue", "start": "3/1 s",
+             "duration": "96/24 s", "label": "Bell rings"},
+            {"id": "log", "role": "music", "start": "7/1 s",
+             "duration": "72/24 s", "label": "Log check"},
+            {"id": "tide", "role": "titles", "start": "10/1 s",
+             "duration": "48/24 s", "label": "Tide title"}]
+
+
+def _fcpbridge_writes_demo():
+    path = "/sandbox/film/project.fcpxml"
+    return [{"seq": 1, "op": "trim", "path": path, "undoable": True,
+             "expected_sha256": "a" * 64, "resulting_sha256": "b" * 64},
+            {"seq": 2, "op": "split", "path": path, "undoable": True,
+             "expected_sha256": "b" * 64, "resulting_sha256": "c" * 64},
+            {"seq": 3, "op": "marker", "path": path, "undoable": True,
+             "expected_sha256": "c" * 64, "resulting_sha256": "d" * 64},
+            {"seq": 4, "op": "role", "path": path, "undoable": True,
+             "expected_sha256": "d" * 64, "resulting_sha256": "e" * 64}]
+
+
+def _fcpbridge_kwargs_demo(bundle):
+    return {k: bundle[k] for k in ("source", "quotes", "review", "exports",
+                                   "verification", "captions", "probes",
+                                   "duration_s", "fps", "sandbox_root",
+                                   "per_call_cap")}
+
+
+def _fcpbridge_bundle(**over):
+    bundle = {"board": {"name": "fcpbridge-demo"}, "licence": "contract-only",
+              "title": "fcpbridge-demo", "clips": _fcpbridge_clips_demo(),
+              "writes": _fcpbridge_writes_demo(),
+              "source": {"path": "/sandbox/film/project.fcpxml",
+                         "sandbox_root": "/sandbox/film",
+                         "sha256": "a" * 64, "fcpxml_version": "1.11",
+                         "parser": "defusedxml", "private_api": False},
+              "quotes": [{"id": "q1", "quoted_cost": 2.5, "actual_cost": 2.0,
+                          "confirmed": True, "used": True},
+                         {"id": "q2", "quoted_cost": 4.0, "actual_cost": 3.75,
+                          "confirmed": True, "used": True}],
+              "review": {"filmstrip_frames": [0.5, 3.5, 7.5, 11.0],
+                         "verdict": "pass", "reviewer": "human-1"},
+              "exports": [{"kind": "mp4", "hash": "e-mp4", "fps": 24},
+                          {"kind": "fcpxml", "hash": "e-fcpxml"}],
+              "verification": {"verified": True, "frames": 288,
+                               "hash": "e-mp4"},
+              "captions": [{"start_s": i * 3.0, "end_s": i * 3.0 + 3.0,
+                            "text": t}
+                           for i, t in enumerate(
+                               ["The harbour wakes", "The bell rings twice",
+                                "We check the log", "The tide turned early"])],
+              "probes": [{"t_s": 1.5, "expect_clip": "open",
+                          "expect_role": "video"},
+                         {"t_s": 6.5, "expect_clip": "bell",
+                          "expect_role": "dialogue"},
+                         {"t_s": 11.0, "expect_clip": "tide",
+                          "expect_role": "titles"}],
+              "duration_s": 12.0, "fps": 24,
+              "sandbox_root": "/sandbox/film", "per_call_cap": 5.0,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = fcpbridge_compile(bundle["title"], bundle["clips"],
+                                               bundle["writes"],
+                                               **_fcpbridge_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_fcpbridge():
+    return {"plan": fcpbridge_plan(_fcpbridge_bundle())}
+
+
+def bad_fcpbridge():
+    return {"plan": fcpbridge_plan(_fcpbridge_bundle(licence="MIT", captions=[]))}
+
+
+def warn_fcpbridge():
+    clips = _fcpbridge_clips_demo()
+    clips[0]["label"] = ""
+    return {"plan": fcpbridge_plan(_fcpbridge_bundle(clips=clips))}
+
+
+def _draw_fcpbridge_sheet(good):
+    """Fcpbridge sheet + guarantees."""
+    import io
+    bundle = _fcpbridge_bundle()
+    strip = Image.open(io.BytesIO(fcpbridge_png_bytes(
+        "fcpbridge-demo", _fcpbridge_clips_demo(), _fcpbridge_writes_demo(),
+        **_fcpbridge_kwargs_demo(bundle))))
+    img = Image.new("RGB", (strip.width, strip.height + 216), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in FCPBRIDGE_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]), fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -36663,7 +36780,7 @@ def main():
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
     assert _fc_src.count("return _gate_report(") == 1
-    assert _fc_src.count(' = _gate_report_fn("') == 185
+    assert _fc_src.count(' = _gate_report_fn("') == 186
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -36924,7 +37041,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
     assert _gt_src.count("return _gate_text(") == 1
-    assert _gt_src.count(' = _gate_text_fn("') == 176
+    assert _gt_src.count(' = _gate_text_fn("') == 177
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -37212,7 +37329,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 164
+    assert _gp_src.count("return _gate_plan(") == 165
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -37614,7 +37731,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 164
+    assert _gc_src.count("return _gate_check(") == 165
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -38026,8 +38143,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 182
-    assert _ga_src.count("errors_first=True") == 118
+    assert _ga_src.count("return _gate_apply_accepted(") == 183
+    assert _ga_src.count("errors_first=True") == 119
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -38478,7 +38595,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 164
+    assert _ge_src.count("return _gate_evaluate(") == 165
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -38941,7 +39058,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 184
+    assert _gcov_src.count("return _gate_coverage(") == 185
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -39023,7 +39140,8 @@ def main():
                             "truedoc_coverage",
                             "coedit_coverage",
                             "txedit_coverage",
-                            "leasecut_coverage")
+                            "leasecut_coverage",
+                            "fcpbridge_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -39520,8 +39638,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 117
-    assert _gfn_src.count("return _gate_normalise(") == 108
+        "add = _gate_finding_adder_declared(findings)") == 118
+    assert _gfn_src.count("return _gate_normalise(") == 109
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -40503,7 +40621,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 182
+        "return _gate_apply_accepted(") == 183
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -47279,6 +47397,63 @@ def main():
     lsc_sheet_path = os.path.join(OUT_DIR, "film_leasecut_sheet.png")
     _draw_leasecut_sheet(lsc_good).save(lsc_sheet_path)
     print("leasecut sheet:", lsc_sheet_path)
+    # 229) Fcpbridge FCPXML bridge gate (fcp-mcp-server model):
+    # rational-time clips, sha-chained undoable journal, quote cap,
+    # filmstrip review before deliver.
+    fcb_good, fcb_bad, fcb_warn = good_fcpbridge(), bad_fcpbridge(), warn_fcpbridge()
+    for label, item in (("good", fcb_good), ("bad", fcb_bad), ("warn", fcb_warn)):
+        print("fcpbridge", label, fcpbridge_text(item["plan"]).splitlines()[0])
+    assert fcpbridge_check(fcb_good["plan"])["ok"]
+    assert fcpbridge_check(fcb_good["plan"])["fcpbridge_ready"]
+    assert not fcpbridge_check(fcb_bad["plan"])["ok"]
+    assert fcpbridge_check(fcb_bad["plan"])["errors"] == 2
+    assert fcpbridge_check(fcb_warn["plan"])["ok"]
+    assert fcpbridge_check(fcb_warn["plan"])["warnings"] == 1
+    fcb_rendered = _fcpbridge_bundle()["rendered"]
+    assert fcb_rendered["stats"]["clips"] == 4
+    assert fcb_rendered["stats"]["writes"] == 4
+    assert fcb_rendered["stats"]["quotes"] == 2
+    assert fcb_rendered["stats"]["quoted_total"] == 6.5
+    assert fcb_rendered["stats"]["actual_total"] == 5.75
+    assert fcb_rendered["stats"]["filmstrip_frames"] == 4
+    assert fcb_rendered["frames"] == 288
+    assert fcb_rendered["stats"]["ship_ready"]
+    assert fcb_rendered["stats"]["caption_coverage"] == 1.0
+    fcb_bundle = _fcpbridge_bundle()
+    fcb_at = fcpbridge_at("fcpbridge-demo", _fcpbridge_clips_demo(),
+                          _fcpbridge_writes_demo(), 1.5,
+                          **_fcpbridge_kwargs_demo(fcb_bundle))
+    assert fcb_at["frame"] == 36 and fcb_at["clip"] == "open"
+    assert fcb_at["role"] == "video"
+    assert fcb_at["writes"] == 4
+    assert fcb_at["caption"] == "The harbour wakes"
+    fcb_again = fcpbridge_at("fcpbridge-demo", _fcpbridge_clips_demo(),
+                             _fcpbridge_writes_demo(), 1.5,
+                             **_fcpbridge_kwargs_demo(fcb_bundle))
+    assert fcb_again["sha256"] == fcb_at["sha256"]
+    fcb_reports = {"good": fcpbridge_report(fcb_good["plan"]),
+                   "bad": fcpbridge_report(fcb_bad["plan"]),
+                   "warn": fcpbridge_report(fcb_warn["plan"]), "at_1_5s": fcb_at}
+    for name, payload in (("film_fcpbridge_report.json", fcb_reports),
+                          ("film_fcpbridge_demo.json", fcb_rendered)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, ensure_ascii=False)
+        print("fcpbridge", name, path)
+    for name, fn in (("film_fcpbridge_sheet.svg", fcpbridge_svg_text),
+                     ("film_fcpbridge_chapters.txt", fcpbridge_chapters_text),
+                     ("film_fcpbridge_manifest.txt", fcpbridge_manifest_text),
+                     ("film_fcpbridge_export.json", fcpbridge_export_json_text),
+                     ("film_fcpbridge_export.csv", fcpbridge_export_csv_text)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(fn("fcpbridge-demo", _fcpbridge_clips_demo(),
+                        _fcpbridge_writes_demo(),
+                        **_fcpbridge_kwargs_demo(fcb_bundle)))
+        print("fcpbridge", name, path)
+    fcb_sheet_path = os.path.join(OUT_DIR, "film_fcpbridge_sheet.png")
+    _draw_fcpbridge_sheet(fcb_good).save(fcb_sheet_path)
+    print("fcpbridge sheet:", fcb_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,

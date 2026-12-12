@@ -138825,6 +138825,632 @@ def leasecut_coverage():
         ('ship', 'covered', 'mp4 verification, captions, probes, hashed state')])
 
 
+# --- fcpbridge FCPXML bridge contract gate (fcp-mcp-server model, 2026-12-12) ---
+# DareDev256/fcp-mcp-server (MIT verified via web search 2026-12-12; Final
+# Cut Pro MCP server reading/writing FCPXML with no plugin and no patch,
+# exact rational-time JSON, grouped tools for trims/splits/silence/markers/
+# roles/transcript/keyframes/cross-NLE export, every write journaled with
+# sha256 and undoable, deliver refuses an unreviewed cut, expected_sha256
+# refuses a file changed under the model, generation quote-then-confirm
+# under a per-call cap, defusedxml parsing, sandboxed writes, no private
+# APIs, preview filmstrip check). Contract-only house pattern: the Pen
+# compiles and evaluates the declared bridge contract itself; the editor/
+# host/agent stay outside. No code or text copied. Distinct from txedit
+# (transcript editing + FCPXML export), coedit (shared verb registry + op
+# log), mockedit (MCP session mock) and leasecut (editing lease): none
+# compiles rational-time FCPXML round-trip clips + an expected_sha256
+# guard chain over journaled undoable writes + deliver-refuses-unreviewed
+# + quote-confirm generation cap + sandboxed/no-private-API declarations.
+FCPBRIDGE_GUARANTEES = (
+    ("declared", "title and contract-only licence are declared; a claimed non-contract licence blocks"),
+    ("timeline", "clips tile the piece without gaps: unique ids, declared role, exact rational start/duration as 'num/den s' strings parsed with fractions and frame-aligned at fps"),
+    ("source", "source document declared inside the sandbox root with a sha256, a known FCPXML version, a defused/safe parser and private_api false; no plugin, no patch, no private APIs"),
+    ("journal", "every write journaled and undoable: seq increases by one, op kind known, expected_sha256 equals the previous write's resulting sha256 (the first equals the source sha256, so a file changed under the model refuses), resulting sha256 present, write path inside the sandbox"),
+    ("generation", "generation is quote-then-confirm under a per-call cap: quoted cost at or under the cap, confirmed before use, actual cost at or under the quote"),
+    ("review", "preview filmstrip frames sampled inside the piece with a passing verdict before deliver; deliver refuses an unreviewed cut"),
+    ("ship", "hashed mp4 and fcpxml exports at fps and verification frames equal duration times fps with matching hash; bounded captions cover at least half the piece; probes {t_s, expect_clip, expect_role} verify state, fcpbridge_at deterministic and hashed, out-of-range refused; report, sheet, SVG, manifest and export JSON/CSV compiled deterministically and hashed"),
+)
+FCPBRIDGE_STATUSES = ("completed", "failed")
+FCPBRIDGE_MAX_ITEMS = 65536
+FCPBRIDGE_ROLES = ("video", "dialogue", "music", "effects", "titles")
+FCPBRIDGE_OP_KINDS = ("trim", "split", "silence", "marker", "role",
+                      "transcript", "keyframe", "insert", "delete", "export")
+FCPBRIDGE_FCPXML_VERSIONS = ("1.9", "1.10", "1.11", "1.12", "1.13")
+FCPBRIDGE_PARSERS = ("defusedxml", "defused", "safe")
+
+
+def _fcpbridge_num(value, what):
+    return _gate_num_finite(value, "fcpbridge " + what)
+
+
+def _fcpbridge_rational(value):
+    """Parse an exact 'num/den s' rational-time string to a Fraction."""
+    import re as _re
+    from fractions import Fraction as _Fraction
+    match = _re.fullmatch(r"\s*(\d+)\s*/\s*(\d+)\s*s\s*", str(value or ""))
+    if not match or int(match.group(2)) == 0:
+        return None
+    return _Fraction(int(match.group(1)), int(match.group(2)))
+
+
+def _fcpbridge_sha(value):
+    import re as _re
+    return bool(_re.fullmatch(r"[0-9a-f]{64}", str(value or "")))
+
+
+def _fcpbridge_in_sandbox(path, root):
+    path = str(path or "")
+    root = str(root or "").rstrip("/")
+    return bool(root) and ".." not in path.split("/") \
+        and (path == root or path.startswith(root + "/"))
+
+
+def _fcpbridge_state(req, t_s):
+    import hashlib as _hashlib
+    import json as _json
+    clip = next((r for r in req["clips"] if r["start_s"] <= t_s < r["end_s"]), None)
+    caption = next((r["text"] for r in req["captions"]
+                    if r["start_s"] <= t_s < r["end_s"]), None)
+    state = {"t_s": round(t_s, 6), "frame": int(t_s * req["fps"]),
+             "clip": clip["id"] if clip else None,
+             "role": clip["role"] if clip else None,
+             "writes": len(req["writes"]),
+             "head_sha256": req["writes"][-1]["resulting_sha256"]
+             if req["writes"] else None,
+             "caption": caption}
+    state["sha256"] = _hashlib.sha256(_json.dumps(
+        state, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return state
+
+
+def fcpbridge_compile(title, clips, writes, source=None, quotes=None,
+                      review=None, exports=None, verification=None,
+                      captions=None, probes=None, duration_s=None, fps=24,
+                      sandbox_root=None, per_call_cap=None):
+    """Compile an FCPXML bridge contract: rational-time tiling clips, a
+    sandboxed source document, a sha-chained journal of undoable writes,
+    quote-then-confirm generation under a cap, a preview-filmstrip review
+    before deliver, mp4/fcpxml exports, verification, captions and
+    probes. Raises ValueError on malformed shapes; semantic violations
+    land in ``stats``."""
+    import hashlib as _hashlib
+    import json as _json
+    from fractions import Fraction as _Fraction
+    if not str(title or "").strip():
+        raise ValueError("fcpbridge title required")
+    fps = _fcpbridge_num(fps, "fps")
+    if fps <= 0:
+        raise ValueError("fcpbridge fps must be positive")
+    for name, value in (("clips", clips), ("writes", writes),
+                        ("quotes", quotes), ("exports", exports),
+                        ("captions", captions), ("probes", probes)):
+        if value is not None and not isinstance(value, list):
+            raise ValueError("fcpbridge %s must be a list" % name)
+        if isinstance(value, list) and len(value) > FCPBRIDGE_MAX_ITEMS:
+            raise ValueError("fcpbridge %s too large" % name)
+    clip_rows, bad_clips, duplicate_clips, unlabelled = [], [], [], []
+    bad_rational, unaligned = [], []
+    seen = set()
+    for row in clips or []:
+        if not isinstance(row, dict) or not str(row.get("id") or "").strip() \
+                or row.get("role") not in FCPBRIDGE_ROLES:
+            bad_clips.append(str(row.get("id")) if isinstance(row, dict) else repr(row)); continue
+        start = _fcpbridge_rational(row.get("start"))
+        span = _fcpbridge_rational(row.get("duration"))
+        if start is None or span is None or span <= 0:
+            bad_rational.append(row["id"]); continue
+        if (start * int(fps)).denominator != 1 \
+                or (span * int(fps)).denominator != 1:
+            unaligned.append(row["id"]); continue
+        if row["id"] in seen:
+            duplicate_clips.append(row["id"]); continue
+        seen.add(row["id"])
+        if not str(row.get("label") or "").strip():
+            unlabelled.append(row["id"])
+        clip_rows.append({"id": row["id"], "role": row["role"],
+                          "start": "%d/%d s" % (start.numerator, start.denominator),
+                          "duration": "%d/%d s" % (span.numerator, span.denominator),
+                          "start_s": float(start), "end_s": float(start + span),
+                          "label": str(row.get("label") or "")})
+    clip_rows.sort(key=lambda r: r["start_s"])
+    duration = max([r["end_s"] for r in clip_rows], default=0.0)
+    if duration <= 0:
+        raise ValueError("fcpbridge duration_s must be positive")
+    bad_duration = []
+    if duration_s is not None and abs(_fcpbridge_num(duration_s, "duration_s")
+                                      - duration) > 1e-6:
+        bad_duration.append("duration_s")
+    tiling = []
+    cursor_s = 0.0
+    for r in clip_rows:
+        if abs(r["start_s"] - cursor_s) > 1e-6:
+            tiling.append(r["id"])
+        cursor_s = r["end_s"]
+    if clip_rows and abs(cursor_s - duration) > 1e-6:
+        tiling.append("end")
+    root = sandbox_root or (source.get("sandbox_root")
+                            if isinstance(source, dict) else None)
+    bad_source = []
+    source_row = None
+    if not isinstance(source, dict):
+        bad_source.append("source")
+    else:
+        if not _fcpbridge_in_sandbox(source.get("path"), root):
+            bad_source.append("path-outside-sandbox")
+        if not _fcpbridge_sha(source.get("sha256")):
+            bad_source.append("sha256")
+        if str(source.get("fcpxml_version") or "") not in FCPBRIDGE_FCPXML_VERSIONS:
+            bad_source.append("fcpxml_version")
+        if str(source.get("parser") or "").lower() not in FCPBRIDGE_PARSERS:
+            bad_source.append("parser")
+        if source.get("private_api") is not False:
+            bad_source.append("private_api")
+        source_row = {"path": str(source.get("path") or ""),
+                      "sandbox_root": str(root or ""),
+                      "sha256": str(source.get("sha256") or ""),
+                      "fcpxml_version": str(source.get("fcpxml_version") or ""),
+                      "parser": str(source.get("parser") or ""),
+                      "private_api": source.get("private_api")}
+    write_rows, bad_writes, bad_chain, not_undoable = [], [], [], []
+    unsandboxed_writes, bad_seq = [], []
+    for row in writes or []:
+        if not isinstance(row, dict) \
+                or not isinstance(row.get("seq"), int) \
+                or isinstance(row.get("seq"), bool) \
+                or row.get("op") not in FCPBRIDGE_OP_KINDS \
+                or not _fcpbridge_sha(row.get("expected_sha256")) \
+                or not _fcpbridge_sha(row.get("resulting_sha256")):
+            bad_writes.append(str(row.get("seq")) if isinstance(row, dict) else repr(row)); continue
+        if row.get("undoable") is not True:
+            not_undoable.append(row["seq"])
+        if not _fcpbridge_in_sandbox(row.get("path"), root):
+            unsandboxed_writes.append(row["seq"])
+        write_rows.append({"seq": row["seq"], "op": row["op"],
+                           "path": str(row.get("path") or ""),
+                           "expected_sha256": row["expected_sha256"],
+                           "resulting_sha256": row["resulting_sha256"],
+                           "undoable": row.get("undoable") is True})
+    write_rows.sort(key=lambda r: r["seq"])
+    if not write_rows:
+        bad_writes.append("writes")
+    expected = source_row["sha256"] if source_row else None
+    for i, r in enumerate(write_rows):
+        if r["seq"] != i + 1:
+            bad_seq.append(r["seq"])
+        if expected is not None and r["expected_sha256"] != expected:
+            bad_chain.append(r["seq"])
+        if r["resulting_sha256"] == r["expected_sha256"]:
+            bad_chain.append(r["seq"])
+        expected = r["resulting_sha256"]
+    quote_rows, bad_quotes, over_cap, unconfirmed, over_actual = [], [], [], [], []
+    cap = _fcpbridge_num(per_call_cap, "per_call_cap") \
+        if per_call_cap is not None else None
+    seen = set()
+    for row in quotes or []:
+        try:
+            quoted = _fcpbridge_num(row.get("quoted_cost"), "quote quoted_cost")
+            actual = _fcpbridge_num(row.get("actual_cost"), "quote actual_cost") \
+                if row.get("actual_cost") is not None else None
+        except Exception:
+            bad_quotes.append(str(row.get("id")) if isinstance(row, dict) else repr(row)); continue
+        if not isinstance(row, dict) or not str(row.get("id") or "").strip() \
+                or quoted < 0 or (actual is not None and actual < 0) \
+                or row["id"] in seen:
+            bad_quotes.append(str(row.get("id")) if isinstance(row, dict) else repr(row)); continue
+        seen.add(row["id"])
+        if cap is None or quoted > cap:
+            over_cap.append(row["id"])
+        if row.get("used") and row.get("confirmed") is not True:
+            unconfirmed.append(row["id"])
+        if actual is not None and actual > quoted:
+            over_actual.append(row["id"])
+        quote_rows.append({"id": row["id"], "quoted_cost": quoted,
+                           "actual_cost": actual,
+                           "confirmed": row.get("confirmed") is True,
+                           "used": bool(row.get("used"))})
+    review_row, bad_review = None, []
+    if not isinstance(review, dict):
+        bad_review.append("review")
+    else:
+        frames_sampled = review.get("filmstrip_frames")
+        sampled_ok = isinstance(frames_sampled, list) and frames_sampled and all(
+            isinstance(t, (int, float)) and not isinstance(t, bool)
+            and 0 <= t < duration for t in frames_sampled)
+        if not sampled_ok:
+            bad_review.append("filmstrip_frames")
+        if review.get("verdict") != "pass":
+            bad_review.append("verdict")
+        if not str(review.get("reviewer") or "").strip():
+            bad_review.append("reviewer")
+        review_row = {"filmstrip_frames": list(frames_sampled)
+                      if isinstance(frames_sampled, list) else [],
+                      "verdict": str(review.get("verdict") or ""),
+                      "reviewer": str(review.get("reviewer") or "")}
+    frames = int(round(duration * fps))
+    export_rows, bad_exports = [], []
+    for row in exports or []:
+        if not isinstance(row, dict) or row.get("kind") not in ("mp4", "fcpxml") \
+                or not str(row.get("hash") or "").strip() \
+                or (row.get("kind") == "mp4" and row.get("fps") != fps):
+            bad_exports.append(str(row.get("kind")) if isinstance(row, dict) else repr(row)); continue
+        export_rows.append({"kind": row["kind"], "hash": row["hash"],
+                            "fps": row.get("fps")})
+    mp4 = next((r for r in export_rows if r["kind"] == "mp4"), None)
+    fcpxml = next((r for r in export_rows if r["kind"] == "fcpxml"), None)
+    unreviewed_deliver = bool(export_rows and bad_review)
+    bad_verification = []
+    if not isinstance(verification, dict) or not verification.get("verified") \
+            or verification.get("frames") != frames or mp4 is None \
+            or verification.get("hash") != mp4["hash"]:
+        bad_verification.append("verification")
+    caption_rows, big_chunks, fast_captions, timeline_outside = [], [], [], []
+    covered = 0.0
+    for row in captions or []:
+        if not isinstance(row, dict):
+            timeline_outside.append(repr(row)); continue
+        try:
+            start = _fcpbridge_num(row.get("start_s"), "caption start_s")
+            end = _fcpbridge_num(row.get("end_s"), "caption end_s")
+        except Exception:
+            timeline_outside.append(str(row.get("text"))); continue
+        text = str(row.get("text") or "")
+        if end <= start or start < 0 or end > duration or not text.strip():
+            timeline_outside.append(text[:24]); continue
+        if len(text) > 42:
+            big_chunks.append(text[:24])
+        if len(text.split()) / max(end - start, 1e-9) > 4:
+            fast_captions.append(text[:24])
+        covered += end - start
+        caption_rows.append({"start_s": start, "end_s": end, "text": text})
+    coverage = min(covered / duration, 1.0) if duration else 0.0
+    probe_rows, probe_unknown, probe_mismatches = [], [], []
+    for row in probes or []:
+        if not isinstance(row, dict):
+            probe_unknown.append(repr(row)); continue
+        try:
+            t_s = _fcpbridge_num(row.get("t_s"), "probe t_s")
+        except Exception:
+            probe_unknown.append(str(row.get("t_s"))); continue
+        if t_s < 0 or t_s >= duration:
+            probe_unknown.append(str(t_s)); continue
+        state = _fcpbridge_state({"clips": clip_rows, "writes": write_rows,
+                                  "captions": caption_rows, "fps": fps}, t_s)
+        passed = (row.get("expect_clip") is None
+                  or row["expect_clip"] == state["clip"]) and \
+                 (row.get("expect_role") is None
+                  or row["expect_role"] == state["role"])
+        if not passed:
+            probe_mismatches.append([t_s, row.get("expect_clip"), state["clip"],
+                                     row.get("expect_role"), state["role"]])
+        probe_rows.append({"t_s": t_s, "expect_clip": row.get("expect_clip"),
+                           "expect_role": row.get("expect_role"),
+                           "clip": state["clip"], "role": state["role"],
+                           "passed": passed})
+    by_op = {}
+    for r in write_rows:
+        by_op[r["op"]] = by_op.get(r["op"], 0) + 1
+    stats = {"clips": len(clip_rows),
+             "roles": sorted({r["role"] for r in clip_rows}),
+             "writes": len(write_rows), "writes_by_op": by_op,
+             "head_sha256": write_rows[-1]["resulting_sha256"] if write_rows else None,
+             "quotes": len(quote_rows),
+             "quoted_total": round(sum(r["quoted_cost"] for r in quote_rows), 6),
+             "actual_total": round(sum(r["actual_cost"] or 0 for r in quote_rows), 6),
+             "per_call_cap": cap,
+             "filmstrip_frames": len(review_row["filmstrip_frames"]) if review_row else 0,
+             "exports": len(export_rows),
+             "caption_coverage": coverage, "caption_chunks": len(caption_rows),
+             "duration_s": duration,
+             "bad_clips": bad_clips, "duplicate_clips": duplicate_clips,
+             "bad_rational": bad_rational, "unaligned": unaligned,
+             "tiling": tiling, "bad_duration": bad_duration,
+             "bad_source": bad_source, "bad_writes": bad_writes,
+             "bad_seq": bad_seq, "bad_chain": bad_chain,
+             "not_undoable": not_undoable,
+             "unsandboxed_writes": unsandboxed_writes,
+             "bad_quotes": bad_quotes, "over_cap": over_cap,
+             "unconfirmed": unconfirmed, "over_actual": over_actual,
+             "bad_review": bad_review,
+             "unreviewed_deliver": unreviewed_deliver,
+             "bad_exports": bad_exports, "missing_mp4": mp4 is None,
+             "missing_fcpxml": fcpxml is None,
+             "bad_verification": bad_verification,
+             "big_chunks": big_chunks, "fast_captions": fast_captions,
+             "timeline_outside": timeline_outside,
+             "probe_unknown": probe_unknown,
+             "probe_mismatches": probe_mismatches, "unlabelled": unlabelled}
+    stats["ship_ready"] = not any((bad_clips, duplicate_clips, bad_rational,
+        unaligned, tiling, bad_duration, bad_source, bad_writes, bad_seq,
+        bad_chain, not_undoable, unsandboxed_writes, bad_quotes, over_cap,
+        unconfirmed, over_actual, bad_review, unreviewed_deliver,
+        bad_exports, stats["missing_mp4"], stats["missing_fcpxml"],
+        bad_verification, big_chunks, timeline_outside, probe_unknown,
+        probe_mismatches, coverage < 0.5))
+    req = {"title": str(title).strip(), "clips": clip_rows,
+           "source": source_row, "writes": write_rows, "quotes": quote_rows,
+           "review": review_row, "exports": export_rows,
+           "verification": verification if isinstance(verification, dict) else None,
+           "captions": caption_rows, "probes": probe_rows,
+           "duration_s": duration, "fps": fps, "frames": frames, "stats": stats}
+    req["sha256"] = _hashlib.sha256(_json.dumps(
+        req, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return req
+
+
+def fcpbridge_at(title, clips, writes, t_s, **kwargs):
+    """State at ``t_s``; out-of-range refused."""
+    req = fcpbridge_compile(title, clips, writes, **kwargs)
+    t_s = _fcpbridge_num(t_s, "t_s")
+    if t_s < 0 or t_s >= req["duration_s"]:
+        raise ValueError("fcpbridge t_s %r outside the piece" % (t_s,))
+    return _fcpbridge_state(req, t_s)
+
+
+def fcpbridge_png_bytes(title, clips, writes, **kwargs):
+    """Clip/write/caption sheet as PNG."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = fcpbridge_compile(title, clips, writes, **kwargs)
+    img = Image.new("RGB", (1100, 420), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    draw.text((30, 16), "fcpbridge %s" % req["title"][:52], fill=(240, 240, 245))
+    total = max(req["duration_s"], 1e-9)
+    colours = [(53, 165, 140), (233, 196, 106), (120, 160, 230), (220, 120, 140)]
+    rows = (("clips", [(r["start_s"], r["end_s"], r["id"]) for r in req["clips"]], 50),
+            ("writes", [(total * i / max(len(req["writes"]), 1),
+                         total * (i + 1) / max(len(req["writes"]), 1),
+                         "%d %s" % (r["seq"], r["op"]))
+                        for i, r in enumerate(req["writes"])], 100),
+            ("captions", [(r["start_s"], r["end_s"], r["text"])
+                          for r in req["captions"]], 150))
+    for label, items, y in rows:
+        draw.text((30, y + 5), label, fill=(200, 210, 230))
+        draw.rectangle([150, y, 760, y + 26], fill=(52, 56, 72))
+        for i, (start, end, name) in enumerate(items):
+            x0 = 150 + 610 * start / total
+            x1 = 150 + 610 * end / total
+            draw.rectangle([x0, y + 3, max(x1, x0 + 2), y + 23],
+                           fill=colours[i % len(colours)])
+            if x1 - x0 > 45:
+                draw.text((x0 + 3, y + 6), str(name)[:12], fill=(20, 20, 28))
+    st = req["stats"]
+    draw.text((30, 220), "clips %d writes %d quotes %d filmstrip %d exports %d"
+              % (st["clips"], st["writes"], st["quotes"],
+                 st["filmstrip_frames"], st["exports"]), fill=(180, 240, 200))
+    draw.text((30, 250), "quoted %.2f actual %.2f cap %s frames %d captions %.0f%%"
+              % (st["quoted_total"], st["actual_total"], st["per_call_cap"],
+                 req["frames"], 100 * st["caption_coverage"]),
+              fill=(180, 240, 200))
+    draw.text((30, 380), "sha %s" % req["sha256"][:16], fill=(180, 240, 200))
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def fcpbridge_svg_text(title, clips, writes, **kwargs):
+    req = fcpbridge_compile(title, clips, writes, **kwargs)
+    total = max(req["duration_s"], 1e-9)
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="300">',
+           '<rect width="1100" height="300" fill="#181820"/>']
+    rows = (([(r["start_s"], r["end_s"], r["id"]) for r in req["clips"]], "#35a58c"),
+            ([(r["start_s"], r["end_s"], r["text"][:12])
+              for r in req["captions"]], "#e9c46a"))
+    for i, (items, colour) in enumerate(rows):
+        y = 40 + i * 50
+        out.append('<rect x="150" y="%d" width="610" height="30" fill="#343848"/>' % y)
+        for start, end, name in items:
+            x = 150 + 610 * start / total
+            w = max(610 * (end - start) / total, 2)
+            out.append('<rect x="%.1f" y="%d" width="%.1f" height="24" fill="%s"/>'
+                       % (x, y + 3, w, colour))
+            out.append('<text x="%.1f" y="%d" fill="#f0f0f5" font-size="11">%s</text>'
+                       % (x + 3, y + 18, name))
+    st = req["stats"]
+    out.append('<text x="30" y="220" fill="#b4f0c8" font-size="13">fcpbridge %s: %d writes, %d quotes, filmstrip %d, captions %.0f%%</text>'
+               % (req["title"], st["writes"], st["quotes"],
+                  st["filmstrip_frames"], 100 * st["caption_coverage"]))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def fcpbridge_chapters_text(title, clips, writes, **kwargs):
+    req = fcpbridge_compile(title, clips, writes, **kwargs)
+    lines = ["# fcpbridge chapters: %s" % req["title"]]
+    for r in req["clips"]:
+        lines.append("%.3f %s %s %s %s" % (r["start_s"], r["id"], r["role"],
+                                           r["start"], r["label"]))
+    return "\n".join(lines) + "\n"
+
+
+def fcpbridge_manifest_text(title, clips, writes, **kwargs):
+    req = fcpbridge_compile(title, clips, writes, **kwargs)
+    st = req["stats"]
+    lines = ["fcpbridge manifest: %s" % req["title"],
+             "clips: %d writes: %d quotes: %d filmstrip: %d exports: %d"
+             % (st["clips"], st["writes"], st["quotes"],
+                st["filmstrip_frames"], st["exports"]),
+             "quoted: %.2f actual: %.2f cap: %s head: %s"
+             % (st["quoted_total"], st["actual_total"], st["per_call_cap"],
+                (st["head_sha256"] or "")[:16]),
+             "sha256: %s" % req["sha256"]]
+    for r in req["writes"]:
+        lines.append("write %d %s expected %s resulting %s undoable %s"
+                     % (r["seq"], r["op"], r["expected_sha256"][:8],
+                        r["resulting_sha256"][:8], r["undoable"]))
+    for r in req["exports"]:
+        lines.append("export %s %s" % (r["kind"], r["hash"]))
+    return "\n".join(lines) + "\n"
+
+
+def fcpbridge_export_json_text(title, clips, writes, **kwargs):
+    import json as _json
+    return _json.dumps(fcpbridge_compile(title, clips, writes, **kwargs),
+                       indent=2, sort_keys=True) + "\n"
+
+
+def fcpbridge_export_csv_text(title, clips, writes, **kwargs):
+    req = fcpbridge_compile(title, clips, writes, **kwargs)
+    lines = ["seq,op,expected_sha256,resulting_sha256,undoable"]
+    for r in req["writes"]:
+        lines.append("%d,%s,%s,%s,%s" % (r["seq"], r["op"],
+                                         r["expected_sha256"],
+                                         r["resulting_sha256"], r["undoable"]))
+    return "\n".join(lines) + "\n"
+
+
+def _fcpbridge_kwargs(d):
+    return {"source": d.get("source"), "quotes": d.get("quotes"),
+            "review": d.get("review"), "exports": d.get("exports"),
+            "verification": d.get("verification"),
+            "captions": d.get("captions"), "probes": d.get("probes"),
+            "duration_s": d.get("duration_s"), "fps": d.get("fps", 24),
+            "sandbox_root": d.get("sandbox_root"),
+            "per_call_cap": d.get("per_call_cap")}
+
+
+def _fcpbridge_raw_findings(d):
+    findings = []
+    add = _gate_finding_adder_declared(findings)
+    board = d.get("board") if isinstance(d, dict) else None
+    if not isinstance(board, dict) or not str(board.get("name") or "").strip():
+        add("fcpbridge-board-undeclared", "error", "fcpbridge name not declared",
+            "declare board {name}")
+    licence = str(d.get("licence") or "").strip().lower()
+    if licence != "contract-only":
+        add("fcpbridge-licence", "error",
+            "licence %r is not contract-only (DareDev256/fcp-mcp-server, MIT verified via web search 2026-12-12; FCPXML bridge contract; house pattern contract-only, editor/host/agent outside, no code or text copied)"
+            % (d.get("licence"),), "declare contract-only; no code copied")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = fcpbridge_compile(d.get("title"), d.get("clips"),
+                                  d.get("writes"), **_fcpbridge_kwargs(d))
+    except (ValueError, TypeError) as exc:
+        add("fcpbridge-invalid-input", "error", str(exc),
+            "declare an FCPXML bridge the compiler can hold", "declared")
+        proof = None
+    if proof is not None:
+        st = proof["stats"]
+        facts = {"clips": st["clips"], "roles": st["roles"],
+                 "writes": st["writes"], "writes_by_op": st["writes_by_op"],
+                 "head_sha256": st["head_sha256"],
+                 "quotes": st["quotes"], "quoted_total": st["quoted_total"],
+                 "actual_total": st["actual_total"],
+                 "filmstrip_frames": st["filmstrip_frames"],
+                 "frames": proof["frames"],
+                 "caption_coverage": st["caption_coverage"],
+                 "ship_ready": st["ship_ready"]}
+        checks = (
+            ("fcpbridge-bad-clip", st["bad_clips"] or st["duplicate_clips"], "bad/duplicate clips %s" % (st["bad_clips"] + st["duplicate_clips"],), "unique clips with a declared role", "timeline"),
+            ("fcpbridge-bad-rational", st["bad_rational"], "clips without exact 'num/den s' rational start/duration %s" % (st["bad_rational"],), "declare rational time as 'num/den s'", "timeline"),
+            ("fcpbridge-unaligned", st["unaligned"], "clips not frame-aligned at fps %s" % (st["unaligned"],), "align rational times to whole frames", "timeline"),
+            ("fcpbridge-tiling", st["tiling"], "clips do not tile: %s" % (st["tiling"],), "tile the piece without gaps", "timeline"),
+            ("fcpbridge-bad-duration", st["bad_duration"], "declared duration_s differs from the rational timeline", "match duration_s to the clips", "timeline"),
+            ("fcpbridge-bad-source", st["bad_source"], "source document invalid: %s" % (st["bad_source"],), "sandboxed path, sha256, known FCPXML version, defused/safe parser, private_api false", "source"),
+            ("fcpbridge-bad-write", st["bad_writes"], "bad journal writes %s" % (st["bad_writes"],), "known op, seq, expected/resulting sha256 on every write", "journal"),
+            ("fcpbridge-bad-seq", st["bad_seq"], "journal seq breaks at %s" % (st["bad_seq"],), "seq increases by one from 1", "journal"),
+            ("fcpbridge-bad-chain", st["bad_chain"], "expected_sha256 chain breaks at writes %s (file changed under the model)" % (st["bad_chain"],), "expected_sha256 equals the previous resulting sha256, first equals the source", "journal"),
+            ("fcpbridge-not-undoable", st["not_undoable"], "writes not undoable %s" % (st["not_undoable"],), "journal every write undoable", "journal"),
+            ("fcpbridge-unsandboxed-write", st["unsandboxed_writes"], "writes outside the sandbox %s" % (st["unsandboxed_writes"],), "write only inside the sandbox root", "journal"),
+            ("fcpbridge-bad-quote", st["bad_quotes"], "bad generation quotes %s" % (st["bad_quotes"],), "unique quotes with non-negative costs", "generation"),
+            ("fcpbridge-over-cap", st["over_cap"], "quotes over the per-call cap %s" % (st["over_cap"],), "quote at or under the per-call cap", "generation"),
+            ("fcpbridge-unconfirmed", st["unconfirmed"], "generation used before confirmation %s" % (st["unconfirmed"],), "confirm the quote before use", "generation"),
+            ("fcpbridge-over-actual", st["over_actual"], "actual cost over the quote %s" % (st["over_actual"],), "actual at or under the quoted cost", "generation"),
+            ("fcpbridge-bad-review", st["bad_review"], "preview filmstrip review invalid: %s" % (st["bad_review"],), "sample filmstrip frames, passing verdict, named reviewer", "review"),
+            ("fcpbridge-unreviewed-deliver", st["unreviewed_deliver"], "deliver attempted on an unreviewed cut", "review the filmstrip before deliver", "review"),
+            ("fcpbridge-bad-export", st["bad_exports"], "bad exports %s" % (st["bad_exports"],), "hashed mp4/fcpxml at fps", "ship"),
+            ("fcpbridge-missing-mp4", st["missing_mp4"], "no mp4 export", "export the rendered mp4", "ship"),
+            ("fcpbridge-missing-fcpxml", st["missing_fcpxml"], "no fcpxml export", "export the FCPXML timeline", "ship"),
+            ("fcpbridge-unverified", st["bad_verification"], "verification not frames/hash matched", "verify frames and hash before shipping", "ship"),
+            ("fcpbridge-big-caption", st["big_chunks"], "caption chunks over 42 chars %s" % (st["big_chunks"],), "bound caption chunks", "ship"),
+            ("fcpbridge-caption-outside", st["timeline_outside"], "captions outside the piece %s" % (st["timeline_outside"],), "keep captions inside the piece", "ship"),
+            ("fcpbridge-probe-unknown", st["probe_unknown"], "probes outside the piece %s" % (st["probe_unknown"],), "probe inside the piece", "ship"),
+            ("fcpbridge-probe-mismatch", st["probe_mismatches"], "probe mismatches %s" % (st["probe_mismatches"],), "fix the timeline or the probe", "ship"),
+        )
+        for code, bad, message, fix, stage in checks:
+            if bad:
+                add(code, "error", message, fix, stage)
+        if st["caption_coverage"] < 0.5:
+            add("fcpbridge-caption-coverage", "error",
+                "captions cover only %.0f%% of the piece" % (100 * st["caption_coverage"],),
+                "caption at least half the piece", "ship")
+        if st["unlabelled"]:
+            add("fcpbridge-unlabelled", "warning",
+                "clips without a label %s" % (st["unlabelled"],),
+                "label every clip", "timeline")
+        if st["fast_captions"]:
+            add("fcpbridge-fast-caption", "warning",
+                "caption(s) over 4 words/s: %s" % (st["fast_captions"],),
+                "slow captions to reading speed", "ship")
+        if complete:
+            if rendered != proof:
+                add("fcpbridge-rendered-mismatch", "error",
+                    "rendered fcpbridge compile differs from fcpbridge_compile output",
+                    "ship fcpbridge_compile(...) verbatim", "ship")
+            else:
+                verified = True
+    status = d.get("status", "completed") if isinstance(d, dict) else "completed"
+    if status not in FCPBRIDGE_STATUSES:
+        add("fcpbridge-status-unknown", "error", "unknown status %r" % (status,),
+            "use completed or failed", "declared")
+    elif status == "failed":
+        add("fcpbridge-output-failed", "error", "fcpbridge marked failed",
+            "recompile the FCPXML bridge; do not ship", "declared")
+    return findings, complete, verified, facts
+
+
+def _fcpbridge_apply_accepted(raw, accepted):
+    return _gate_apply_accepted('fcpbridge', raw, accepted, errors_first=True)
+
+
+def _fcpbridge_evaluate(d):
+    return _gate_evaluate(_fcpbridge_raw_findings, _fcpbridge_apply_accepted, d)
+
+
+def _fcpbridge_normalise(d):
+    return _gate_normalise(d, 'fcpbridge', ('board', 'licence', 'title', 'clips', 'writes'), _fcpbridge_kwargs)
+
+
+def fcpbridge_plan(d):
+    """Plan the fcpbridge gate. ``d`` is {"board": {"name"}, "licence":
+    "contract-only", "title", "clips", "writes", "source", "quotes",
+    "review", "exports", "verification", "captions", "probes",
+    "duration_s", "fps", "sandbox_root", "per_call_cap",
+    "rendered": <fcpbridge_compile output>, "status", "accepted": [...]}.
+    Ready needs zero errors AND completeness AND verification."""
+    return _gate_plan("fcpbridge", _fcpbridge_normalise, _fcpbridge_evaluate, d)
+
+
+def fcpbridge_check(plan):
+    """Validate a :func:`fcpbridge_plan` dict; findings re-derived, never trusted."""
+    return _gate_check("fcpbridge", "a", _fcpbridge_evaluate, fcpbridge_coverage, plan)
+
+
+fcpbridge_report = _gate_report_fn("fcpbridge", "film")
+
+
+fcpbridge_text = _gate_text_fn("fcpbridge", fcpbridge_check)
+
+
+def fcpbridge_coverage():
+    """The seven fcpbridge guarantees, all enforced, plus honest pipeline
+    coverage: the Pen compiles and evaluates the declared FCPXML bridge
+    contract itself (rational-time clips, sandboxed source, sha-chained
+    undoable journal, quote-confirm generation cap, filmstrip review,
+    mp4/fcpxml verification, captions); the Final Cut Pro editor/host
+    (MIT, contract only) and its agent stay outside."""
+    return _gate_coverage(FCPBRIDGE_GUARANTEES, [
+        ('declared', 'covered', 'contract-only licence declared'),
+        ('timeline', 'covered', 'rational-time clips tile, frame-aligned'),
+        ('source', 'covered', 'sandboxed source, defused parser, no private API'),
+        ('journal', 'covered', 'sha-chained undoable writes, expected_sha256 guard'),
+        ('generation', 'covered', 'quote-then-confirm under per-call cap'),
+        ('review', 'covered', 'filmstrip review before deliver'),
+        ('ship', 'covered', 'mp4/fcpxml verification, captions, probes, hashed state')])
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -138994,7 +139620,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      motionpack=None,
                      truedoc=None, coedit=None,
                      txedit=None,
-                     leasecut=None):
+                     leasecut=None, fcpbridge=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -140043,6 +140669,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
         ("coedit", coedit, coedit_check),
         ("txedit", txedit, txedit_check),
         ("leasecut", leasecut, leasecut_check),
+        ("fcpbridge", fcpbridge, fcpbridge_check),
     ))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
