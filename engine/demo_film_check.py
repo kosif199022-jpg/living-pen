@@ -1703,6 +1703,19 @@ from film_check import (
     editrun_report,
     editrun_text,
     EDITRUN_GUARANTEES,
+    stagetime_compile,
+    stagetime_at,
+    stagetime_png_bytes,
+    stagetime_svg_text,
+    stagetime_chapters_text,
+    stagetime_manifest_text,
+    stagetime_export_json_text,
+    stagetime_export_csv_text,
+    stagetime_plan,
+    stagetime_check,
+    stagetime_report,
+    stagetime_text,
+    STAGETIME_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -27745,6 +27758,149 @@ def _draw_editrun_sheet(good):
     return img
 
 
+def _stagetime_stage_demo():
+    return {"id": "stage1", "label": "Harbour stage",
+            "width": 1920, "height": 1080,
+            "local_first": True,
+            "cloud_required": False, "uploads": False,
+            "mcp": {"enabled": True, "tools": [
+                {"name": "draw_frame",
+                 "destructive": False},
+                {"name": "set_key",
+                 "destructive": False},
+                {"name": "clear_layer",
+                 "destructive": True,
+                 "requires_confirm": True}]}}
+
+
+def _stagetime_layers_demo():
+    hero = [{"id": "d%02d" % (i + 1),
+             "label": "hero %d" % (i + 1),
+             "frame": i * 6, "hold": 6,
+             "hash": "h%02d" % (i + 1)}
+            for i in range(48)]
+    return [
+        {"id": "hero", "label": "Hero",
+         "kind": "character", "mode": "frame_by_frame",
+         "drawings": hero, "keys": []},
+        {"id": "boat", "label": "Boat", "kind": "prop",
+         "mode": "keyframe", "drawings": [],
+         "keys": [
+             {"frame": 0, "x": 100, "y": 600,
+              "rotation": 0, "scale": 1.0,
+              "easing": "smoothstep"},
+             {"frame": 144, "x": 700, "y": 560,
+              "rotation": 4, "scale": 1.1,
+              "easing": "linear"},
+             {"frame": 287, "x": 1300, "y": 600,
+              "rotation": 0, "scale": 1.0,
+              "easing": "hold"}]},
+        {"id": "wave", "label": "Wave arm",
+         "kind": "effect", "mode": "gesture",
+         "drawings": [], "keys": []},
+        {"id": "sky", "label": "Sky",
+         "kind": "background", "mode": "mixed",
+         "drawings": [{"id": "sky1", "label": "dawn",
+                       "frame": 0, "hold": 288,
+                       "hash": "sky"}],
+         "keys": [
+             {"frame": 0, "x": 0, "y": 0, "rotation": 0,
+              "scale": 1.0, "easing": "linear"},
+             {"frame": 287, "x": -40, "y": 0,
+              "rotation": 0, "scale": 1.05,
+              "easing": "hold"}]}]
+
+
+def _stagetime_kwargs_demo(bundle):
+    return {"duration_s": bundle["duration_s"],
+            "fps": bundle["fps"],
+            "performances": bundle["performances"],
+            "exports": bundle["exports"],
+            "probes": bundle["probes"],
+            "captions": bundle["captions"]}
+
+
+def _stagetime_bundle(**over):
+    bundle = {"board": {"name": "stagetime-demo"},
+              "licence": "contract-only",
+              "title": "stagetime-demo",
+              "stage": _stagetime_stage_demo(),
+              "layers": _stagetime_layers_demo(),
+              "duration_s": 12.0, "fps": 24,
+              "performances": [
+                  {"id": "g1", "label": "Wave gesture",
+                   "layer_id": "wave", "start_s": 2.0,
+                   "end_s": 6.0, "sample_rate": 30,
+                   "samples": 120, "local": True,
+                   "consent": True}],
+              "exports": [
+                  {"id": "e1", "label": "Movie",
+                   "kind": "mp4", "fps": 24,
+                   "frames": 288},
+                  {"id": "e2", "label": "Frames",
+                   "kind": "png_sequence", "fps": 24,
+                   "frames": 288}],
+              "probes": [
+                  {"layer_id": "hero", "t_s": 3.0,
+                   "expect_drawing": "d13"},
+                  {"layer_id": "sky", "t_s": 11.0,
+                   "expect_drawing": "sky1"}],
+              "captions": [
+                  {"start_s": 0, "end_s": 6,
+                   "text": "the harbour wakes "
+                           "before dawn"},
+                  {"start_s": 6, "end_s": 12,
+                   "text": "and the boats head home"}],
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = stagetime_compile(
+            bundle["title"], bundle["stage"],
+            bundle["layers"],
+            **_stagetime_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_stagetime():
+    return {"plan": stagetime_plan(_stagetime_bundle())}
+
+
+def bad_stagetime():
+    return {"plan": stagetime_plan(
+        _stagetime_bundle(licence="Apache-2.0",
+                          captions=[]))}
+
+
+def warn_stagetime():
+    layers = _stagetime_layers_demo()
+    layers[-1]["label"] = ""
+    return {"plan": stagetime_plan(
+        _stagetime_bundle(layers=layers))}
+
+
+def _draw_stagetime_sheet(good):
+    """Stagetime sheet + guarantees."""
+    import io
+    bundle = _stagetime_bundle()
+    strip = Image.open(io.BytesIO(
+        stagetime_png_bytes(
+            "stagetime-demo", _stagetime_stage_demo(),
+            _stagetime_layers_demo(),
+            **_stagetime_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in STAGETIME_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -35099,7 +35255,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 175
+    assert _fc_src.count("return _gate_report(") == 176
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -35359,7 +35515,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 166
+    assert _gt_src.count("return _gate_text(") == 167
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -35647,7 +35803,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 154
+    assert _gp_src.count("return _gate_plan(") == 155
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -36049,7 +36205,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 154
+    assert _gc_src.count("return _gate_check(") == 155
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -36461,8 +36617,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 172
-    assert _ga_src.count("errors_first=True") == 108
+    assert _ga_src.count("return _gate_apply_accepted(") == 173
+    assert _ga_src.count("errors_first=True") == 109
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -36913,7 +37069,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 154
+    assert _ge_src.count("return _gate_evaluate(") == 155
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -37376,7 +37532,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 174
+    assert _gcov_src.count("return _gate_coverage(") == 175
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -37448,7 +37604,8 @@ def main():
                             "tackdiff_coverage",
                             "cutlist_coverage",
                             "bestcut_coverage",
-                            "editrun_coverage")
+                            "editrun_coverage",
+                            "stagetime_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -37945,8 +38102,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 107
-    assert _gfn_src.count("return _gate_normalise(") == 98
+        "add = _gate_finding_adder_declared(findings)") == 108
+    assert _gfn_src.count("return _gate_normalise(") == 99
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -38928,7 +39085,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 172
+        "return _gate_apply_accepted(") == 173
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -44705,6 +44862,124 @@ def main():
         OUT_DIR, "film_editrun_sheet.png")
     er_sheet_img.save(er_sheet_path)
     print("editrun sheet:", er_sheet_path)
+    # 219. Stagetime stage-first 2D animation gate
+    # (nodemode-dev/formmorpheus, Apache-2.0 per
+    # listing, 11 stars; local-first 2D animation /
+    # motion-graphics studio, stage over timeline,
+    # frame-by-frame drawings plus keyframes, gesture
+    # performance, MCP surface; house pattern
+    # contract only, host outside, no code or text
+    # copied).
+    st_good = good_stagetime()
+    st_bad = bad_stagetime()
+    st_warn = warn_stagetime()
+    for label, bundle in (("good", st_good),
+                          ("bad", st_bad),
+                          ("warn", st_warn)):
+        print("stagetime", label,
+              stagetime_text(
+                  bundle["plan"]).splitlines()[0])
+    assert stagetime_check(st_good["plan"])["ok"]
+    assert stagetime_check(
+        st_good["plan"])["warnings"] == 0
+    assert stagetime_check(st_bad["plan"])["errors"] == 2
+    assert stagetime_check(st_warn["plan"])["ok"]
+    assert stagetime_check(
+        st_warn["plan"])["warnings"] == 1
+    st_rendered = st_good["plan"]["rendered"]
+    assert st_rendered["stats"]["layers"] == 4
+    assert st_rendered["stats"]["drawings"] == 49
+    assert st_rendered["stats"]["keys"] == 5
+    assert st_rendered["stats"][
+        "drawing_coverage"] == 1.0
+    assert st_rendered["frames"] == 288
+    assert st_rendered["stats"]["ship_ready"]
+    assert st_rendered["stats"][
+        "caption_coverage"] == 1.0
+    st_bundle = _stagetime_bundle()
+    st_at = stagetime_at(
+        "stagetime-demo", _stagetime_stage_demo(),
+        _stagetime_layers_demo(), 3.0,
+        **_stagetime_kwargs_demo(st_bundle))
+    assert st_at["frame"] == 72
+    assert st_at["layers"]["hero"]["drawing"] == "d13"
+    assert st_at["layers"]["boat"]["transform"][
+        "x"] == 400.0
+    assert st_at["gesture_samples"] == {"wave": 30}
+    st_again = stagetime_at(
+        "stagetime-demo", _stagetime_stage_demo(),
+        _stagetime_layers_demo(), 3.0,
+        **_stagetime_kwargs_demo(st_bundle))
+    assert st_again["sha256"] == st_at["sha256"]
+    st_reports = {
+        "good": stagetime_report(st_good["plan"]),
+        "bad": stagetime_report(st_bad["plan"]),
+        "warn": stagetime_report(st_warn["plan"]),
+        "at_3s": st_at}
+    st_report_path = os.path.join(
+        OUT_DIR, "film_stagetime_report.json")
+    with open(st_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(st_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("stagetime report:", st_report_path)
+    st_demo_path = os.path.join(
+        OUT_DIR, "film_stagetime_demo.json")
+    with open(st_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(st_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("stagetime demo:", st_demo_path)
+    st_svg_path = os.path.join(
+        OUT_DIR, "film_stagetime_sheet.svg")
+    with open(st_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(stagetime_svg_text(
+            "stagetime-demo", _stagetime_stage_demo(),
+            _stagetime_layers_demo(),
+            **_stagetime_kwargs_demo(st_bundle)))
+    print("stagetime svg:", st_svg_path)
+    st_chapters_path = os.path.join(
+        OUT_DIR, "film_stagetime_chapters.txt")
+    with open(st_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(stagetime_chapters_text(
+            "stagetime-demo", _stagetime_stage_demo(),
+            _stagetime_layers_demo(),
+            **_stagetime_kwargs_demo(st_bundle)))
+    print("stagetime chapters:", st_chapters_path)
+    st_manifest_path = os.path.join(
+        OUT_DIR, "film_stagetime_manifest.txt")
+    with open(st_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(stagetime_manifest_text(
+            "stagetime-demo", _stagetime_stage_demo(),
+            _stagetime_layers_demo(),
+            **_stagetime_kwargs_demo(st_bundle)))
+    print("stagetime manifest:", st_manifest_path)
+    st_export_path = os.path.join(
+        OUT_DIR, "film_stagetime_export.json")
+    with open(st_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(stagetime_export_json_text(
+            "stagetime-demo", _stagetime_stage_demo(),
+            _stagetime_layers_demo(),
+            **_stagetime_kwargs_demo(st_bundle)))
+    print("stagetime export:", st_export_path)
+    st_csv_path = os.path.join(
+        OUT_DIR, "film_stagetime_export.csv")
+    with open(st_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(stagetime_export_csv_text(
+            "stagetime-demo", _stagetime_stage_demo(),
+            _stagetime_layers_demo(),
+            **_stagetime_kwargs_demo(st_bundle)))
+    print("stagetime export csv:", st_csv_path)
+    st_sheet_img = _draw_stagetime_sheet(st_good)
+    st_sheet_path = os.path.join(
+        OUT_DIR, "film_stagetime_sheet.png")
+    st_sheet_img.save(st_sheet_path)
+    print("stagetime sheet:", st_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -45098,6 +45373,10 @@ def main():
                  er_svg_path, er_chapters_path,
                  er_manifest_path, er_export_path,
                  er_csv_path, er_sheet_path,
+                 st_report_path, st_demo_path,
+                 st_svg_path, st_chapters_path,
+                 st_manifest_path, st_export_path,
+                 st_csv_path, st_sheet_path,
                  bt_report_path, bt_demo_path,
                  bt_svg_path, bt_chapters_path,
                  bt_manifest_path, bt_export_path,
