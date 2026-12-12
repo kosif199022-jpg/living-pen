@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="420">
+<rect width="1100" height="420" fill="#181820"/>
+<rect id="checkpoint-cp1" x="30" y="30" width="1040" height="40" fill="#35a58c"/>
+<text x="40" y="55" fill="#14141c" font-size="13">checkpoint cp1 approve_all</text>
+<rect id="edit-e1" x="170" y="110" width="222" height="32" fill="#35a58c"/>
+<text x="174" y="130" fill="#14141c" font-size="12">e1 added</text>
+<rect id="edit-e2" x="467" y="150" width="297" height="32" fill="#e9c46a"/>
+<text x="471" y="170" fill="#14141c" font-size="12">e2 modified</text>
+<rect id="edit-e3" x="689" y="190" width="222" height="32" fill="#dc5050"/>
+<text x="693" y="210" fill="#14141c" font-size="12">e3 removed</text>
+<rect id="edit-e4" x="912" y="230" width="148" height="32" fill="#e9c46a"/>
+<text x="916" y="250" fill="#14141c" font-size="12">e4 modified</text>
+<rect id="tack-t1" x="244" y="280" width="74" height="32" fill="#78aaf0"/>
+<text x="248" y="300" fill="#14141c" font-size="12">t1 note</text>
+<rect id="tack-t2" x="541" y="320" width="74" height="32" fill="#78aaf0"/>
+<text x="545" y="340" fill="#14141c" font-size="12">t2 question</text>
+<rect id="tack-t3" x="763" y="280" width="74" height="32" fill="#78aaf0"/>
+<text x="767" y="300" fill="#14141c" font-size="12">t3 issue</text>
+<text x="30" y="392" fill="#b4f0c8" font-size="13">tackdiff tackdiff-demo: 4 edits, diff 92%, 3 tacks, decision approve_all</text>
+</svg>

@@ -1,0 +1,5 @@
+tackdiff tackdiff-demo
+duration 12.000s fps 30.0 frames 360
+checkpoint cp1 restorable True decision approve_all
+edits 4 (+1 -1 ~2) diff 92% ranges 2 tacks 3 motifs 2 captions 100%
+ship_ready True sha256 f594a192e438bdaf3d6c38d4312b89a9f16f0af3a2e8565613bafd347dc56935

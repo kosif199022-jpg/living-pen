@@ -1,0 +1,263 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "tackdiff_ready": true,
+    "complete": true,
+    "tackdiff_verified": true,
+    "facts": {
+      "edits": 4,
+      "tacks": 3,
+      "frames": 360,
+      "diff_coverage": 0.916667,
+      "decision": "approve_all",
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "f594a192e438bdaf3d6c38d4312b89a9f16f0af3a2e8565613bafd347dc56935"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "checkpoint",
+        "diff",
+        "decision",
+        "tacks",
+        "motifs",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "checkpoint",
+          "status": "covered",
+          "note": "before session, restorable"
+        },
+        {
+          "stage": "diff",
+          "status": "covered",
+          "note": "before/after, ranges, undo"
+        },
+        {
+          "stage": "decision",
+          "status": "covered",
+          "note": "approve all or revert all"
+        },
+        {
+          "stage": "tacks",
+          "status": "covered",
+          "note": "note/question/issue stretches"
+        },
+        {
+          "stage": "motifs",
+          "status": "covered",
+          "note": "deterministic, probes"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "tackdiff: 0 error(s), 0 warning(s), tackdiff_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "tackdiff-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (WeftCut/WeftCut, MIT per GitHub listing, agent-edit diff contract; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "tackdiff-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the film",
+        "hint": "caption at least half the film",
+        "guarantee": "totals"
+      }
+    ],
+    "waived": [],
+    "tackdiff_ready": false,
+    "complete": true,
+    "tackdiff_verified": true,
+    "facts": {
+      "edits": 4,
+      "tacks": 3,
+      "frames": 360,
+      "diff_coverage": 0.916667,
+      "decision": "approve_all",
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "efc336b8b6a5b4458c1245cef384e4222b2edd812a79af05fcfe12d7bdb04423"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "checkpoint",
+        "diff",
+        "decision",
+        "tacks",
+        "motifs",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "checkpoint",
+          "status": "covered",
+          "note": "before session, restorable"
+        },
+        {
+          "stage": "diff",
+          "status": "covered",
+          "note": "before/after, ranges, undo"
+        },
+        {
+          "stage": "decision",
+          "status": "covered",
+          "note": "approve all or revert all"
+        },
+        {
+          "stage": "tacks",
+          "status": "covered",
+          "note": "note/question/issue stretches"
+        },
+        {
+          "stage": "motifs",
+          "status": "covered",
+          "note": "deterministic, probes"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "tackdiff-licence": 1,
+      "tackdiff-caption-coverage": 1
+    },
+    "text": "tackdiff: 2 error(s), 0 warning(s), tackdiff_ready=False — BLOCKED\n[tackdiff-licence] licence 'MIT' is not contract-only (WeftCut/WeftCut, MIT per GitHub listing, agent-edit diff contract; house pattern contract-only, host outside, no code or text copied)\n[tackdiff-caption-coverage] captions cover only 0% of the film"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "tackdiff-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled row(s) ['e4']",
+        "hint": "label checkpoint, edits, tacks and motifs",
+        "guarantee": "diff"
+      }
+    ],
+    "waived": [],
+    "tackdiff_ready": true,
+    "complete": true,
+    "tackdiff_verified": true,
+    "facts": {
+      "edits": 4,
+      "tacks": 3,
+      "frames": 360,
+      "diff_coverage": 0.916667,
+      "decision": "approve_all",
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "1d5f7b13957f5c7c5c80930883a261120324a2720302170927ecd3b5e67c6bcb"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "checkpoint",
+        "diff",
+        "decision",
+        "tacks",
+        "motifs",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "checkpoint",
+          "status": "covered",
+          "note": "before session, restorable"
+        },
+        {
+          "stage": "diff",
+          "status": "covered",
+          "note": "before/after, ranges, undo"
+        },
+        {
+          "stage": "decision",
+          "status": "covered",
+          "note": "approve all or revert all"
+        },
+        {
+          "stage": "tacks",
+          "status": "covered",
+          "note": "note/question/issue stretches"
+        },
+        {
+          "stage": "motifs",
+          "status": "covered",
+          "note": "deterministic, probes"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "tackdiff-unlabelled": 1
+    },
+    "text": "tackdiff: 0 error(s), 1 warning(s), tackdiff_ready=True — SHIPS\n[tackdiff-unlabelled] unlabelled row(s) ['e4']"
+  },
+  "at_5": {
+    "t_s": 5.0,
+    "edits": [
+      "e2"
+    ],
+    "tacks": [
+      "t2"
+    ],
+    "decision": "approve_all",
+    "checkpoint_id": "cp1",
+    "diff_coverage": 0.916667,
+    "caption": {
+      "word_index": 5,
+      "word": "tide"
+    },
+    "sha256": "5c7307835ae0c40ee964ed413a1b4ea1f3c107e970c219f8b146921ad0903f84"
+  }
+}

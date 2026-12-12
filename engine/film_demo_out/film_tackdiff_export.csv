@@ -1,0 +1,5 @@
+id,kind,clip_id,start_s,end_s,before,after
+e1,added,title,0.000,3.000,,title card fades in
+e2,modified,tide,4.000,8.000,wide tide shot,close tide shot
+e3,removed,outro,7.000,10.000,old outro card,
+e4,modified,home,10.000,12.000,flat home shot,warm home shot
