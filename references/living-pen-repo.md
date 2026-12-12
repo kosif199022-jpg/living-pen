@@ -4483,3 +4483,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **2602/2602** (was 2576, 26 new; gate delegate counts +1 each, top_level_defs 2786->2806, film_check.py 131,294 lines, line budget 131000->132000, deadcode chars under 5.4M budget, dead 0/dup 0). py_compile clean all three trees; demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Editrun staged edit-run contract gate (dev-10min run 179, 2026-12-12 ~05:20 +03)
+
+- **Slice:** dongnguyenvie/bashcut-agent-kit (MIT, 6 stars) queued lead — done contract-only as `editrun`: ask-once intake with declared route/recipe (re-asking a settled field blocks, unanswered required blocks apply/export), ordered evidence-backed stage checklist (done needs label+hash evidence, later done over earlier required pending blocks, skipped needs a reason, checklist % computed), plan checked without editing then applied as one undoable edit including captions/titles/ducking (missing captions blocks, titles/ducking warn, batched vs individual calls measured), footage-survey and draft-critic audits (fail/pending blocks export, unresolved critical blocks), user workflow gates before a named stage (proceeding past pending/rejected blocks), probes {stage_id,expect_status}, caption coverage/speed; distinct from cutlist (cut list), tackdiff (agent-edit diff) and threegate (director gates); host/editor outside, no code or text copied, claimed non-contract licence blocks.
+- **Proof:** `film_editrun_report.json` sha256 `7481c8a7…` + demo `351e4737…` + svg `88678fef…` + chapters `5a42ff26…` + manifest `ac68911a…` + export json `837446ab…` + csv `e5580872…` + sheet `120f7fd0…` (visually checked clean).
+- **Tests:** check_v2 **2631/2631** all three trees (was 2602, 29 new; gate delegate counts +1 each, top_level_defs 2806->2826, film_check.py 132,384 lines, line budget 132000->133000, deadcode chars 5,390,271 under 5.4M budget, dead 0/dup 0). py_compile clean all three trees; demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
