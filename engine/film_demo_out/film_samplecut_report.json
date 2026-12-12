@@ -1,0 +1,300 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "samplecut_ready": true,
+    "complete": true,
+    "samplecut_verified": true,
+    "facts": {
+      "segments": 4,
+      "segment_kinds": [
+        "motion",
+        "speech"
+      ],
+      "cut_reasons": [
+        "breath",
+        "false_start",
+        "mistake",
+        "pause"
+      ],
+      "scenes": 1,
+      "aspect": "9:16",
+      "sample_s": 10.0,
+      "frames": 288,
+      "caption_coverage": 1.0,
+      "ship_ready": true
+    },
+    "coverage": {
+      "total": 8,
+      "enforced": 8,
+      "guarantees": [
+        "declared",
+        "source",
+        "settings",
+        "segments",
+        "sample",
+        "captions",
+        "scenes",
+        "ship"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "contract-only licence declared"
+        },
+        {
+          "stage": "source",
+          "status": "covered",
+          "note": "local hashed footage, external generators need authorisation"
+        },
+        {
+          "stage": "settings",
+          "status": "covered",
+          "note": "confirmed settings, hash recomputes"
+        },
+        {
+          "stage": "segments",
+          "status": "covered",
+          "note": "segments tile, waveform-checked cut reasons"
+        },
+        {
+          "stage": "sample",
+          "status": "covered",
+          "note": "8-15s sample approved before full render, settings hash bound"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "bounded captions, OCR read-back matches"
+        },
+        {
+          "stage": "scenes",
+          "status": "covered",
+          "note": "motion scenes with declared asset licences"
+        },
+        {
+          "stage": "ship",
+          "status": "covered",
+          "note": "loudness, mp4 aspect verification, checklist, probes"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "samplecut: 0 error(s), 0 warning(s), samplecut_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "samplecut-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (soumatheusgomes/editonny, MIT first-party code verified via web search 2026-12-12; sample-first talking-head edit contract; house pattern contract-only, host/agent/transcriber/OCR/renderer outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "samplecut-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the piece",
+        "hint": "caption at least half the piece",
+        "guarantee": "captions"
+      }
+    ],
+    "waived": [],
+    "samplecut_ready": false,
+    "complete": true,
+    "samplecut_verified": true,
+    "facts": {
+      "segments": 4,
+      "segment_kinds": [
+        "motion",
+        "speech"
+      ],
+      "cut_reasons": [
+        "breath",
+        "false_start",
+        "mistake",
+        "pause"
+      ],
+      "scenes": 1,
+      "aspect": "9:16",
+      "sample_s": 10.0,
+      "frames": 288,
+      "caption_coverage": 0.0,
+      "ship_ready": false
+    },
+    "coverage": {
+      "total": 8,
+      "enforced": 8,
+      "guarantees": [
+        "declared",
+        "source",
+        "settings",
+        "segments",
+        "sample",
+        "captions",
+        "scenes",
+        "ship"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "contract-only licence declared"
+        },
+        {
+          "stage": "source",
+          "status": "covered",
+          "note": "local hashed footage, external generators need authorisation"
+        },
+        {
+          "stage": "settings",
+          "status": "covered",
+          "note": "confirmed settings, hash recomputes"
+        },
+        {
+          "stage": "segments",
+          "status": "covered",
+          "note": "segments tile, waveform-checked cut reasons"
+        },
+        {
+          "stage": "sample",
+          "status": "covered",
+          "note": "8-15s sample approved before full render, settings hash bound"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "bounded captions, OCR read-back matches"
+        },
+        {
+          "stage": "scenes",
+          "status": "covered",
+          "note": "motion scenes with declared asset licences"
+        },
+        {
+          "stage": "ship",
+          "status": "covered",
+          "note": "loudness, mp4 aspect verification, checklist, probes"
+        }
+      ]
+    },
+    "by_code": {
+      "samplecut-licence": 1,
+      "samplecut-caption-coverage": 1
+    },
+    "text": "samplecut: 2 error(s), 0 warning(s), samplecut_ready=False — BLOCKED\n[samplecut-licence] licence 'MIT' is not contract-only (soumatheusgomes/editonny, MIT first-party code verified via web search 2026-12-12; sample-first talking-head edit contract; house pattern contract-only, host/agent/transcriber/OCR/renderer outside, no code or text copied)\n[samplecut-caption-coverage] captions cover only 0% of the piece"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "samplecut-unlabelled",
+        "severity": "warning",
+        "message": "segments without a label ['explain']",
+        "hint": "label every segment",
+        "guarantee": "segments"
+      }
+    ],
+    "waived": [],
+    "samplecut_ready": true,
+    "complete": true,
+    "samplecut_verified": true,
+    "facts": {
+      "segments": 4,
+      "segment_kinds": [
+        "motion",
+        "speech"
+      ],
+      "cut_reasons": [
+        "breath",
+        "false_start",
+        "mistake",
+        "pause"
+      ],
+      "scenes": 1,
+      "aspect": "9:16",
+      "sample_s": 10.0,
+      "frames": 288,
+      "caption_coverage": 1.0,
+      "ship_ready": true
+    },
+    "coverage": {
+      "total": 8,
+      "enforced": 8,
+      "guarantees": [
+        "declared",
+        "source",
+        "settings",
+        "segments",
+        "sample",
+        "captions",
+        "scenes",
+        "ship"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "contract-only licence declared"
+        },
+        {
+          "stage": "source",
+          "status": "covered",
+          "note": "local hashed footage, external generators need authorisation"
+        },
+        {
+          "stage": "settings",
+          "status": "covered",
+          "note": "confirmed settings, hash recomputes"
+        },
+        {
+          "stage": "segments",
+          "status": "covered",
+          "note": "segments tile, waveform-checked cut reasons"
+        },
+        {
+          "stage": "sample",
+          "status": "covered",
+          "note": "8-15s sample approved before full render, settings hash bound"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "bounded captions, OCR read-back matches"
+        },
+        {
+          "stage": "scenes",
+          "status": "covered",
+          "note": "motion scenes with declared asset licences"
+        },
+        {
+          "stage": "ship",
+          "status": "covered",
+          "note": "loudness, mp4 aspect verification, checklist, probes"
+        }
+      ]
+    },
+    "by_code": {
+      "samplecut-unlabelled": 1
+    },
+    "text": "samplecut: 0 error(s), 1 warning(s), samplecut_ready=True — SHIPS\n[samplecut-unlabelled] segments without a label ['explain']"
+  },
+  "at_1_5s": {
+    "t_s": 1.5,
+    "frame": 36,
+    "segment": "hook",
+    "kind": "speech",
+    "caption": "The tide log writes itself",
+    "in_sample": true,
+    "sha256": "252029002e0a7bdb10c3c937c829370b9da810e67d78302360dcc1987ec6edab"
+  }
+}

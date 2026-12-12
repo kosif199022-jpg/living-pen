@@ -1,0 +1,5 @@
+segment,start_s,end_s,kind,cut_reason
+hook,0.000,3.000,speech,pause
+explain,3.000,6.000,speech,breath
+scene,6.000,9.000,motion,mistake
+close,9.000,12.000,speech,false_start

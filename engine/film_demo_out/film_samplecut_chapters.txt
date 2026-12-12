@@ -1,0 +1,5 @@
+# samplecut chapters: samplecut-demo
+0.000 hook speech cut pause Hook
+3.000 explain speech cut breath Explain
+6.000 scene motion cut mistake Motion scene
+9.000 close speech cut false_start Close

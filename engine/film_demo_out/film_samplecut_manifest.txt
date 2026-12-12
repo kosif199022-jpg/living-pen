@@ -1,0 +1,6 @@
+samplecut manifest: samplecut-demo
+segments: 4 scenes: 1 sample: 10.0s
+aspect: 9:16 frames: 288
+sha256: d828f31d129e1082d4c995a3f991e2d554897ee12e080d751999271a8e7d1efe
+settings confirmed 55930e0ec6ef4854
+export mp4 9:16 eeeeeeeeeeeeeeee
