@@ -4673,3 +4673,12 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Sync:** 3 engine + 21 proof byte-identical build==skill==program; SKILL.md 403->404 lines, api-inventory 419->420 lines.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+### Dev-10min run 200 — 2026-12-12 — (a) engine + (g) sweep — springseq gate
+- **Slice:** haidrrrry/claude-remotion-skill queued lead (STUDIED 118) DONE contract-only as springseq (MIT verified + web search 2026-12-12, 1718 stars; springs/stagger/grade/grain/Ken Burns/word captions/render-inspect-fix loop), host/agent/Remotion/renderer outside, no code/text copied, claimed non-contract licence blocks; adu-motion-video + motion-video-skill + true-story-video already in engine (grep-verified), not re-done.
+- **Gate:** `film_check.py` gains `springseq_compile` (frame-deterministic composition; sequences tile frame-exact; spring params in range, step response computed by `springseq_spring_value`; stagger fits, clamped both sides; hashed draft/inspected-per-sequence/fixes applied/final differs/approved; word-synced captions >=0.5; licence-declared layers, grain>0.05 warns; loudness/mp4/verification/probes) + `springseq_at/png_bytes/svg_text/chapters_text/manifest_text/export_json_text/export_csv_text` + `SPRINGSEQ_GUARANTEES` (8) + plan/check/report/text/coverage. Wired opt-in `springseq` (232 params), demo 235 (4 sequences, 360 frames, SHIPS 0/0; bad 2 BLOCKED; warn unlabelled; sheet checked).
+- **Proof:** `film_springseq_report.json` sha256 `b8f21aae…` + demo `62641760…` + svg `d181be8c…` + chapters `6b9fb367…` + manifest `5def158c…` + export json `172548a2…` + csv `30f2b918…` + sheet `b9e3745a…` + 13 regenerated audit/deadcode proofs (21 proof files).
+- **Tests:** check_v2 3087/3087 (was 3067, 20 new; top_level_defs 2548->2567; film_check.py 144,628->144,859 lines budget <145000, dead 0/dup 0), py_compile clean, demo exit 0.
+- **Sync:** 3 engine + 21 proof byte-identical build==skill==program; SKILL.md 404->405 lines, api-inventory 420->421 lines.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
