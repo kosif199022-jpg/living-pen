@@ -1729,6 +1729,19 @@ from film_check import (
     talkhead_report,
     talkhead_text,
     TALKHEAD_GUARANTEES,
+    mockedit_compile,
+    mockedit_at,
+    mockedit_png_bytes,
+    mockedit_svg_text,
+    mockedit_chapters_text,
+    mockedit_manifest_text,
+    mockedit_export_json_text,
+    mockedit_export_csv_text,
+    mockedit_plan,
+    mockedit_check,
+    mockedit_report,
+    mockedit_text,
+    MOCKEDIT_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -28056,6 +28069,177 @@ def _draw_talkhead_sheet(good):
     return img
 
 
+def _mockedit_source_demo():
+    return {"id": "take1", "label": "Harbour take",
+            "hash": "abc123", "width": 1920,
+            "height": 1080, "local_only": True,
+            "cloud": False, "uploading": False,
+            "untouched": True}
+
+
+def _mockedit_words_demo():
+    return _talkhead_words_demo()
+
+
+def _mockedit_kwargs_demo(bundle):
+    return {"duration_s": bundle["duration_s"],
+            "fps": bundle["fps"],
+            "cuts": bundle["cuts"],
+            "tool_calls": bundle["tool_calls"],
+            "framing": bundle["framing"],
+            "caption_style": bundle["caption_style"],
+            "captions": bundle["captions"],
+            "loudness": bundle["loudness"],
+            "exports": bundle["exports"],
+            "probes": bundle["probes"],
+            "boundary_tolerance_s": bundle[
+                "boundary_tolerance_s"]}
+
+
+def _mockedit_bundle(**over):
+    bundle = {"board": {"name": "mockedit-demo"},
+              "licence": "contract-only",
+              "title": "mockedit-demo",
+              "source": _mockedit_source_demo(),
+              "words": _mockedit_words_demo(),
+              "duration_s": 20.0, "fps": 30,
+              "boundary_tolerance_s": 0.05,
+              "cuts": [
+                  {"id": "c1", "label": "head silence",
+                   "kind": "silence", "start_s": 0,
+                   "end_s": 0.5, "status": "approved",
+                   "applied": True},
+                  {"id": "c2", "label": "pause",
+                   "kind": "silence", "start_s": 6.5,
+                   "end_s": 8.0, "status": "approved",
+                   "applied": True},
+                  {"id": "c3", "label": "filler",
+                   "kind": "filler", "start_s": 14.0,
+                   "end_s": 15.5, "status": "approved",
+                   "applied": True},
+                  {"id": "c4", "label": "tail silence",
+                   "kind": "silence", "start_s": 19.5,
+                   "end_s": 20.0, "status": "approved",
+                   "applied": True},
+                  {"id": "c5", "label": "keep the laugh",
+                   "kind": "other", "start_s": 8.0,
+                   "end_s": 8.4, "status": "rejected",
+                   "applied": False}],
+              "tool_calls": [
+                  {"seq": 1, "tool": "transcribe",
+                   "label": "Whisper words",
+                   "args_hash": "a1", "result": "ok",
+                   "destructive": False,
+                   "undoable": True},
+                  {"seq": 2, "tool": "propose_cuts",
+                   "label": "word-boundary proposals",
+                   "args_hash": "a2", "result": "ok",
+                   "destructive": False,
+                   "undoable": True},
+                  {"seq": 3, "tool": "apply_cuts",
+                   "label": "approved cuts only",
+                   "args_hash": "a3", "result": "ok",
+                   "destructive": True,
+                   "undoable": True},
+                  {"seq": 4, "tool": "frame_speaker",
+                   "label": "vertical keyframes",
+                   "args_hash": "a4", "result": "ok",
+                   "destructive": False,
+                   "undoable": True},
+                  {"seq": 5, "tool": "caption_words",
+                   "label": "styled word captions",
+                   "args_hash": "a5", "result": "ok",
+                   "destructive": False,
+                   "undoable": True},
+                  {"seq": 6, "tool": "export_mp4",
+                   "label": "loudness + export",
+                   "args_hash": "a6", "result": "ok",
+                   "destructive": True,
+                   "undoable": True}],
+              "framing": {
+                  "keyframes": [
+                      {"t_s": 0.0, "speaker": "host",
+                       "crop": {"x": 600, "y": 0,
+                                "w": 608, "h": 1080}},
+                      {"t_s": 6.0, "speaker": "host",
+                       "crop": {"x": 656, "y": 0,
+                                "w": 608, "h": 1080}},
+                      {"t_s": 12.0, "speaker": "host",
+                       "crop": {"x": 712, "y": 0,
+                                "w": 608, "h": 1080}}],
+                  "target_w": 1080, "target_h": 1920},
+              "caption_style": {
+                  "font": "Amiri", "size_px": 64,
+                  "colour": "#ffffff",
+                  "position": "bottom",
+                  "max_words": 4, "max_chars": 32},
+              "captions": None,
+              "loudness": {"target_lufs": -14,
+                           "measured_lufs": -14.2,
+                           "tolerance_lu": 1.0,
+                           "true_peak_dbtp": -1.5},
+              "exports": [
+                  {"id": "e1", "label": "Reel",
+                   "kind": "mp4", "fps": 30,
+                   "frames": 480, "width": 1080,
+                   "height": 1920},
+                  {"id": "e2", "label": "Subs",
+                   "kind": "srt", "fps": 30,
+                   "frames": 0}],
+              "probes": [
+                  {"t_s": 1.0, "expect_segment": "keep-1",
+                   "expect_word": "wakes"},
+                  {"t_s": 7.0, "expect_segment": "keep-2",
+                   "expect_word": "the"}],
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = mockedit_compile(
+            bundle["title"], bundle["source"],
+            bundle["words"],
+            **_mockedit_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_mockedit():
+    return {"plan": mockedit_plan(_mockedit_bundle())}
+
+
+def bad_mockedit():
+    return {"plan": mockedit_plan(
+        _mockedit_bundle(licence="MIT",
+                         captions=[]))}
+
+
+def warn_mockedit():
+    source = _mockedit_source_demo()
+    source["label"] = ""
+    return {"plan": mockedit_plan(
+        _mockedit_bundle(source=source))}
+
+
+def _draw_mockedit_sheet(good):
+    """Mockedit sheet + guarantees."""
+    import io
+    bundle = _mockedit_bundle()
+    strip = Image.open(io.BytesIO(
+        mockedit_png_bytes(
+            "mockedit-demo", _mockedit_source_demo(),
+            _mockedit_words_demo(),
+            **_mockedit_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in MOCKEDIT_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
 
 
 def main():
@@ -35411,7 +35595,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 177
+    assert _fc_src.count("return _gate_report(") == 178
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -35671,7 +35855,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 168
+    assert _gt_src.count("return _gate_text(") == 169
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -35959,7 +36143,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 156
+    assert _gp_src.count("return _gate_plan(") == 157
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -36361,7 +36545,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 156
+    assert _gc_src.count("return _gate_check(") == 157
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -36773,8 +36957,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 174
-    assert _ga_src.count("errors_first=True") == 110
+    assert _ga_src.count("return _gate_apply_accepted(") == 175
+    assert _ga_src.count("errors_first=True") == 111
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -37225,7 +37409,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 156
+    assert _ge_src.count("return _gate_evaluate(") == 157
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -37688,7 +37872,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 176
+    assert _gcov_src.count("return _gate_coverage(") == 177
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -37762,7 +37946,8 @@ def main():
                             "bestcut_coverage",
                             "editrun_coverage",
                             "stagetime_coverage",
-                            "talkhead_coverage")
+                            "talkhead_coverage",
+                            "mockedit_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -38259,8 +38444,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 109
-    assert _gfn_src.count("return _gate_normalise(") == 100
+        "add = _gate_finding_adder_declared(findings)") == 110
+    assert _gfn_src.count("return _gate_normalise(") == 101
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -39242,7 +39427,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 174
+        "return _gate_apply_accepted(") == 175
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -45254,6 +45439,129 @@ def main():
         OUT_DIR, "film_talkhead_sheet.png")
     th_sheet_img.save(th_sheet_path)
     print("talkhead sheet:", th_sheet_path)
+    # 221. Mockedit agent-edit session contract gate
+    # (NirjharBhattacharjee/mockingbird, MIT per
+    # README; local agent video editor, Whisper
+    # word-boundary cuts, vertical speaker framing,
+    # word captions, loudness, MCP; house pattern
+    # contract only, host outside, no code or text
+    # copied).
+    me_good = good_mockedit()
+    me_bad = bad_mockedit()
+    me_warn = warn_mockedit()
+    for label, bundle in (("good", me_good),
+                          ("bad", me_bad),
+                          ("warn", me_warn)):
+        print("mockedit", label,
+              mockedit_text(
+                  bundle["plan"]).splitlines()[0])
+    assert mockedit_check(me_good["plan"])["ok"]
+    assert mockedit_check(
+        me_good["plan"])["warnings"] == 0
+    assert mockedit_check(me_bad["plan"])["errors"] == 2
+    assert mockedit_check(me_warn["plan"])["ok"]
+    assert mockedit_check(
+        me_warn["plan"])["warnings"] == 1
+    me_rendered = me_good["plan"]["rendered"]
+    assert me_rendered["stats"]["words"] == 40
+    assert me_rendered["stats"]["kept_words"] == 40
+    assert me_rendered["stats"]["proposals"] == 5
+    assert me_rendered["stats"]["applied_cuts"] == 4
+    assert me_rendered["stats"]["rejected_cuts"] == 1
+    assert me_rendered["stats"]["tool_calls"] == 6
+    assert me_rendered["stats"]["keyframes"] == 3
+    assert me_rendered["stats"]["removed_s"] == 4.0
+    assert me_rendered["stats"]["segments"] == 3
+    assert me_rendered["output_duration_s"] == 16.0
+    assert me_rendered["stats"]["compression"] == 0.8
+    assert me_rendered["frames"] == 480
+    assert me_rendered["stats"]["ship_ready"]
+    assert me_rendered["stats"][
+        "caption_coverage"] == 0.96875
+    me_bundle = _mockedit_bundle()
+    me_at = mockedit_at(
+        "mockedit-demo", _mockedit_source_demo(),
+        _mockedit_words_demo(), 1.0,
+        **_mockedit_kwargs_demo(me_bundle))
+    assert me_at["frame"] == 30
+    assert me_at["segment"] == "keep-1"
+    assert me_at["source_t_s"] == 1.5
+    assert me_at["word"] == "wakes"
+    assert me_at["crop"]["x"] == 609.333333
+    me_again = mockedit_at(
+        "mockedit-demo", _mockedit_source_demo(),
+        _mockedit_words_demo(), 1.0,
+        **_mockedit_kwargs_demo(me_bundle))
+    assert me_again["sha256"] == me_at["sha256"]
+    me_reports = {
+        "good": mockedit_report(me_good["plan"]),
+        "bad": mockedit_report(me_bad["plan"]),
+        "warn": mockedit_report(me_warn["plan"]),
+        "at_1s": me_at}
+    me_report_path = os.path.join(
+        OUT_DIR, "film_mockedit_report.json")
+    with open(me_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(me_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("mockedit report:", me_report_path)
+    me_demo_path = os.path.join(
+        OUT_DIR, "film_mockedit_demo.json")
+    with open(me_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(me_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("mockedit demo:", me_demo_path)
+    me_svg_path = os.path.join(
+        OUT_DIR, "film_mockedit_sheet.svg")
+    with open(me_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(mockedit_svg_text(
+            "mockedit-demo", _mockedit_source_demo(),
+            _mockedit_words_demo(),
+            **_mockedit_kwargs_demo(me_bundle)))
+    print("mockedit svg:", me_svg_path)
+    me_chapters_path = os.path.join(
+        OUT_DIR, "film_mockedit_chapters.txt")
+    with open(me_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(mockedit_chapters_text(
+            "mockedit-demo", _mockedit_source_demo(),
+            _mockedit_words_demo(),
+            **_mockedit_kwargs_demo(me_bundle)))
+    print("mockedit chapters:", me_chapters_path)
+    me_manifest_path = os.path.join(
+        OUT_DIR, "film_mockedit_manifest.txt")
+    with open(me_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(mockedit_manifest_text(
+            "mockedit-demo", _mockedit_source_demo(),
+            _mockedit_words_demo(),
+            **_mockedit_kwargs_demo(me_bundle)))
+    print("mockedit manifest:", me_manifest_path)
+    me_export_path = os.path.join(
+        OUT_DIR, "film_mockedit_export.json")
+    with open(me_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(mockedit_export_json_text(
+            "mockedit-demo", _mockedit_source_demo(),
+            _mockedit_words_demo(),
+            **_mockedit_kwargs_demo(me_bundle)))
+    print("mockedit export:", me_export_path)
+    me_csv_path = os.path.join(
+        OUT_DIR, "film_mockedit_export.csv")
+    with open(me_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(mockedit_export_csv_text(
+            "mockedit-demo", _mockedit_source_demo(),
+            _mockedit_words_demo(),
+            **_mockedit_kwargs_demo(me_bundle)))
+    print("mockedit export csv:", me_csv_path)
+    me_sheet_img = _draw_mockedit_sheet(me_good)
+    me_sheet_path = os.path.join(
+        OUT_DIR, "film_mockedit_sheet.png")
+    me_sheet_img.save(me_sheet_path)
+    print("mockedit sheet:", me_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
