@@ -1651,6 +1651,19 @@ from film_check import (
     threegate_report,
     threegate_text,
     THREEGATE_GUARANTEES,
+    tackdiff_compile,
+    tackdiff_at,
+    tackdiff_png_bytes,
+    tackdiff_svg_text,
+    tackdiff_chapters_text,
+    tackdiff_manifest_text,
+    tackdiff_export_json_text,
+    tackdiff_export_csv_text,
+    tackdiff_plan,
+    tackdiff_check,
+    tackdiff_report,
+    tackdiff_text,
+    TACKDIFF_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -27113,6 +27126,141 @@ def _draw_threegate_sheet(good):
     return img
 
 
+
+def _tackdiff_checkpoint_demo():
+    return {"id": "cp1", "label": "before agent session",
+            "created_before_session": True,
+            "restorable": True}
+
+
+def _tackdiff_edits_demo():
+    return [
+        {"id": "e1", "label": "Title card in",
+         "kind": "added", "clip_id": "title",
+         "start_s": 0, "end_s": 3, "before": "",
+         "after": "title card fades in", "undoable": True},
+        {"id": "e2", "label": "Tide close-up",
+         "kind": "modified", "clip_id": "tide",
+         "start_s": 4, "end_s": 8,
+         "before": "wide tide shot",
+         "after": "close tide shot", "undoable": True},
+        {"id": "e3", "label": "Old outro out",
+         "kind": "removed", "clip_id": "outro",
+         "start_s": 7, "end_s": 10,
+         "before": "old outro card", "after": "",
+         "undoable": True},
+        {"id": "e4", "label": "Home grade",
+         "kind": "modified", "clip_id": "home",
+         "start_s": 10, "end_s": 12,
+         "before": "flat home shot",
+         "after": "warm home shot", "undoable": True}]
+
+
+def _tackdiff_tacks_demo():
+    return [
+        {"id": "t1", "label": "Title timing note",
+         "kind": "note", "start_s": 1, "end_s": 2,
+         "resolved": True},
+        {"id": "t2", "label": "Close enough?",
+         "kind": "question", "start_s": 5, "end_s": 6,
+         "resolved": True},
+        {"id": "t3", "label": "Outro gap checked",
+         "kind": "issue", "start_s": 8, "end_s": 9,
+         "resolved": True}]
+
+
+def _tackdiff_motifs_demo():
+    return [
+        {"id": "m1", "label": "Lower third",
+         "deterministic": True},
+        {"id": "m2", "label": "Harbour stamp",
+         "deterministic": True}]
+
+
+def _tackdiff_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "a paper boat outruns the tide"},
+            {"start_s": 6, "end_s": 12,
+             "text": "the harbour gate opens home"}]
+
+
+def _tackdiff_probes_demo():
+    return [{"t_s": 5, "expect_edit": "e2"},
+            {"t_s": 8.5, "expect_tack": "t3"},
+            {"t_s": 11, "expect_edit": "e4"}]
+
+
+def _tackdiff_kwargs_demo(bundle):
+    return {"fps": bundle["fps"], "tacks": bundle["tacks"],
+            "motifs": bundle["motifs"],
+            "decision": bundle["decision"],
+            "export_claimed": bundle["export_claimed"],
+            "probes": bundle["probes"],
+            "captions": bundle["captions"]}
+
+
+def _tackdiff_bundle(**over):
+    bundle = {"board": {"name": "tackdiff-demo"},
+              "licence": "contract-only",
+              "title": "tackdiff-demo",
+              "checkpoint": _tackdiff_checkpoint_demo(),
+              "edits": _tackdiff_edits_demo(),
+              "duration_s": 12.0, "fps": 30,
+              "tacks": _tackdiff_tacks_demo(),
+              "motifs": _tackdiff_motifs_demo(),
+              "decision": "approve_all",
+              "export_claimed": False,
+              "probes": _tackdiff_probes_demo(),
+              "captions": _tackdiff_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = tackdiff_compile(
+            bundle["title"], bundle["checkpoint"],
+            bundle["edits"], bundle["duration_s"],
+            **_tackdiff_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_tackdiff():
+    return {"plan": tackdiff_plan(_tackdiff_bundle())}
+
+
+def bad_tackdiff():
+    return {"plan": tackdiff_plan(
+        _tackdiff_bundle(licence="MIT", captions=[]))}
+
+
+def warn_tackdiff():
+    edits = _tackdiff_edits_demo()
+    edits[-1]["label"] = ""
+    return {"plan": tackdiff_plan(
+        _tackdiff_bundle(edits=edits))}
+
+
+def _draw_tackdiff_sheet(good):
+    """Tackdiff sheet + guarantees."""
+    import io
+    bundle = _tackdiff_bundle()
+    strip = Image.open(io.BytesIO(
+        tackdiff_png_bytes(
+            "tackdiff-demo", _tackdiff_checkpoint_demo(),
+            _tackdiff_edits_demo(), 12.0,
+            **_tackdiff_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in TACKDIFF_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -34466,7 +34614,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 171
+    assert _fc_src.count("return _gate_report(") == 172
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -34726,7 +34874,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 162
+    assert _gt_src.count("return _gate_text(") == 163
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -35014,7 +35162,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 150
+    assert _gp_src.count("return _gate_plan(") == 151
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -35416,7 +35564,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 150
+    assert _gc_src.count("return _gate_check(") == 151
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -35828,8 +35976,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 168
-    assert _ga_src.count("errors_first=True") == 104
+    assert _ga_src.count("return _gate_apply_accepted(") == 169
+    assert _ga_src.count("errors_first=True") == 105
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -36280,7 +36428,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 150
+    assert _ge_src.count("return _gate_evaluate(") == 151
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -36743,7 +36891,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 170
+    assert _gcov_src.count("return _gate_coverage(") == 171
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -36811,7 +36959,8 @@ def main():
                             "isostory_coverage",
                             "mathtrack_coverage",
                             "beatgrid_coverage",
-                            "threegate_coverage")
+                            "threegate_coverage",
+                            "tackdiff_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -37308,8 +37457,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 103
-    assert _gfn_src.count("return _gate_normalise(") == 94
+        "add = _gate_finding_adder_declared(findings)") == 104
+    assert _gfn_src.count("return _gate_normalise(") == 95
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -38291,7 +38440,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 168
+        "return _gate_apply_accepted(") == 169
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -43562,6 +43711,140 @@ def main():
         OUT_DIR, "film_threegate_sheet.png")
     tg_sheet_img.save(tg_sheet_path)
     print("threegate sheet:", tg_sheet_path)
+    # 215. Tackdiff agent-edit diff contract gate
+    # (WeftCut/WeftCut, MIT per GitHub listing, 585
+    # stars; agent edits live on the timeline and in undo
+    # history, session checkpoint restorable in one
+    # click, timeline diff added/removed/modified with
+    # before-and-after and affected ranges, Approve all
+    # or Revert all, Tacks pin note/question/issue to a
+    # time stretch, Motifs deterministic frame by frame;
+    # house pattern contract only, host outside, no code
+    # or text copied).
+    td_good = good_tackdiff()
+    td_bad = bad_tackdiff()
+    td_warn = warn_tackdiff()
+    for label, bundle in (("good", td_good),
+                          ("bad", td_bad),
+                          ("warn", td_warn)):
+        print("tackdiff", label,
+              tackdiff_text(
+                  bundle["plan"]).splitlines()[0])
+    assert tackdiff_check(td_good["plan"])["ok"]
+    assert tackdiff_check(
+        td_good["plan"])["warnings"] == 0
+    assert tackdiff_check(td_bad["plan"])["errors"] == 2
+    assert tackdiff_check(td_warn["plan"])["ok"]
+    assert tackdiff_check(
+        td_warn["plan"])["warnings"] == 1
+    td_rendered = td_good["plan"]["rendered"]
+    assert td_rendered["stats"]["edits"] == 4
+    assert td_rendered["stats"]["added"] == 1
+    assert td_rendered["stats"]["removed"] == 1
+    assert td_rendered["stats"]["modified"] == 2
+    assert td_rendered["stats"]["tacks"] == 3
+    assert td_rendered["stats"]["motifs"] == 2
+    assert td_rendered["frames"] == 360
+    assert td_rendered["stats"]["diff_coverage"] == \
+        round(11 / 12, 6)
+    assert td_rendered["affected_ranges"] == \
+        [[0, 3], [4, 12]]
+    assert td_rendered["stats"]["overlaps"] == ["e2/e3"]
+    assert td_rendered["decision"] == "approve_all"
+    assert td_rendered["stats"]["ship_ready"]
+    assert td_rendered["stats"][
+        "caption_coverage"] == 1.0
+    td_bundle = _tackdiff_bundle()
+    td_at = tackdiff_at(
+        "tackdiff-demo", _tackdiff_checkpoint_demo(),
+            _tackdiff_edits_demo(),
+        12.0, 5.0,
+        **_tackdiff_kwargs_demo(td_bundle))
+    assert td_at["edits"] == ["e2"]
+    assert td_at["tacks"] == ["t2"]
+    assert td_at["decision"] == "approve_all"
+    assert td_at["checkpoint_id"] == "cp1"
+    assert td_at["caption"]["word"] == "tide"
+    td_again = tackdiff_at(
+        "tackdiff-demo", _tackdiff_checkpoint_demo(),
+            _tackdiff_edits_demo(),
+        12.0, 5.0,
+        **_tackdiff_kwargs_demo(td_bundle))
+    assert td_again["sha256"] == td_at["sha256"]
+    td_reports = {
+        "good": tackdiff_report(td_good["plan"]),
+        "bad": tackdiff_report(td_bad["plan"]),
+        "warn": tackdiff_report(td_warn["plan"]),
+        "at_5": td_at}
+    td_report_path = os.path.join(
+        OUT_DIR, "film_tackdiff_report.json")
+    with open(td_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(td_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("tackdiff report:", td_report_path)
+    td_demo_path = os.path.join(
+        OUT_DIR, "film_tackdiff_demo.json")
+    with open(td_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(td_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("tackdiff demo:", td_demo_path)
+    td_svg_path = os.path.join(
+        OUT_DIR, "film_tackdiff_sheet.svg")
+    with open(td_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(tackdiff_svg_text(
+            "tackdiff-demo", _tackdiff_checkpoint_demo(),
+            _tackdiff_edits_demo(),
+            12.0,
+            **_tackdiff_kwargs_demo(td_bundle)))
+    print("tackdiff svg:", td_svg_path)
+    td_chapters_path = os.path.join(
+        OUT_DIR, "film_tackdiff_chapters.txt")
+    with open(td_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(tackdiff_chapters_text(
+            "tackdiff-demo", _tackdiff_checkpoint_demo(),
+            _tackdiff_edits_demo(),
+            12.0,
+            **_tackdiff_kwargs_demo(td_bundle)))
+    print("tackdiff chapters:", td_chapters_path)
+    td_manifest_path = os.path.join(
+        OUT_DIR, "film_tackdiff_manifest.txt")
+    with open(td_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(tackdiff_manifest_text(
+            "tackdiff-demo", _tackdiff_checkpoint_demo(),
+            _tackdiff_edits_demo(),
+            12.0,
+            **_tackdiff_kwargs_demo(td_bundle)))
+    print("tackdiff manifest:", td_manifest_path)
+    td_export_path = os.path.join(
+        OUT_DIR, "film_tackdiff_export.json")
+    with open(td_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(tackdiff_export_json_text(
+            "tackdiff-demo", _tackdiff_checkpoint_demo(),
+            _tackdiff_edits_demo(),
+            12.0,
+            **_tackdiff_kwargs_demo(td_bundle)))
+    print("tackdiff export:", td_export_path)
+    td_csv_path = os.path.join(
+        OUT_DIR, "film_tackdiff_export.csv")
+    with open(td_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(tackdiff_export_csv_text(
+            "tackdiff-demo", _tackdiff_checkpoint_demo(),
+            _tackdiff_edits_demo(),
+            12.0,
+            **_tackdiff_kwargs_demo(td_bundle)))
+    print("tackdiff export csv:", td_csv_path)
+    td_sheet_img = _draw_tackdiff_sheet(td_good)
+    td_sheet_path = os.path.join(
+        OUT_DIR, "film_tackdiff_sheet.png")
+    td_sheet_img.save(td_sheet_path)
+    print("tackdiff sheet:", td_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -44010,7 +44293,11 @@ def main():
                  tg_report_path, tg_demo_path,
                  tg_svg_path, tg_chapters_path,
                  tg_manifest_path, tg_export_path,
-                 tg_csv_path, tg_sheet_path):
+                 tg_csv_path, tg_sheet_path,
+                 td_report_path, td_demo_path,
+                 td_svg_path, td_chapters_path,
+                 td_manifest_path, td_export_path,
+                 td_csv_path, td_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
