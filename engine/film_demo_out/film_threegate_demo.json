@@ -1,0 +1,389 @@
+{
+  "title": "threegate-demo",
+  "duration_s": 12.0,
+  "fps": 30.0,
+  "frames": 360,
+  "cards": [
+    {
+      "id": "c1",
+      "label": "Harbour dawn",
+      "hook": "the harbour wakes in one breath",
+      "idea": "dawn over paper boats",
+      "look": "ink wash",
+      "frame": true,
+      "picked": false
+    },
+    {
+      "id": "c2",
+      "label": "Paper harbour",
+      "hook": "a paper boat outruns the tide",
+      "idea": "one boat, three gates, home",
+      "look": "cut paper",
+      "frame": true,
+      "picked": true
+    },
+    {
+      "id": "c3",
+      "label": "Night harbour",
+      "hook": "lamps count the returning boats",
+      "idea": "night tally of boats",
+      "look": "chalkboard",
+      "frame": true,
+      "picked": false
+    }
+  ],
+  "shots": [
+    {
+      "id": "s1",
+      "label": "Launch",
+      "start_s": 0.0,
+      "end_s": 3.0,
+      "keyframe": true,
+      "takeaway": "the boat leaves",
+      "hang_s": 0.0
+    },
+    {
+      "id": "s2",
+      "label": "Tide",
+      "start_s": 3.0,
+      "end_s": 6.0,
+      "keyframe": true,
+      "takeaway": "the tide pushes back",
+      "hang_s": 0.0
+    },
+    {
+      "id": "s3",
+      "label": "Gate",
+      "start_s": 6.0,
+      "end_s": 9.0,
+      "keyframe": true,
+      "takeaway": "the harbour gate opens",
+      "hang_s": 0.0
+    },
+    {
+      "id": "s4",
+      "label": "Home",
+      "start_s": 9.0,
+      "end_s": 12.0,
+      "keyframe": true,
+      "takeaway": "the boat is home",
+      "hang_s": 0.0
+    }
+  ],
+  "cues": [
+    {
+      "id": "v1",
+      "label": "Voice launch",
+      "kind": "voice",
+      "start_s": 0.0,
+      "end_s": 3.0
+    },
+    {
+      "id": "b1",
+      "label": "Beat tide",
+      "kind": "beat",
+      "start_s": 3.0,
+      "end_s": 6.0
+    },
+    {
+      "id": "v2",
+      "label": "Voice gate",
+      "kind": "voice",
+      "start_s": 6.0,
+      "end_s": 9.0
+    },
+    {
+      "id": "m1",
+      "label": "Music home",
+      "kind": "music",
+      "start_s": 9.0,
+      "end_s": 12.0
+    }
+  ],
+  "checks": [
+    {
+      "id": "k01",
+      "label": "check 1",
+      "scene": "s1",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k02",
+      "label": "check 2",
+      "scene": "s2",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k03",
+      "label": "check 3",
+      "scene": "s3",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k04",
+      "label": "check 4",
+      "scene": "s4",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k05",
+      "label": "check 5",
+      "scene": "s1",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k06",
+      "label": "check 6",
+      "scene": "s2",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k07",
+      "label": "check 7",
+      "scene": "s3",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k08",
+      "label": "check 8",
+      "scene": "s4",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k09",
+      "label": "check 9",
+      "scene": "s1",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k10",
+      "label": "check 10",
+      "scene": "s2",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k11",
+      "label": "check 11",
+      "scene": "s3",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k12",
+      "label": "check 12",
+      "scene": "s4",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k13",
+      "label": "check 13",
+      "scene": "s1",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k14",
+      "label": "check 14",
+      "scene": "s2",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k15",
+      "label": "check 15",
+      "scene": "s3",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k16",
+      "label": "check 16",
+      "scene": "s4",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k17",
+      "label": "check 17",
+      "scene": "s1",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k18",
+      "label": "check 18",
+      "scene": "s2",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k19",
+      "label": "check 19",
+      "scene": "s3",
+      "status": "pass",
+      "fix": ""
+    },
+    {
+      "id": "k20",
+      "label": "check 20",
+      "scene": "s4",
+      "status": "pass",
+      "fix": ""
+    }
+  ],
+  "review": [
+    {
+      "axis": "idea",
+      "score": 8.0
+    },
+    {
+      "axis": "look",
+      "score": 7.0
+    },
+    {
+      "axis": "hook",
+      "score": 8.0
+    },
+    {
+      "axis": "sound",
+      "score": 9.0
+    },
+    {
+      "axis": "pace",
+      "score": 7.0
+    },
+    {
+      "axis": "clarity",
+      "score": 8.0
+    },
+    {
+      "axis": "craft",
+      "score": 7.0
+    },
+    {
+      "axis": "ending",
+      "score": 8.0
+    }
+  ],
+  "draft": {
+    "contact_sheet": true,
+    "least_liked": "tide shot drags",
+    "versions": []
+  },
+  "picked_card": "c2",
+  "sound_first": true,
+  "heavy_3d": false,
+  "paid_service": false,
+  "gate2_required": false,
+  "gate2_approved": false,
+  "probes": [
+    {
+      "t_s": 1.5,
+      "expect_shot": "s1",
+      "passed": true,
+      "shot_id": "s1"
+    },
+    {
+      "t_s": 4.5,
+      "expect_shot": "s2",
+      "passed": true,
+      "shot_id": "s2"
+    },
+    {
+      "t_s": 7.5,
+      "expect_shot": "s3",
+      "passed": true,
+      "shot_id": "s3"
+    }
+  ],
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 6.0,
+      "text": "a paper boat outruns the tide",
+      "words": [
+        "a",
+        "paper",
+        "boat",
+        "outruns",
+        "the",
+        "tide"
+      ]
+    },
+    {
+      "start_s": 6.0,
+      "end_s": 12.0,
+      "text": "the harbour gate opens home",
+      "words": [
+        "the",
+        "harbour",
+        "gate",
+        "opens",
+        "home"
+      ]
+    }
+  ],
+  "stats": {
+    "cards": 3,
+    "picked": 1,
+    "shots": 4,
+    "cues": 4,
+    "coverage": 1.0,
+    "max_hang_s": 0.0,
+    "checks": 20,
+    "checks_passed": 20,
+    "check_pass_share": 1.0,
+    "review_axes": 8,
+    "review_mean": 7.75,
+    "versions": 0,
+    "bad_format": [],
+    "bad_cards": [],
+    "card_count_bad": false,
+    "pick_bad": false,
+    "bad_shots": [],
+    "bad_cues": [],
+    "bad_checks": [],
+    "bad_review": [],
+    "outside": [],
+    "no_keyframe": [],
+    "no_takeaway": [],
+    "overlaps": [],
+    "gaps": [],
+    "sound_not_first": false,
+    "hang_block": [],
+    "hang_warn": [],
+    "gate2_missing": false,
+    "check_fail": [],
+    "check_pending": [],
+    "fix_missing": [],
+    "checks_short": false,
+    "review_axes_bad": false,
+    "review_low": [],
+    "review_mean_warn": false,
+    "draft_no_sheet": false,
+    "draft_undecided": false,
+    "duplicate_cards": [],
+    "duplicate_shots": [],
+    "unlabelled": [],
+    "probe_mismatches": [],
+    "probe_unknown": [],
+    "probe_outside": [],
+    "timeline_outside": [],
+    "caption_coverage": 1.0,
+    "fast_captions": [],
+    "no_shots": false,
+    "ship_ready": true
+  },
+  "sha256": "8527ec37a4ee1e2fa0a385bc8cac84210c6ee61c9f334ab49934a2251973d4ac"
+}

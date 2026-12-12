@@ -1,0 +1,265 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "threegate_ready": true,
+    "complete": true,
+    "threegate_verified": true,
+    "facts": {
+      "cards": 3,
+      "shots": 4,
+      "frames": 360,
+      "checks_passed": 20,
+      "review_mean": 7.75,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "8527ec37a4ee1e2fa0a385bc8cac84210c6ee61c9f334ab49934a2251973d4ac"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "cards",
+        "storyboard",
+        "sound",
+        "checks",
+        "draft",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "cards",
+          "status": "covered",
+          "note": "2-3 concept cards, one pick"
+        },
+        {
+          "stage": "storyboard",
+          "status": "covered",
+          "note": "keyframe, takeaway, gate 2 rule"
+        },
+        {
+          "stage": "sound",
+          "status": "covered",
+          "note": "sound-first cues, hangs, probes"
+        },
+        {
+          "stage": "checks",
+          "status": "covered",
+          "note": "20-point check, named fixes, 8 axes"
+        },
+        {
+          "stage": "draft",
+          "status": "covered",
+          "note": "contact sheet, least-liked or versions"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "threegate: 0 error(s), 0 warning(s), threegate_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "threegate-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (ZLHad/OpenVideoHarness, MIT verified at study, three-gate director contract; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "threegate-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the film",
+        "hint": "caption at least half the film",
+        "guarantee": "totals"
+      }
+    ],
+    "waived": [],
+    "threegate_ready": false,
+    "complete": true,
+    "threegate_verified": true,
+    "facts": {
+      "cards": 3,
+      "shots": 4,
+      "frames": 360,
+      "checks_passed": 20,
+      "review_mean": 7.75,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "1c10b2548135a92fc56e6b00965142b8f9fe149baa5b18237c779999c7156bb5"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "cards",
+        "storyboard",
+        "sound",
+        "checks",
+        "draft",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "cards",
+          "status": "covered",
+          "note": "2-3 concept cards, one pick"
+        },
+        {
+          "stage": "storyboard",
+          "status": "covered",
+          "note": "keyframe, takeaway, gate 2 rule"
+        },
+        {
+          "stage": "sound",
+          "status": "covered",
+          "note": "sound-first cues, hangs, probes"
+        },
+        {
+          "stage": "checks",
+          "status": "covered",
+          "note": "20-point check, named fixes, 8 axes"
+        },
+        {
+          "stage": "draft",
+          "status": "covered",
+          "note": "contact sheet, least-liked or versions"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "threegate-licence": 1,
+      "threegate-caption-coverage": 1
+    },
+    "text": "threegate: 2 error(s), 0 warning(s), threegate_ready=False — BLOCKED\n[threegate-licence] licence 'MIT' is not contract-only (ZLHad/OpenVideoHarness, MIT verified at study, three-gate director contract; house pattern contract-only, host outside, no code or text copied)\n[threegate-caption-coverage] captions cover only 0% of the film"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "threegate-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled row(s) ['k20']",
+        "hint": "label every card, shot, cue and check",
+        "guarantee": "cards"
+      }
+    ],
+    "waived": [],
+    "threegate_ready": true,
+    "complete": true,
+    "threegate_verified": true,
+    "facts": {
+      "cards": 3,
+      "shots": 4,
+      "frames": 360,
+      "checks_passed": 20,
+      "review_mean": 7.75,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "1e7a784d7d22954cadad00cb3aa905d9e3257a3b119ae73db8134f022b924497"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "cards",
+        "storyboard",
+        "sound",
+        "checks",
+        "draft",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "cards",
+          "status": "covered",
+          "note": "2-3 concept cards, one pick"
+        },
+        {
+          "stage": "storyboard",
+          "status": "covered",
+          "note": "keyframe, takeaway, gate 2 rule"
+        },
+        {
+          "stage": "sound",
+          "status": "covered",
+          "note": "sound-first cues, hangs, probes"
+        },
+        {
+          "stage": "checks",
+          "status": "covered",
+          "note": "20-point check, named fixes, 8 axes"
+        },
+        {
+          "stage": "draft",
+          "status": "covered",
+          "note": "contact sheet, least-liked or versions"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "report, captions, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "threegate-unlabelled": 1
+    },
+    "text": "threegate: 0 error(s), 1 warning(s), threegate_ready=True — SHIPS\n[threegate-unlabelled] unlabelled row(s) ['k20']"
+  },
+  "at_7_5": {
+    "t_s": 7.5,
+    "shot_id": "s3",
+    "takeaway": "the harbour gate opens",
+    "progress": 0.5,
+    "cues": [
+      "v2"
+    ],
+    "caption": {
+      "word_index": 1,
+      "word": "harbour"
+    },
+    "picked_card": "c2",
+    "gate2_required": false,
+    "gate2_approved": false,
+    "review_mean": 7.75,
+    "checks_passed": 20,
+    "sha256": "503348249a6469fcd6b2cbccb97c4f25a5ea7042b740680eaf142e9e4d8fd38b"
+  }
+}

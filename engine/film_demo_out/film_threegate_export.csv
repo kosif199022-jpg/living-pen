@@ -1,0 +1,5 @@
+id,start_s,end_s,keyframe,hang_s,takeaway
+s1,0.000,3.000,True,0.0,the boat leaves
+s2,3.000,6.000,True,0.0,the tide pushes back
+s3,6.000,9.000,True,0.0,the harbour gate opens
+s4,9.000,12.000,True,0.0,the boat is home

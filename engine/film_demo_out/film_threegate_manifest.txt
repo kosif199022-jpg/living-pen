@@ -1,0 +1,5 @@
+threegate threegate-demo
+duration 12.000s fps 30.0 frames 360
+gate1 cards 3 picked c2 gate2 required False approved False gate3 sheet True versions 0
+shots 4 cues 4 max hang 0.000s checks 20/20 review 7.75 captions 100%
+ship_ready True sha256 8527ec37a4ee1e2fa0a385bc8cac84210c6ee61c9f334ab49934a2251973d4ac

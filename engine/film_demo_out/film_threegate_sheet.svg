@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="420">
+<rect width="1100" height="420" fill="#181820"/>
+<rect id="card-c1" x="30" y="30" width="320" height="70" fill="#464c60"/>
+<text x="40" y="70" fill="#14141c" font-size="13">c1 </text>
+<rect id="card-c2" x="380" y="30" width="320" height="70" fill="#35a58c"/>
+<text x="390" y="70" fill="#14141c" font-size="13">c2 PICKED</text>
+<rect id="card-c3" x="730" y="30" width="320" height="70" fill="#464c60"/>
+<text x="740" y="70" fill="#14141c" font-size="13">c3 </text>
+<rect id="shot-s1" x="170" y="150" width="222" height="36" fill="#78aaf0"/>
+<text x="174" y="172" fill="#14141c" font-size="12">s1</text>
+<rect id="shot-s2" x="392" y="150" width="222" height="36" fill="#e9c46a"/>
+<text x="396" y="172" fill="#14141c" font-size="12">s2</text>
+<rect id="shot-s3" x="615" y="150" width="222" height="36" fill="#35a58c"/>
+<text x="619" y="172" fill="#14141c" font-size="12">s3</text>
+<rect id="shot-s4" x="838" y="150" width="222" height="36" fill="#be8ce6"/>
+<text x="842" y="172" fill="#14141c" font-size="12">s4</text>
+<line x1="170" y1="140" x2="170" y2="230" stroke="#f0965a"/>
+<line x1="392" y1="140" x2="392" y2="230" stroke="#f0965a"/>
+<line x1="615" y1="140" x2="615" y2="230" stroke="#f0965a"/>
+<line x1="838" y1="140" x2="838" y2="230" stroke="#f0965a"/>
+<text x="30" y="392" fill="#b4f0c8" font-size="13">threegate threegate-demo: 3 cards, 4 shots, checks 20/20, review 7.75</text>
+</svg>

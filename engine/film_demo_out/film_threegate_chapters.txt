@@ -1,0 +1,4 @@
+00:00 s1 Launch -- the boat leaves
+00:03 s2 Tide -- the tide pushes back
+00:06 s3 Gate -- the harbour gate opens
+00:09 s4 Home -- the boat is home
