@@ -1,0 +1,5 @@
+id,kind,source,start_s,end_s,transition,beat_deviation_s
+s1,footage,own,0.000,3.000,cut,None
+s2,photo,own,3.000,6.000,wipe,0.0
+s3,drawn,drawn,6.000,9.000,cut,0.0
+s4,endcard,drawn,9.000,12.000,cut,0.0

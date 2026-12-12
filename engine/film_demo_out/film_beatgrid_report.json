@@ -1,0 +1,263 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "beatgrid_ready": true,
+    "complete": true,
+    "beatgrid_verified": true,
+    "facts": {
+      "shots": 4,
+      "layers": 4,
+      "frames": 360,
+      "cuts_on_grid": 3,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "0912a7a992394eef7b9e911295cd6bb76f45cbf2968d55ded130d7df10e94b87"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "shots",
+        "beatgrid",
+        "layers",
+        "mix",
+        "captions",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "shots",
+          "status": "covered",
+          "note": "tiling, local sources, end card"
+        },
+        {
+          "stage": "beatgrid",
+          "status": "covered",
+          "note": "BPM grid deviation, probes, state"
+        },
+        {
+          "stage": "layers",
+          "status": "covered",
+          "note": "shot binding, z-levels, alpha"
+        },
+        {
+          "stage": "mix",
+          "status": "covered",
+          "note": "voice windows, duck gain"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "key word, coverage, speed"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "report, cover, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "beatgrid: 0 error(s), 0 warning(s), beatgrid_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "beatgrid-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (Octonove/invokard-studio, MIT per listing, two-engine local reel contract; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "beatgrid-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the reel",
+        "hint": "caption at least half the reel",
+        "guarantee": "captions"
+      }
+    ],
+    "waived": [],
+    "beatgrid_ready": false,
+    "complete": true,
+    "beatgrid_verified": true,
+    "facts": {
+      "shots": 4,
+      "layers": 4,
+      "frames": 360,
+      "cuts_on_grid": 3,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "9adbbe0abb5f4e8ad2de714c48f73d52e9de83b4cfb00665f48b6386c4f4e59a"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "shots",
+        "beatgrid",
+        "layers",
+        "mix",
+        "captions",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "shots",
+          "status": "covered",
+          "note": "tiling, local sources, end card"
+        },
+        {
+          "stage": "beatgrid",
+          "status": "covered",
+          "note": "BPM grid deviation, probes, state"
+        },
+        {
+          "stage": "layers",
+          "status": "covered",
+          "note": "shot binding, z-levels, alpha"
+        },
+        {
+          "stage": "mix",
+          "status": "covered",
+          "note": "voice windows, duck gain"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "key word, coverage, speed"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "report, cover, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "beatgrid-licence": 1,
+      "beatgrid-caption-coverage": 1
+    },
+    "text": "beatgrid: 2 error(s), 0 warning(s), beatgrid_ready=False — BLOCKED\n[beatgrid-licence] licence 'MIT' is not contract-only (Octonove/invokard-studio, MIT per listing, two-engine local reel contract; house pattern contract-only, host outside, no code or text copied)\n[beatgrid-caption-coverage] captions cover only 0% of the reel"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "beatgrid-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled row(s) ['card']",
+        "hint": "label every shot and layer",
+        "guarantee": "shots"
+      }
+    ],
+    "waived": [],
+    "beatgrid_ready": true,
+    "complete": true,
+    "beatgrid_verified": true,
+    "facts": {
+      "shots": 4,
+      "layers": 4,
+      "frames": 360,
+      "cuts_on_grid": 3,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "9f252ec701fa2fae6909009035bd3142c9e6288bd1d6082959b83f0ca7895da8"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "shots",
+        "beatgrid",
+        "layers",
+        "mix",
+        "captions",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "shots",
+          "status": "covered",
+          "note": "tiling, local sources, end card"
+        },
+        {
+          "stage": "beatgrid",
+          "status": "covered",
+          "note": "BPM grid deviation, probes, state"
+        },
+        {
+          "stage": "layers",
+          "status": "covered",
+          "note": "shot binding, z-levels, alpha"
+        },
+        {
+          "stage": "mix",
+          "status": "covered",
+          "note": "voice windows, duck gain"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "key word, coverage, speed"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "report, cover, sheet, renders"
+        }
+      ]
+    },
+    "by_code": {
+      "beatgrid-unlabelled": 1
+    },
+    "text": "beatgrid: 0 error(s), 1 warning(s), beatgrid_ready=True — SHIPS\n[beatgrid-unlabelled] unlabelled row(s) ['card']"
+  },
+  "at_7_5": {
+    "t_s": 7.5,
+    "shot_id": "s3",
+    "shot_kind": "drawn",
+    "progress": 0.5,
+    "layers": [
+      "chart"
+    ],
+    "beat_index": 15,
+    "beat_phase": 0.0,
+    "caption": {
+      "word_index": 1,
+      "word": "layers",
+      "key_word": "drawn",
+      "key_active": false
+    },
+    "ducked": true,
+    "music_gain": 0.2,
+    "sha256": "015eab4e5c57a0419a6ddf6671e5a450b5d4ce2c20b313fce591ff1f1b905f90"
+  }
+}
