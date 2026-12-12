@@ -1768,6 +1768,20 @@ from film_check import (
     htmltl_report,
     htmltl_text,
     HTMLTL_GUARANTEES,
+    motionpack_compile,
+    motionpack_at,
+    motionpack_png_bytes,
+    motionpack_svg_text,
+    motionpack_chapters_text,
+    motionpack_manifest_text,
+    motionpack_export_json_text,
+    motionpack_export_csv_text,
+    motionpack_plan,
+    motionpack_check,
+    motionpack_report,
+    motionpack_text,
+    motionpack_coverage,
+    MOTIONPACK_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -28552,6 +28566,187 @@ def _draw_htmltl_sheet(good):
     return img
 
 
+def _motionpack_composition_demo():
+    return {"name": "harbour-motion",
+            "hash": "comp1", "width": 1080,
+            "height": 1920, "deterministic": True}
+
+
+def _motionpack_layers_demo():
+    return [
+        {"id": "bg", "label": "Backdrop",
+         "kind": "shape", "start_s": 0,
+         "end_s": 12, "z": 0, "editable": True},
+        {"id": "boat", "label": "Boat path",
+         "kind": "path", "start_s": 2,
+         "end_s": 10, "z": 1, "editable": True},
+        {"id": "title", "label": "Title",
+         "kind": "text", "start_s": 0.5,
+         "end_s": 6, "z": 2, "editable": True},
+        {"id": "glow", "label": "Glow",
+         "kind": "shader", "start_s": 6,
+         "end_s": 12, "z": 3, "editable": True}]
+
+
+def _motionpack_kwargs_demo(bundle):
+    return {"duration_s": bundle["duration_s"],
+            "fps": bundle["fps"],
+            "keyframes": bundle["keyframes"],
+            "checkpoints": bundle["checkpoints"],
+            "rollback_to": bundle["rollback_to"],
+            "exports": bundle["exports"],
+            "skill_package": bundle["skill_package"],
+            "mcp_tools": bundle["mcp_tools"],
+            "captions": bundle["captions"],
+            "probes": bundle["probes"]}
+
+
+def _motionpack_bundle(**over):
+    bundle = {
+        "board": {"name": "motionpack-demo"},
+        "licence": "contract-only",
+        "title": "motionpack-demo",
+        "composition":
+            _motionpack_composition_demo(),
+        "layers": _motionpack_layers_demo(),
+        "duration_s": 12.0, "fps": 30,
+        "keyframes": [
+            {"layer": "bg", "property": "scale",
+             "t_s": 0, "value": 1.0,
+             "easing": "linear"},
+            {"layer": "bg", "property": "scale",
+             "t_s": 12, "value": 1.1,
+             "easing": "linear"},
+            {"layer": "title",
+             "property": "opacity", "t_s": 0.5,
+             "value": 0.0, "easing": "ease_out"},
+            {"layer": "title",
+             "property": "opacity", "t_s": 2.5,
+             "value": 1.0, "easing": "linear"},
+            {"layer": "title", "property": "y",
+             "t_s": 0.5, "value": 120.0,
+             "easing": "ease_out"},
+            {"layer": "title", "property": "y",
+             "t_s": 2.5, "value": 0.0,
+             "easing": "linear"},
+            {"layer": "boat", "property": "x",
+             "t_s": 2, "value": 0.0,
+             "easing": "linear"},
+            {"layer": "boat", "property": "x",
+             "t_s": 10, "value": 800.0,
+             "easing": "linear"},
+            {"layer": "glow",
+             "property": "opacity", "t_s": 6,
+             "value": 0.0, "easing": "ease_in"},
+            {"layer": "glow",
+             "property": "opacity", "t_s": 9,
+             "value": 0.6, "easing": "linear"}],
+        "checkpoints": [
+            {"id": "cp1", "label": "First pass",
+             "seq": 1, "hash": "h1",
+             "parent": None, "restorable": True},
+            {"id": "cp2", "label": "Refined",
+             "seq": 2, "hash": "h2",
+             "parent": "cp1", "restorable": True}],
+        "rollback_to": "cp1",
+        "exports": [
+            {"id": "web", "kind": "html",
+             "hash": "e-web"},
+            {"id": "data", "kind": "lottie",
+             "hash": "e-lottie",
+             "unsupported": ["shader"]},
+            {"id": "reel", "kind": "mp4",
+             "hash": "e-mp4", "fps": 30,
+             "width": 1080, "height": 1920},
+            {"id": "loop", "kind": "gif",
+             "hash": "e-gif", "fps": 24}],
+        "skill_package": {
+            "name": "harbour-motion",
+            "version": "1.0.0", "hash": "pkg1",
+            "inputs": ["title", "palette"],
+            "outputs": ["html", "lottie", "mp4"],
+            "reusable": True},
+        "mcp_tools": [
+            {"name": "inspect", "scope": "read",
+             "destructive": False,
+             "confirmation": False},
+            {"name": "apply_edit", "scope": "write",
+             "destructive": True,
+             "confirmation": True},
+            {"name": "rollback", "scope": "write",
+             "destructive": True,
+             "confirmation": True}],
+        "captions": [
+            {"start_s": i * 2, "end_s": i * 2 + 2,
+             "text": t}
+            for i, t in enumerate([
+                "The harbour wakes",
+                "Boats drift out",
+                "Light on water",
+                "Morning tide rises",
+                "Sails catch wind",
+                "Day begins now"])],
+        "probes": [
+            {"t_s": 1.5, "expect_layer": "title",
+             "expect_property": "opacity",
+             "expect_value": 0.75},
+            {"t_s": 6.0, "expect_layer": "boat",
+             "expect_property": "x",
+             "expect_value": 400.0}],
+        "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = motionpack_compile(
+            bundle["title"], bundle["composition"],
+            bundle["layers"],
+            **_motionpack_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_motionpack():
+    return {"plan": motionpack_plan(
+        _motionpack_bundle())}
+
+
+def bad_motionpack():
+    return {"plan": motionpack_plan(
+        _motionpack_bundle(licence="MIT",
+                           captions=[]))}
+
+
+def warn_motionpack():
+    layers = _motionpack_layers_demo()
+    layers[0]["label"] = ""
+    return {"plan": motionpack_plan(
+        _motionpack_bundle(layers=layers))}
+
+
+def _draw_motionpack_sheet(good):
+    """Motionpack sheet + guarantees."""
+    import io
+    bundle = _motionpack_bundle()
+    strip = Image.open(io.BytesIO(
+        motionpack_png_bytes(
+            "motionpack-demo",
+            _motionpack_composition_demo(),
+            _motionpack_layers_demo(),
+            **_motionpack_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height),
+                    (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in MOTIONPACK_GUARANTEES:
+        draw.text((40, y),
+                  "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -35905,7 +36100,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 180
+    assert _fc_src.count("return _gate_report(") == 181
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -36166,7 +36361,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
     assert _gt_src.count("return _gate_text(") == 1
-    assert _gt_src.count(' = _gate_text_fn("') == 171
+    assert _gt_src.count(' = _gate_text_fn("') == 172
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -36177,7 +36372,7 @@ def main():
         OUT_DIR, "film_gate_text_audit_report.json")
     with open(gt_audit_path, "w", encoding="utf-8") as fh:
         json.dump({
-            "delegates": 171,
+            "delegates": 172,
             "text_implementations": 1,
             "lines_before": 53570,
             "lines_after": _gt_src.count("\n"),
@@ -36454,7 +36649,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 159
+    assert _gp_src.count("return _gate_plan(") == 160
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -36856,7 +37051,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 159
+    assert _gc_src.count("return _gate_check(") == 160
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -37268,8 +37463,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 177
-    assert _ga_src.count("errors_first=True") == 113
+    assert _ga_src.count("return _gate_apply_accepted(") == 178
+    assert _ga_src.count("errors_first=True") == 114
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -37720,7 +37915,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 159
+    assert _ge_src.count("return _gate_evaluate(") == 160
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -38183,7 +38378,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 179
+    assert _gcov_src.count("return _gate_coverage(") == 180
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -38260,7 +38455,8 @@ def main():
                             "talkhead_coverage",
                             "mockedit_coverage",
                             "adplan_coverage",
-                            "htmltl_coverage")
+                            "htmltl_coverage",
+                            "motionpack_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -38757,8 +38953,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 112
-    assert _gfn_src.count("return _gate_normalise(") == 103
+        "add = _gate_finding_adder_declared(findings)") == 113
+    assert _gfn_src.count("return _gate_normalise(") == 104
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -39740,7 +39936,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 177
+        "return _gate_apply_accepted(") == 178
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -46105,6 +46301,133 @@ def main():
         OUT_DIR, "film_htmltl_sheet.png")
     ht_sheet_img.save(ht_sheet_path)
     print("htmltl sheet:", ht_sheet_path)
+    # 224. Motionpack editable-motion contract
+    # gate (Yuan-ManX/open-motion, MIT; editable
+    # layers/keyframes, checkpoint rollback,
+    # web/data/video delivery, reusable skill
+    # package, MCP tools; house pattern contract
+    # only, host outside, no code or text copied).
+    mp_good = good_motionpack()
+    mp_bad = bad_motionpack()
+    mp_warn = warn_motionpack()
+    for label, bundle in (("good", mp_good),
+                          ("bad", mp_bad),
+                          ("warn", mp_warn)):
+        print("motionpack", label,
+              motionpack_text(
+                  bundle["plan"]).splitlines()[0])
+    assert motionpack_check(mp_good["plan"])["ok"]
+    assert motionpack_check(
+        mp_good["plan"])["warnings"] == 0
+    assert motionpack_check(mp_bad["plan"])[
+        "errors"] == 2
+    assert motionpack_check(mp_warn["plan"])["ok"]
+    assert motionpack_check(
+        mp_warn["plan"])["warnings"] == 1
+    mp_rendered = mp_good["plan"]["rendered"]
+    assert mp_rendered["stats"]["layers"] == 4
+    assert mp_rendered["stats"]["keyframes"] == 10
+    assert mp_rendered["stats"]["checkpoints"] == 2
+    assert mp_rendered["stats"]["delivery"] == {
+        "web": 1, "data": 1, "video": 2}
+    assert mp_rendered["frames"] == 360
+    assert mp_rendered["stats"]["ship_ready"]
+    assert mp_rendered["stats"][
+        "caption_coverage"] == 1.0
+    mp_bundle = _motionpack_bundle()
+    mp_at = motionpack_at(
+        "motionpack-demo",
+        _motionpack_composition_demo(),
+        _motionpack_layers_demo(), 1.5,
+        **_motionpack_kwargs_demo(mp_bundle))
+    assert mp_at["frame"] == 45
+    assert [r["id"] for r in mp_at["layers"]] == [
+        "bg", "title"]
+    mp_title = [r for r in mp_at["layers"]
+                if r["id"] == "title"][0]
+    assert mp_title["values"]["opacity"] == 0.75
+    assert mp_title["values"]["y"] == 30.0
+    assert mp_at["caption"] == "The harbour wakes"
+    mp_again = motionpack_at(
+        "motionpack-demo",
+        _motionpack_composition_demo(),
+        _motionpack_layers_demo(), 1.5,
+        **_motionpack_kwargs_demo(mp_bundle))
+    assert mp_again["sha256"] == mp_at["sha256"]
+    mp_reports = {
+        "good": motionpack_report(mp_good["plan"]),
+        "bad": motionpack_report(mp_bad["plan"]),
+        "warn": motionpack_report(mp_warn["plan"]),
+        "at_1_5s": mp_at}
+    mp_report_path = os.path.join(
+        OUT_DIR, "film_motionpack_report.json")
+    with open(mp_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(mp_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("motionpack report:", mp_report_path)
+    mp_demo_path = os.path.join(
+        OUT_DIR, "film_motionpack_demo.json")
+    with open(mp_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(mp_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("motionpack demo:", mp_demo_path)
+    mp_svg_path = os.path.join(
+        OUT_DIR, "film_motionpack_sheet.svg")
+    with open(mp_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(motionpack_svg_text(
+            "motionpack-demo",
+            _motionpack_composition_demo(),
+            _motionpack_layers_demo(),
+            **_motionpack_kwargs_demo(mp_bundle)))
+    print("motionpack svg:", mp_svg_path)
+    mp_chapters_path = os.path.join(
+        OUT_DIR, "film_motionpack_chapters.txt")
+    with open(mp_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(motionpack_chapters_text(
+            "motionpack-demo",
+            _motionpack_composition_demo(),
+            _motionpack_layers_demo(),
+            **_motionpack_kwargs_demo(mp_bundle)))
+    print("motionpack chapters:", mp_chapters_path)
+    mp_manifest_path = os.path.join(
+        OUT_DIR, "film_motionpack_manifest.txt")
+    with open(mp_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(motionpack_manifest_text(
+            "motionpack-demo",
+            _motionpack_composition_demo(),
+            _motionpack_layers_demo(),
+            **_motionpack_kwargs_demo(mp_bundle)))
+    print("motionpack manifest:", mp_manifest_path)
+    mp_export_path = os.path.join(
+        OUT_DIR, "film_motionpack_export.json")
+    with open(mp_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(motionpack_export_json_text(
+            "motionpack-demo",
+            _motionpack_composition_demo(),
+            _motionpack_layers_demo(),
+            **_motionpack_kwargs_demo(mp_bundle)))
+    print("motionpack export:", mp_export_path)
+    mp_csv_path = os.path.join(
+        OUT_DIR, "film_motionpack_export.csv")
+    with open(mp_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(motionpack_export_csv_text(
+            "motionpack-demo",
+            _motionpack_composition_demo(),
+            _motionpack_layers_demo(),
+            **_motionpack_kwargs_demo(mp_bundle)))
+    print("motionpack export csv:", mp_csv_path)
+    mp_sheet_img = _draw_motionpack_sheet(mp_good)
+    mp_sheet_path = os.path.join(
+        OUT_DIR, "film_motionpack_sheet.png")
+    mp_sheet_img.save(mp_sheet_path)
+    print("motionpack sheet:", mp_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
