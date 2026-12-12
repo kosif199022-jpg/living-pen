@@ -1,0 +1,5 @@
+index,id,kind,mode,drawings,keys,drawing_coverage
+0,hero,character,frame_by_frame,48,0,1.000000
+1,boat,prop,keyframe,0,3,0.000000
+2,wave,effect,gesture,0,0,0.000000
+3,sky,background,mixed,1,2,1.000000

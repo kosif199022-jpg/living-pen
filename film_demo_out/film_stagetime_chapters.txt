@@ -1,0 +1,12 @@
+00:00 hero d01 frame 0
+00:00 hero d02 frame 6
+00:00 hero d03 frame 12
+00:00 hero d04 frame 18
+00:01 hero d05 frame 24
+00:01 hero d06 frame 30
+00:01 hero d07 frame 36
+00:01 hero d08 frame 42
+00:00 boat key frame 0
+00:06 boat key frame 144
+00:11 boat key frame 287
+00:00 sky sky1 frame 0

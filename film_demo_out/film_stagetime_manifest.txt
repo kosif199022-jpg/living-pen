@@ -1,0 +1,4 @@
+stagetime stagetime-demo
+stage stage1 1920x1080 aspect 1.778 local-first True mcp tools 3 duration 12.0s frames 288
+layers 4 drawings 49 keys 5 coverage 100% performances 1 exports e1:mp4,e2:png_sequence captions 100%
+ship_ready True sha256 0339a6a2c7bd5b5cf3268913bb74c5a208bfd07fa88ca343b1f0d31c2fd8c4ac

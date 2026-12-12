@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="256">
+<rect width="1100" height="256" fill="#181820"/>
+<rect id="layer-hero" x="230" y="30" width="530" height="26" fill="#343848"/>
+<rect x="230.0" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="241.0" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="252.1" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="263.1" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="274.2" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="285.2" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="296.2" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="307.3" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="318.3" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="329.4" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="340.4" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="351.5" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="362.5" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="373.5" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="384.6" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="395.6" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="406.7" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="417.7" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="428.8" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="439.8" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="450.8" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="461.9" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="472.9" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="484.0" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="495.0" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="506.0" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="517.1" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="528.1" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="539.2" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="550.2" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="561.2" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="572.3" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="583.3" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="594.4" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="605.4" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="616.5" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="627.5" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="638.5" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="649.6" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="660.6" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="671.7" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="682.7" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="693.8" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="704.8" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="715.8" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="726.9" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="737.9" y="33" width="11.0" height="20" fill="#35a58c"/>
+<rect x="749.0" y="33" width="11.0" height="20" fill="#35a58c"/>
+<text x="30" y="47" fill="#c8d2e6" font-size="12">hero frame_by_frame</text>
+<text x="775" y="47" fill="#c8d2e6" font-size="12">Hero</text>
+<rect id="layer-boat" x="230" y="64" width="530" height="26" fill="#343848"/>
+<line x1="230.0" y1="64" x2="230.0" y2="90" stroke="#f0f0f5"/>
+<line x1="495.0" y1="64" x2="495.0" y2="90" stroke="#f0f0f5"/>
+<line x1="758.2" y1="64" x2="758.2" y2="90" stroke="#f0f0f5"/>
+<text x="30" y="81" fill="#c8d2e6" font-size="12">boat keyframe</text>
+<text x="775" y="81" fill="#c8d2e6" font-size="12">Boat</text>
+<rect id="layer-wave" x="230" y="98" width="530" height="26" fill="#343848"/>
+<text x="30" y="115" fill="#c8d2e6" font-size="12">wave gesture</text>
+<text x="775" y="115" fill="#c8d2e6" font-size="12">Wave arm</text>
+<rect id="layer-sky" x="230" y="132" width="530" height="26" fill="#343848"/>
+<rect x="230.0" y="135" width="530.0" height="20" fill="#c882dc"/>
+<line x1="230.0" y1="132" x2="230.0" y2="158" stroke="#f0f0f5"/>
+<line x1="758.2" y1="132" x2="758.2" y2="158" stroke="#f0f0f5"/>
+<text x="30" y="149" fill="#c8d2e6" font-size="12">sky mixed</text>
+<text x="775" y="149" fill="#c8d2e6" font-size="12">Sky</text>
+<text x="30" y="232" fill="#b4f0c8" font-size="13">stagetime stagetime-demo: 4 layers, 49 drawings, 5 keys, coverage 100%</text>
+</svg>

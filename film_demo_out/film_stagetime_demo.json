@@ -1,0 +1,582 @@
+{
+  "title": "stagetime-demo",
+  "stage": {
+    "id": "stage1",
+    "label": "Harbour stage",
+    "width": 1920.0,
+    "height": 1080.0,
+    "aspect": 1.777778,
+    "local_first": true,
+    "cloud_required": false,
+    "uploads": false,
+    "mcp": {
+      "enabled": true,
+      "tools": [
+        {
+          "name": "draw_frame",
+          "destructive": false,
+          "requires_confirm": false
+        },
+        {
+          "name": "set_key",
+          "destructive": false,
+          "requires_confirm": false
+        },
+        {
+          "name": "clear_layer",
+          "destructive": true,
+          "requires_confirm": true
+        }
+      ]
+    }
+  },
+  "layers": [
+    {
+      "id": "hero",
+      "label": "Hero",
+      "kind": "character",
+      "mode": "frame_by_frame",
+      "drawings": [
+        {
+          "id": "d01",
+          "label": "hero 1",
+          "frame": 0,
+          "hold": 6,
+          "hash": "h01"
+        },
+        {
+          "id": "d02",
+          "label": "hero 2",
+          "frame": 6,
+          "hold": 6,
+          "hash": "h02"
+        },
+        {
+          "id": "d03",
+          "label": "hero 3",
+          "frame": 12,
+          "hold": 6,
+          "hash": "h03"
+        },
+        {
+          "id": "d04",
+          "label": "hero 4",
+          "frame": 18,
+          "hold": 6,
+          "hash": "h04"
+        },
+        {
+          "id": "d05",
+          "label": "hero 5",
+          "frame": 24,
+          "hold": 6,
+          "hash": "h05"
+        },
+        {
+          "id": "d06",
+          "label": "hero 6",
+          "frame": 30,
+          "hold": 6,
+          "hash": "h06"
+        },
+        {
+          "id": "d07",
+          "label": "hero 7",
+          "frame": 36,
+          "hold": 6,
+          "hash": "h07"
+        },
+        {
+          "id": "d08",
+          "label": "hero 8",
+          "frame": 42,
+          "hold": 6,
+          "hash": "h08"
+        },
+        {
+          "id": "d09",
+          "label": "hero 9",
+          "frame": 48,
+          "hold": 6,
+          "hash": "h09"
+        },
+        {
+          "id": "d10",
+          "label": "hero 10",
+          "frame": 54,
+          "hold": 6,
+          "hash": "h10"
+        },
+        {
+          "id": "d11",
+          "label": "hero 11",
+          "frame": 60,
+          "hold": 6,
+          "hash": "h11"
+        },
+        {
+          "id": "d12",
+          "label": "hero 12",
+          "frame": 66,
+          "hold": 6,
+          "hash": "h12"
+        },
+        {
+          "id": "d13",
+          "label": "hero 13",
+          "frame": 72,
+          "hold": 6,
+          "hash": "h13"
+        },
+        {
+          "id": "d14",
+          "label": "hero 14",
+          "frame": 78,
+          "hold": 6,
+          "hash": "h14"
+        },
+        {
+          "id": "d15",
+          "label": "hero 15",
+          "frame": 84,
+          "hold": 6,
+          "hash": "h15"
+        },
+        {
+          "id": "d16",
+          "label": "hero 16",
+          "frame": 90,
+          "hold": 6,
+          "hash": "h16"
+        },
+        {
+          "id": "d17",
+          "label": "hero 17",
+          "frame": 96,
+          "hold": 6,
+          "hash": "h17"
+        },
+        {
+          "id": "d18",
+          "label": "hero 18",
+          "frame": 102,
+          "hold": 6,
+          "hash": "h18"
+        },
+        {
+          "id": "d19",
+          "label": "hero 19",
+          "frame": 108,
+          "hold": 6,
+          "hash": "h19"
+        },
+        {
+          "id": "d20",
+          "label": "hero 20",
+          "frame": 114,
+          "hold": 6,
+          "hash": "h20"
+        },
+        {
+          "id": "d21",
+          "label": "hero 21",
+          "frame": 120,
+          "hold": 6,
+          "hash": "h21"
+        },
+        {
+          "id": "d22",
+          "label": "hero 22",
+          "frame": 126,
+          "hold": 6,
+          "hash": "h22"
+        },
+        {
+          "id": "d23",
+          "label": "hero 23",
+          "frame": 132,
+          "hold": 6,
+          "hash": "h23"
+        },
+        {
+          "id": "d24",
+          "label": "hero 24",
+          "frame": 138,
+          "hold": 6,
+          "hash": "h24"
+        },
+        {
+          "id": "d25",
+          "label": "hero 25",
+          "frame": 144,
+          "hold": 6,
+          "hash": "h25"
+        },
+        {
+          "id": "d26",
+          "label": "hero 26",
+          "frame": 150,
+          "hold": 6,
+          "hash": "h26"
+        },
+        {
+          "id": "d27",
+          "label": "hero 27",
+          "frame": 156,
+          "hold": 6,
+          "hash": "h27"
+        },
+        {
+          "id": "d28",
+          "label": "hero 28",
+          "frame": 162,
+          "hold": 6,
+          "hash": "h28"
+        },
+        {
+          "id": "d29",
+          "label": "hero 29",
+          "frame": 168,
+          "hold": 6,
+          "hash": "h29"
+        },
+        {
+          "id": "d30",
+          "label": "hero 30",
+          "frame": 174,
+          "hold": 6,
+          "hash": "h30"
+        },
+        {
+          "id": "d31",
+          "label": "hero 31",
+          "frame": 180,
+          "hold": 6,
+          "hash": "h31"
+        },
+        {
+          "id": "d32",
+          "label": "hero 32",
+          "frame": 186,
+          "hold": 6,
+          "hash": "h32"
+        },
+        {
+          "id": "d33",
+          "label": "hero 33",
+          "frame": 192,
+          "hold": 6,
+          "hash": "h33"
+        },
+        {
+          "id": "d34",
+          "label": "hero 34",
+          "frame": 198,
+          "hold": 6,
+          "hash": "h34"
+        },
+        {
+          "id": "d35",
+          "label": "hero 35",
+          "frame": 204,
+          "hold": 6,
+          "hash": "h35"
+        },
+        {
+          "id": "d36",
+          "label": "hero 36",
+          "frame": 210,
+          "hold": 6,
+          "hash": "h36"
+        },
+        {
+          "id": "d37",
+          "label": "hero 37",
+          "frame": 216,
+          "hold": 6,
+          "hash": "h37"
+        },
+        {
+          "id": "d38",
+          "label": "hero 38",
+          "frame": 222,
+          "hold": 6,
+          "hash": "h38"
+        },
+        {
+          "id": "d39",
+          "label": "hero 39",
+          "frame": 228,
+          "hold": 6,
+          "hash": "h39"
+        },
+        {
+          "id": "d40",
+          "label": "hero 40",
+          "frame": 234,
+          "hold": 6,
+          "hash": "h40"
+        },
+        {
+          "id": "d41",
+          "label": "hero 41",
+          "frame": 240,
+          "hold": 6,
+          "hash": "h41"
+        },
+        {
+          "id": "d42",
+          "label": "hero 42",
+          "frame": 246,
+          "hold": 6,
+          "hash": "h42"
+        },
+        {
+          "id": "d43",
+          "label": "hero 43",
+          "frame": 252,
+          "hold": 6,
+          "hash": "h43"
+        },
+        {
+          "id": "d44",
+          "label": "hero 44",
+          "frame": 258,
+          "hold": 6,
+          "hash": "h44"
+        },
+        {
+          "id": "d45",
+          "label": "hero 45",
+          "frame": 264,
+          "hold": 6,
+          "hash": "h45"
+        },
+        {
+          "id": "d46",
+          "label": "hero 46",
+          "frame": 270,
+          "hold": 6,
+          "hash": "h46"
+        },
+        {
+          "id": "d47",
+          "label": "hero 47",
+          "frame": 276,
+          "hold": 6,
+          "hash": "h47"
+        },
+        {
+          "id": "d48",
+          "label": "hero 48",
+          "frame": 282,
+          "hold": 6,
+          "hash": "h48"
+        }
+      ],
+      "keys": [],
+      "drawing_coverage": 1.0,
+      "covered_frames": 288
+    },
+    {
+      "id": "boat",
+      "label": "Boat",
+      "kind": "prop",
+      "mode": "keyframe",
+      "drawings": [],
+      "keys": [
+        {
+          "frame": 0,
+          "x": 100.0,
+          "y": 600.0,
+          "rotation": 0.0,
+          "scale": 1.0,
+          "easing": "smoothstep"
+        },
+        {
+          "frame": 144,
+          "x": 700.0,
+          "y": 560.0,
+          "rotation": 4.0,
+          "scale": 1.1,
+          "easing": "linear"
+        },
+        {
+          "frame": 287,
+          "x": 1300.0,
+          "y": 600.0,
+          "rotation": 0.0,
+          "scale": 1.0,
+          "easing": "hold"
+        }
+      ],
+      "drawing_coverage": 0.0,
+      "covered_frames": 0
+    },
+    {
+      "id": "wave",
+      "label": "Wave arm",
+      "kind": "effect",
+      "mode": "gesture",
+      "drawings": [],
+      "keys": [],
+      "drawing_coverage": 0.0,
+      "covered_frames": 0
+    },
+    {
+      "id": "sky",
+      "label": "Sky",
+      "kind": "background",
+      "mode": "mixed",
+      "drawings": [
+        {
+          "id": "sky1",
+          "label": "dawn",
+          "frame": 0,
+          "hold": 288,
+          "hash": "sky"
+        }
+      ],
+      "keys": [
+        {
+          "frame": 0,
+          "x": 0.0,
+          "y": 0.0,
+          "rotation": 0.0,
+          "scale": 1.0,
+          "easing": "linear"
+        },
+        {
+          "frame": 287,
+          "x": -40.0,
+          "y": 0.0,
+          "rotation": 0.0,
+          "scale": 1.05,
+          "easing": "hold"
+        }
+      ],
+      "drawing_coverage": 1.0,
+      "covered_frames": 288
+    }
+  ],
+  "performances": [
+    {
+      "id": "g1",
+      "label": "Wave gesture",
+      "layer_id": "wave",
+      "start_s": 2.0,
+      "end_s": 6.0,
+      "sample_rate": 30.0,
+      "samples": 120,
+      "expected_samples": 120.0,
+      "local": true,
+      "consent": true
+    }
+  ],
+  "exports": [
+    {
+      "id": "e1",
+      "label": "Movie",
+      "kind": "mp4",
+      "fps": 24.0,
+      "frames": 288
+    },
+    {
+      "id": "e2",
+      "label": "Frames",
+      "kind": "png_sequence",
+      "fps": 24.0,
+      "frames": 288
+    }
+  ],
+  "duration_s": 12.0,
+  "fps": 24.0,
+  "frames": 288,
+  "probes": [
+    {
+      "layer_id": "hero",
+      "t_s": 3.0,
+      "expect_drawing": "d13",
+      "passed": true,
+      "drawing": "d13"
+    },
+    {
+      "layer_id": "sky",
+      "t_s": 11.0,
+      "expect_drawing": "sky1",
+      "passed": true,
+      "drawing": "sky1"
+    }
+  ],
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 6.0,
+      "text": "the harbour wakes before dawn",
+      "words": [
+        "the",
+        "harbour",
+        "wakes",
+        "before",
+        "dawn"
+      ]
+    },
+    {
+      "start_s": 6.0,
+      "end_s": 12.0,
+      "text": "and the boats head home",
+      "words": [
+        "and",
+        "the",
+        "boats",
+        "head",
+        "home"
+      ]
+    }
+  ],
+  "stats": {
+    "layers": 4,
+    "drawings": 49,
+    "keys": 5,
+    "performances": 1,
+    "exports": 2,
+    "mcp_tools": 3,
+    "duration_s": 12.0,
+    "frames": 288,
+    "aspect": 1.777778,
+    "drawing_coverage": 1.0,
+    "bad_format": [],
+    "bad_stage": [],
+    "stage_unlabelled": false,
+    "cloud_blocking": false,
+    "bad_tools": [],
+    "duplicate_tools": [],
+    "unconfirmed_tools": [],
+    "mcp_disabled": false,
+    "bad_layers": [],
+    "no_drawings": [],
+    "overlap_holds": [],
+    "thin_coverage": [],
+    "bad_keys": [],
+    "single_key": [],
+    "unsorted_keys": [],
+    "bad_perfs": [],
+    "cloud_perfs": [],
+    "no_consent": [],
+    "thin_sampling": [],
+    "bad_exports": [],
+    "fps_mismatch": [],
+    "short_sequence": [],
+    "missing_movie": false,
+    "duplicate_layers": [],
+    "unlabelled": [],
+    "probe_mismatches": [],
+    "probe_unknown": [],
+    "timeline_outside": [],
+    "caption_coverage": 1.0,
+    "fast_captions": [],
+    "no_layers": false,
+    "ship_ready": true
+  },
+  "sha256": "0339a6a2c7bd5b5cf3268913bb74c5a208bfd07fa88ca343b1f0d31c2fd8c4ac"
+}
