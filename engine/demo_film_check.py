@@ -1742,6 +1742,19 @@ from film_check import (
     mockedit_report,
     mockedit_text,
     MOCKEDIT_GUARANTEES,
+    adplan_compile,
+    adplan_at,
+    adplan_png_bytes,
+    adplan_svg_text,
+    adplan_chapters_text,
+    adplan_manifest_text,
+    adplan_export_json_text,
+    adplan_export_csv_text,
+    adplan_plan,
+    adplan_check,
+    adplan_report,
+    adplan_text,
+    ADPLAN_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -28242,6 +28255,158 @@ def _draw_mockedit_sheet(good):
 
 
 
+def _adplan_brief_demo():
+    return {"sentence": "A harbour cafe wakes "
+            "before the town",
+            "product": "Harbour cafe",
+            "audience": "early risers",
+            "cta": "Visit at dawn",
+            "recipe": "hook-demo-cta"}
+
+
+def _adplan_shots_demo():
+    return [
+        {"id": "s1", "label": "Hook", "start_s": 0,
+         "end_s": 4, "copy": "The harbour wakes",
+         "still_hash": "still1", "still_cost": 0.25,
+         "transition_in": "cut"},
+        {"id": "s2", "label": "Pour", "start_s": 4,
+         "end_s": 8, "copy": "First pour at dawn",
+         "still_hash": "still2", "still_cost": 0.25,
+         "transition_in": "fade"},
+        {"id": "s3", "label": "Steam", "start_s": 8,
+         "end_s": 12, "copy": "Steam over the quay",
+         "still_hash": "still3", "still_cost": 0.25,
+         "transition_in": "wipe"},
+        {"id": "s4", "label": "CTA", "start_s": 12,
+         "end_s": 15, "copy": "Visit at dawn",
+         "still_hash": "still4", "still_cost": 0.25,
+         "transition_in": "dissolve"}]
+
+
+def _adplan_kwargs_demo(bundle):
+    return {"duration_s": bundle["duration_s"],
+            "fps": bundle["fps"],
+            "questions": bundle["questions"],
+            "approvals": bundle["approvals"],
+            "assets": bundle["assets"],
+            "captions": bundle["captions"],
+            "exports": bundle["exports"],
+            "probes": bundle["probes"]}
+
+
+def _adplan_bundle(**over):
+    bundle = {"board": {"name": "adplan-demo"},
+              "licence": "contract-only",
+              "title": "adplan-demo",
+              "brief": _adplan_brief_demo(),
+              "shots": _adplan_shots_demo(),
+              "duration_s": 15.0, "fps": 30,
+              "questions": [
+                  {"question": "Who is it for?",
+                   "answer": "early risers"},
+                  {"question": "What action?",
+                   "answer": "visit at dawn"}],
+              "approvals": {
+                  "preview_approved": True,
+                  "cost_approved": True,
+                  "approved_cost": 12.5},
+              "assets": [
+                  {"id": "a1", "label": "Shot one",
+                   "kind": "shot", "hash": "h1",
+                   "cost": 2.0, "shot": "s1",
+                   "generated": True},
+                  {"id": "a2", "label": "Shot two",
+                   "kind": "shot", "hash": "h2",
+                   "cost": 2.0, "shot": "s2",
+                   "generated": True},
+                  {"id": "a3", "label": "Shot three",
+                   "kind": "shot", "hash": "h3",
+                   "cost": 2.0, "shot": "s3",
+                   "generated": True},
+                  {"id": "a4", "label": "Shot four",
+                   "kind": "shot", "hash": "h4",
+                   "cost": 2.0, "shot": "s4",
+                   "generated": True},
+                  {"id": "m1", "label": "Music",
+                   "kind": "music", "hash": "hm",
+                   "cost": 1.5, "shot": None,
+                   "generated": True},
+                  {"id": "v1", "label": "Voiceover",
+                   "kind": "voice", "hash": "hv",
+                   "cost": 1.0, "shot": None,
+                   "generated": True},
+                  {"id": "x1", "label": "Cup clink",
+                   "kind": "sfx", "hash": "hx",
+                   "cost": 0.5, "shot": "s2",
+                   "generated": True}],
+              "captions": [
+                  {"start_s": 0, "end_s": 4,
+                   "text": "The harbour wakes"},
+                  {"start_s": 4, "end_s": 8,
+                   "text": "First pour at dawn"},
+                  {"start_s": 8, "end_s": 12,
+                   "text": "Steam over the quay"},
+                  {"start_s": 12, "end_s": 15,
+                   "text": "Visit at dawn"}],
+              "exports": [
+                  {"id": "e1", "label": "Reel",
+                   "kind": "mp4", "fps": 30},
+                  {"id": "e2", "label": "Subs",
+                   "kind": "srt", "fps": 30}],
+              "probes": [
+                  {"t_s": 1.0, "expect_shot": "s1"},
+                  {"t_s": 13.0, "expect_shot": "s4"}],
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = adplan_compile(
+            bundle["title"], bundle["brief"],
+            bundle["shots"],
+            **_adplan_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_adplan():
+    return {"plan": adplan_plan(_adplan_bundle())}
+
+
+def bad_adplan():
+    return {"plan": adplan_plan(
+        _adplan_bundle(licence="MIT", captions=[]))}
+
+
+def warn_adplan():
+    shots = _adplan_shots_demo()
+    shots[0]["label"] = ""
+    return {"plan": adplan_plan(
+        _adplan_bundle(shots=shots))}
+
+
+def _draw_adplan_sheet(good):
+    """Adplan sheet + guarantees."""
+    import io
+    bundle = _adplan_bundle()
+    strip = Image.open(io.BytesIO(
+        adplan_png_bytes(
+            "adplan-demo", _adplan_brief_demo(),
+            _adplan_shots_demo(),
+            **_adplan_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in ADPLAN_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -35595,7 +35760,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 178
+    assert _fc_src.count("return _gate_report(") == 179
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -35855,7 +36020,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 169
+    assert _gt_src.count("return _gate_text(") == 170
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -36143,7 +36308,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 157
+    assert _gp_src.count("return _gate_plan(") == 158
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -36545,7 +36710,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 157
+    assert _gc_src.count("return _gate_check(") == 158
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -36957,8 +37122,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 175
-    assert _ga_src.count("errors_first=True") == 111
+    assert _ga_src.count("return _gate_apply_accepted(") == 176
+    assert _ga_src.count("errors_first=True") == 112
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -37409,7 +37574,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 157
+    assert _ge_src.count("return _gate_evaluate(") == 158
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -37872,7 +38037,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 177
+    assert _gcov_src.count("return _gate_coverage(") == 178
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -37947,7 +38112,8 @@ def main():
                             "editrun_coverage",
                             "stagetime_coverage",
                             "talkhead_coverage",
-                            "mockedit_coverage")
+                            "mockedit_coverage",
+                            "adplan_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -38444,8 +38610,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 110
-    assert _gfn_src.count("return _gate_normalise(") == 101
+        "add = _gate_finding_adder_declared(findings)") == 111
+    assert _gfn_src.count("return _gate_normalise(") == 102
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -39427,7 +39593,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 175
+        "return _gate_apply_accepted(") == 176
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -45562,6 +45728,123 @@ def main():
         OUT_DIR, "film_mockedit_sheet.png")
     me_sheet_img.save(me_sheet_path)
     print("mockedit sheet:", me_sheet_path)
+    # 222. Adplan one-sentence ad contract gate
+    # (brandup-academy/cutkit-ai, MIT; one sentence
+    # to storyboard stills preview, cost approval,
+    # generated assets, captions/transitions/SFX;
+    # house pattern contract only, host outside,
+    # no code or text copied).
+    ap_good = good_adplan()
+    ap_bad = bad_adplan()
+    ap_warn = warn_adplan()
+    for label, bundle in (("good", ap_good),
+                          ("bad", ap_bad),
+                          ("warn", ap_warn)):
+        print("adplan", label,
+              adplan_text(
+                  bundle["plan"]).splitlines()[0])
+    assert adplan_check(ap_good["plan"])["ok"]
+    assert adplan_check(
+        ap_good["plan"])["warnings"] == 0
+    assert adplan_check(ap_bad["plan"])["errors"] == 2
+    assert adplan_check(ap_warn["plan"])["ok"]
+    assert adplan_check(
+        ap_warn["plan"])["warnings"] == 1
+    ap_rendered = ap_good["plan"]["rendered"]
+    assert ap_rendered["stats"]["shots"] == 4
+    assert ap_rendered["stats"]["assets"] == 7
+    assert ap_rendered["stats"]["still_cost"] == 1.0
+    assert ap_rendered["stats"][
+        "generated_cost"] == 11.0
+    assert ap_rendered["stats"]["total_cost"] == 12.0
+    assert ap_rendered["stats"][
+        "approved_cost"] == 12.5
+    assert ap_rendered["frames"] == 450
+    assert ap_rendered["stats"]["ship_ready"]
+    assert ap_rendered["stats"][
+        "caption_coverage"] == 1.0
+    ap_bundle = _adplan_bundle()
+    ap_at = adplan_at(
+        "adplan-demo", _adplan_brief_demo(),
+        _adplan_shots_demo(), 1.0,
+        **_adplan_kwargs_demo(ap_bundle))
+    assert ap_at["frame"] == 30
+    assert ap_at["shot"] == "s1"
+    assert ap_at["caption"] == "The harbour wakes"
+    ap_again = adplan_at(
+        "adplan-demo", _adplan_brief_demo(),
+        _adplan_shots_demo(), 1.0,
+        **_adplan_kwargs_demo(ap_bundle))
+    assert ap_again["sha256"] == ap_at["sha256"]
+    ap_reports = {
+        "good": adplan_report(ap_good["plan"]),
+        "bad": adplan_report(ap_bad["plan"]),
+        "warn": adplan_report(ap_warn["plan"]),
+        "at_1s": ap_at}
+    ap_report_path = os.path.join(
+        OUT_DIR, "film_adplan_report.json")
+    with open(ap_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(ap_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("adplan report:", ap_report_path)
+    ap_demo_path = os.path.join(
+        OUT_DIR, "film_adplan_demo.json")
+    with open(ap_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(ap_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("adplan demo:", ap_demo_path)
+    ap_svg_path = os.path.join(
+        OUT_DIR, "film_adplan_sheet.svg")
+    with open(ap_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(adplan_svg_text(
+            "adplan-demo", _adplan_brief_demo(),
+            _adplan_shots_demo(),
+            **_adplan_kwargs_demo(ap_bundle)))
+    print("adplan svg:", ap_svg_path)
+    ap_chapters_path = os.path.join(
+        OUT_DIR, "film_adplan_chapters.txt")
+    with open(ap_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(adplan_chapters_text(
+            "adplan-demo", _adplan_brief_demo(),
+            _adplan_shots_demo(),
+            **_adplan_kwargs_demo(ap_bundle)))
+    print("adplan chapters:", ap_chapters_path)
+    ap_manifest_path = os.path.join(
+        OUT_DIR, "film_adplan_manifest.txt")
+    with open(ap_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(adplan_manifest_text(
+            "adplan-demo", _adplan_brief_demo(),
+            _adplan_shots_demo(),
+            **_adplan_kwargs_demo(ap_bundle)))
+    print("adplan manifest:", ap_manifest_path)
+    ap_export_path = os.path.join(
+        OUT_DIR, "film_adplan_export.json")
+    with open(ap_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(adplan_export_json_text(
+            "adplan-demo", _adplan_brief_demo(),
+            _adplan_shots_demo(),
+            **_adplan_kwargs_demo(ap_bundle)))
+    print("adplan export:", ap_export_path)
+    ap_csv_path = os.path.join(
+        OUT_DIR, "film_adplan_export.csv")
+    with open(ap_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(adplan_export_csv_text(
+            "adplan-demo", _adplan_brief_demo(),
+            _adplan_shots_demo(),
+            **_adplan_kwargs_demo(ap_bundle)))
+    print("adplan export csv:", ap_csv_path)
+    ap_sheet_img = _draw_adplan_sheet(ap_good)
+    ap_sheet_path = os.path.join(
+        OUT_DIR, "film_adplan_sheet.png")
+    ap_sheet_img.save(ap_sheet_path)
+    print("adplan sheet:", ap_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -45915,6 +46198,10 @@ def main():
                  me_svg_path, me_chapters_path,
                  me_manifest_path, me_track_path,
                  me_csv_path, me_sheet_path,
+                 ap_report_path, ap_demo_path,
+                 ap_svg_path, ap_chapters_path,
+                 ap_manifest_path, ap_export_path,
+                 ap_csv_path, ap_sheet_path,
                  gb_report_path, gb_demo_path,
                  gb_svg_path, gb_chapters_path,
                  gb_manifest_path, gb_ledger_path,
