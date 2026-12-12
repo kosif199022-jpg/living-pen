@@ -4491,3 +4491,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **2631/2631** all three trees (was 2602, 29 new; gate delegate counts +1 each, top_level_defs 2806->2826, film_check.py 132,384 lines, line budget 132000->133000, deadcode chars 5,390,271 under 5.4M budget, dead 0/dup 0). py_compile clean all three trees; demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Audit/refactor: per-gate `_num` helpers collapsed (dev-10min run 180, 2026-12-12 ~05:40 +03)
+
+- **Slice:** every-6th audit/refactor, no new capability. 77 top-level `_<gate>_num(value, what)` helpers in `film_check.py` (first `_algostory_num`) had AST-identical bodies — `_gate_num_strict` plus None/NaN/±inf raising `"%s must be a finite number" % what`. They are now one-line aliases (`_<gate>_num = _gate_num_finite_named`) of the single canonical `_gate_num_finite_named` beside `_gate_num_finite`; every call site keeps its name. Non-identical flavours untouched: `_readback_num` style ×4, `_poseguide_num` style ×2, `_strokeir_num`, `_cinema_num`, `_feedback_num`, gate-prefixing wrappers (`_mathtrack_num` etc.).
+- **Proof:** equivalence fingerprint byte-identical before/after (all 77 helpers × 12 inputs — int/float/-0.0/bool/str/None/NaN/±inf/list/dict with exact error text — plus untouched flavours, empty board, editrun/bestcut/cutlist bundles), sha256 `d9e8c87e901d35fa3fe67bd3bf612b71726f3060e488f027a0a565c7ae285a94`; audit report `hidden_files/audit-180/report.json`; 14 regenerated audit/deadcode proofs byte-identical build==skill==program.
+- **Tests:** check_v2 **2634/2634** (was 2631, 3 new audit tests: aliases are the canonical function, error wording preserved, no duplicate identical `_num` bodies remain; exact-line asserts 132384→131998, top_level_defs 2826→2750, line budgets tightened 133000→132500; film_check.py chars 5,390,271→5,375,763, dead 0/dup 0). py_compile clean; demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
