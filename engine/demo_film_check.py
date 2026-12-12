@@ -1870,6 +1870,20 @@ from film_check import (
     edljson_text,
     edljson_coverage,
     EDLJSON_GUARANTEES,
+    movelib_compile,
+    movelib_at,
+    movelib_png_bytes,
+    movelib_svg_text,
+    movelib_chapters_text,
+    movelib_manifest_text,
+    movelib_export_json_text,
+    movelib_export_csv_text,
+    movelib_plan,
+    movelib_check,
+    movelib_report,
+    movelib_text,
+    movelib_coverage,
+    MOVELIB_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -29612,6 +29626,162 @@ def _draw_edljson_sheet(good):
     return img
 
 
+def _movelib_brief_demo():
+    return {"product": "Harbour log app", "audience": "small boat crews",
+            "hook": "The tide log writes itself",
+            "end_card": "Harbour log - start free"}
+
+
+def _movelib_references_demo():
+    return [{"id": "aurora", "title": "Aurora launch film",
+             "sha256": "a" * 64, "duration_s": 20.0,
+             "official_upload": True, "study_only": True,
+             "frames_studied": 480, "frames_total": 480,
+             "rights": "official brand upload, study only"},
+            {"id": "kettle", "title": "Kettle product film",
+             "sha256": "b" * 64, "duration_s": 15.0,
+             "official_upload": True, "study_only": True,
+             "frames_studied": 342, "frames_total": 360,
+             "rights": "official brand upload, study only"}]
+
+
+def _movelib_moves_demo():
+    return [{"id": "m1", "reference": "aurora", "name": "logo snap in",
+             "tag": "hook", "start_s": 0.0, "end_s": 2.0,
+             "measured": {"duration_s": 2.0, "easing": "ease-out",
+                          "peak_speed": 1.8}},
+            {"id": "m2", "reference": "aurora", "name": "panel reveal",
+             "tag": "reveal", "start_s": 2.0, "end_s": 5.0,
+             "measured": {"duration_s": 3.0, "easing": "ease-in-out",
+                          "peak_speed": 1.2}},
+            {"id": "m3", "reference": "kettle", "name": "steam wipe",
+             "tag": "transition", "start_s": 1.0, "end_s": 3.0,
+             "measured": {"duration_s": 2.0, "easing": "linear",
+                          "peak_speed": 0.9}},
+            {"id": "m4", "reference": "kettle", "name": "dial emphasis",
+             "tag": "emphasis", "start_s": 3.0, "end_s": 6.0,
+             "measured": {"duration_s": 3.0, "easing": "spring",
+                          "peak_speed": 2.4}},
+            {"id": "m5", "reference": "aurora", "name": "cta settle",
+             "tag": "cta", "start_s": 15.0, "end_s": 18.0,
+             "measured": {"duration_s": 3.0, "easing": "ease-out",
+                          "peak_speed": 0.6}},
+            {"id": "m6", "reference": "kettle", "name": "loop breath",
+             "tag": "loop", "start_s": 10.0, "end_s": 12.0,
+             "measured": {"duration_s": 2.0, "easing": "sine",
+                          "peak_speed": 0.4}}]
+
+
+def _movelib_remix_demo():
+    return [{"id": "hook", "start_s": 0.0, "end_s": 3.0,
+             "label": "Hook snap", "move_ids": ["m1"],
+             "transformation": ["own logo", "slower settle"],
+             "similarity": 0.4, "copied_assets": False},
+            {"id": "reveal", "start_s": 3.0, "end_s": 7.0,
+             "label": "Log reveal", "move_ids": ["m2", "m3"],
+             "transformation": ["real app panels", "steam to spray"],
+             "similarity": 0.5, "copied_assets": False},
+            {"id": "emphasis", "start_s": 7.0, "end_s": 10.0,
+             "label": "Tide dial", "move_ids": ["m4"],
+             "transformation": ["tide dial artwork"],
+             "similarity": 0.45, "copied_assets": False},
+            {"id": "cta", "start_s": 10.0, "end_s": 12.0,
+             "label": "End card", "move_ids": ["m5", "m6"],
+             "transformation": ["own end card", "loop breath"],
+             "similarity": 0.35, "copied_assets": False}]
+
+
+def _movelib_kwargs_demo(bundle):
+    return {k: bundle[k] for k in ("references", "moves", "storyboard",
+                                   "exports", "verification", "captions",
+                                   "probes", "duration_s", "fps")}
+
+
+def _movelib_bundle(**over):
+    bundle = {"board": {"name": "movelib-demo"},
+              "licence": "contract-only", "title": "movelib-demo",
+              "brief": _movelib_brief_demo(),
+              "remix": _movelib_remix_demo(),
+              "references": _movelib_references_demo(),
+              "moves": _movelib_moves_demo(),
+              "storyboard": [
+                  {"t_s": 0.5, "segment": "hook",
+                   "shot": "Real app icon snaps in", "ui_source": "real"},
+                  {"t_s": 3.5, "segment": "reveal",
+                   "shot": "Real log panels reveal", "ui_source": "real"},
+                  {"t_s": 7.5, "segment": "emphasis",
+                   "shot": "Real tide dial close-up", "ui_source": "real"},
+                  {"t_s": 10.5, "segment": "cta",
+                   "shot": "Real end card settles", "ui_source": "real"},
+                  {"t_s": 11.5, "segment": "cta",
+                   "shot": "Real end card loop breath",
+                   "ui_source": "real"}],
+              "exports": [{"kind": "mp4", "sha256": "e" * 64,
+                           "aspect": "9:16", "width": 1080,
+                           "height": 1920}],
+              "verification": {"verified": True, "frames": 288,
+                               "sha256": "e" * 64},
+              "captions": [{"start_s": i * 3.0, "end_s": i * 3.0 + 3.0,
+                            "text": t}
+                           for i, t in enumerate(
+                               ["The tide log writes itself",
+                                "Panels reveal the day",
+                                "The dial shows the tide",
+                                "Start free today"])],
+              "probes": [{"t_s": 1.5, "expect_segment": "hook",
+                          "expect_move": "m1"},
+                         {"t_s": 8.0, "expect_segment": "emphasis",
+                          "expect_move": "m4"},
+                         {"t_s": 11.0, "expect_segment": "cta",
+                          "expect_move": "m5"}],
+              "duration_s": 12.0, "fps": 24,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = movelib_compile(
+            bundle["title"], bundle["brief"], bundle["remix"],
+            **_movelib_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_movelib():
+    return {"plan": movelib_plan(_movelib_bundle())}
+
+
+def bad_movelib():
+    return {"plan": movelib_plan(_movelib_bundle(licence="MIT",
+                                                 captions=[]))}
+
+
+def warn_movelib():
+    moves = _movelib_moves_demo() + [
+        {"id": "m7", "reference": "kettle", "name": "spare flourish",
+         "tag": "emphasis", "start_s": 12.0, "end_s": 14.0,
+         "measured": {"duration_s": 2.0, "easing": "ease-out",
+                      "peak_speed": 1.0}}]
+    return {"plan": movelib_plan(_movelib_bundle(moves=moves))}
+
+
+def _draw_movelib_sheet(good):
+    """Movelib sheet + guarantees."""
+    import io
+    bundle = _movelib_bundle()
+    strip = Image.open(io.BytesIO(movelib_png_bytes(
+        "movelib-demo", bundle["brief"], _movelib_remix_demo(),
+        **_movelib_kwargs_demo(bundle))))
+    img = Image.new("RGB", (strip.width, strip.height + 216), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in MOVELIB_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -36966,7 +37136,7 @@ def main():
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
     assert _fc_src.count("return _gate_report(") == 1
-    assert _fc_src.count(' = _gate_report_fn("') == 187
+    assert _fc_src.count(' = _gate_report_fn("') == 188
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -37227,7 +37397,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
     assert _gt_src.count("return _gate_text(") == 1
-    assert _gt_src.count(' = _gate_text_fn("') == 178
+    assert _gt_src.count(' = _gate_text_fn("') == 179
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -37515,7 +37685,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 166
+    assert _gp_src.count("return _gate_plan(") == 167
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -37917,7 +38087,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 166
+    assert _gc_src.count("return _gate_check(") == 167
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -38329,8 +38499,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 184
-    assert _ga_src.count("errors_first=True") == 120
+    assert _ga_src.count("return _gate_apply_accepted(") == 185
+    assert _ga_src.count("errors_first=True") == 121
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -38781,7 +38951,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 166
+    assert _ge_src.count("return _gate_evaluate(") == 167
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -39244,7 +39414,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 186
+    assert _gcov_src.count("return _gate_coverage(") == 187
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -39328,7 +39498,8 @@ def main():
                             "txedit_coverage",
                             "leasecut_coverage",
                             "fcpbridge_coverage",
-                            "edljson_coverage")
+                            "edljson_coverage",
+                            "movelib_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -39825,8 +39996,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 119
-    assert _gfn_src.count("return _gate_normalise(") == 110
+        "add = _gate_finding_adder_declared(findings)") == 120
+    assert _gfn_src.count("return _gate_normalise(") == 111
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -40808,7 +40979,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 184
+        "return _gate_apply_accepted(") == 185
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -47701,6 +47872,71 @@ def main():
     edj_sheet_path = os.path.join(OUT_DIR, "film_edljson_sheet.png")
     _draw_edljson_sheet(edj_good).save(edj_sheet_path)
     print("edljson sheet:", edj_sheet_path)
+    # 231) Movelib motion-library study + remix gate
+    # (motion-library-skill model): official references broken down
+    # frame by frame, measured job-tagged moves, original remix,
+    # real-UI launch storyboard.
+    mv_good, mv_bad, mv_warn = good_movelib(), bad_movelib(), warn_movelib()
+    for label, item in (("good", mv_good), ("bad", mv_bad),
+                        ("warn", mv_warn)):
+        print("movelib", label, movelib_text(item["plan"]).splitlines()[0])
+    assert movelib_check(mv_good["plan"])["ok"]
+    assert movelib_check(mv_good["plan"])["movelib_ready"]
+    assert not movelib_check(mv_bad["plan"])["ok"]
+    assert movelib_check(mv_bad["plan"])["errors"] == 2
+    assert movelib_check(mv_warn["plan"])["ok"]
+    assert movelib_check(mv_warn["plan"])["warnings"] == 1
+    mv_rendered = _movelib_bundle()["rendered"]
+    assert mv_rendered["stats"]["references"] == 2
+    assert mv_rendered["stats"]["moves"] == 6
+    assert mv_rendered["stats"]["segments"] == 4
+    assert mv_rendered["stats"]["storyboard_frames"] == 5
+    assert mv_rendered["stats"]["references_used"] == ["aurora", "kettle"]
+    assert mv_rendered["stats"]["max_similarity"] == 0.5
+    assert mv_rendered["stats"]["aspect"] == "9:16"
+    assert mv_rendered["frames"] == 288
+    assert mv_rendered["stats"]["ship_ready"]
+    assert mv_rendered["stats"]["caption_coverage"] == 1.0
+    mv_bundle = _movelib_bundle()
+    mv_at = movelib_at("movelib-demo", mv_bundle["brief"],
+                       _movelib_remix_demo(), 1.5,
+                       **_movelib_kwargs_demo(mv_bundle))
+    assert mv_at["frame"] == 36 and mv_at["segment"] == "hook"
+    assert mv_at["moves"] == ["m1"] and mv_at["tags"] == ["hook"]
+    assert mv_at["references"] == ["aurora"]
+    assert mv_at["caption"] == "The tide log writes itself"
+    mv_again = movelib_at("movelib-demo", mv_bundle["brief"],
+                          _movelib_remix_demo(), 1.5,
+                          **_movelib_kwargs_demo(mv_bundle))
+    assert mv_again["sha256"] == mv_at["sha256"]
+    mv_reports = {"good": movelib_report(mv_good["plan"]),
+                  "bad": movelib_report(mv_bad["plan"]),
+                  "warn": movelib_report(mv_warn["plan"]),
+                  "at_1_5s": mv_at}
+    mv_paths = []
+    for name, payload in (("film_movelib_report.json", mv_reports),
+                          ("film_movelib_demo.json", mv_rendered)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, ensure_ascii=False)
+        mv_paths.append(path)
+        print("movelib", name, path)
+    for name, fn in (("film_movelib_sheet.svg", movelib_svg_text),
+                     ("film_movelib_chapters.txt", movelib_chapters_text),
+                     ("film_movelib_manifest.txt", movelib_manifest_text),
+                     ("film_movelib_export.json", movelib_export_json_text),
+                     ("film_movelib_export.csv", movelib_export_csv_text)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(fn("movelib-demo", mv_bundle["brief"],
+                        _movelib_remix_demo(),
+                        **_movelib_kwargs_demo(mv_bundle)))
+        mv_paths.append(path)
+        print("movelib", name, path)
+    mv_sheet_path = os.path.join(OUT_DIR, "film_movelib_sheet.png")
+    _draw_movelib_sheet(mv_good).save(mv_sheet_path)
+    mv_paths.append(mv_sheet_path)
+    print("movelib sheet:", mv_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -48185,7 +48421,8 @@ def main():
                  tdc_report_path, tdc_demo_path,
                  tdc_svg_path, tdc_chapters_path,
                  tdc_manifest_path, tdc_export_path,
-                 tdc_csv_path, tdc_sheet_path):
+                 tdc_csv_path, tdc_sheet_path,
+                 *mv_paths):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
