@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="300">
+<rect width="1100" height="300" fill="#181820"/>
+<rect x="150" y="40" width="610" height="30" fill="#343848"/>
+<rect x="150.0" y="43" width="152.5" height="24" fill="#35a58c"/>
+<text x="153.0" y="58" fill="#f0f0f5" font-size="11">hook</text>
+<rect x="302.5" y="43" width="203.3" height="24" fill="#35a58c"/>
+<text x="305.5" y="58" fill="#f0f0f5" font-size="11">reveal</text>
+<rect x="505.8" y="43" width="152.5" height="24" fill="#35a58c"/>
+<text x="508.8" y="58" fill="#f0f0f5" font-size="11">emphasis</text>
+<rect x="658.3" y="43" width="101.7" height="24" fill="#35a58c"/>
+<text x="661.3" y="58" fill="#f0f0f5" font-size="11">cta</text>
+<rect x="150" y="90" width="610" height="30" fill="#343848"/>
+<rect x="150.0" y="93" width="152.5" height="24" fill="#e9c46a"/>
+<text x="153.0" y="108" fill="#f0f0f5" font-size="11">The tide log</text>
+<rect x="302.5" y="93" width="152.5" height="24" fill="#e9c46a"/>
+<text x="305.5" y="108" fill="#f0f0f5" font-size="11">Panels revea</text>
+<rect x="455.0" y="93" width="152.5" height="24" fill="#e9c46a"/>
+<text x="458.0" y="108" fill="#f0f0f5" font-size="11">The dial sho</text>
+<rect x="607.5" y="93" width="152.5" height="24" fill="#e9c46a"/>
+<text x="610.5" y="108" fill="#f0f0f5" font-size="11">Start free t</text>
+<text x="30" y="220" fill="#b4f0c8" font-size="13">movelib movelib-demo: 2 references, 6 moves, 9:16, captions 100%</text>
+</svg>

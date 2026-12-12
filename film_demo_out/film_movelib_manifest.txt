@@ -1,0 +1,7 @@
+movelib manifest: movelib-demo
+references: 2 moves: 6 segments: 4 storyboard: 5
+aspect: 9:16 max similarity: 0.50 study: 95%
+sha256: b66e8a9528171ba52945cb8b1d17b28f9dea8537227955bab675a0823da72c89
+reference aurora Aurora launch film study 100%
+reference kettle Kettle product film study 95%
+export mp4 9:16 eeeeeeeeeeeeeeee

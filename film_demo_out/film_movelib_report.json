@@ -1,0 +1,302 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "movelib_ready": true,
+    "complete": true,
+    "movelib_verified": true,
+    "facts": {
+      "references": 2,
+      "moves": 6,
+      "segments": 4,
+      "storyboard_frames": 5,
+      "tags": [
+        "cta",
+        "emphasis",
+        "hook",
+        "loop",
+        "reveal",
+        "transition"
+      ],
+      "references_used": [
+        "aurora",
+        "kettle"
+      ],
+      "max_similarity": 0.5,
+      "aspect": "9:16",
+      "frames": 288,
+      "caption_coverage": 1.0,
+      "ship_ready": true
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "brief",
+        "references",
+        "moves",
+        "remix",
+        "storyboard",
+        "ship"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "contract-only licence declared"
+        },
+        {
+          "stage": "brief",
+          "status": "covered",
+          "note": "product, audience, hook, end card declared"
+        },
+        {
+          "stage": "references",
+          "status": "covered",
+          "note": "official study-only uploads, frame-by-frame coverage"
+        },
+        {
+          "stage": "moves",
+          "status": "covered",
+          "note": "named, measured, job-tagged moves per reference"
+        },
+        {
+          "stage": "remix",
+          "status": "covered",
+          "note": "tiling segments, transformation, similarity bound"
+        },
+        {
+          "stage": "storyboard",
+          "status": "covered",
+          "note": "4-6 real-UI launch frames, hook to end card"
+        },
+        {
+          "stage": "ship",
+          "status": "covered",
+          "note": "mp4 aspect verification, captions, probes, hashed state"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "movelib: 0 error(s), 0 warning(s), movelib_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "movelib-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (ronkenx9/motion-library-skill, MIT verified via web search 2026-12-12; motion-library study + remix contract; house pattern contract-only, host/agent/library site outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "movelib-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the piece",
+        "hint": "caption at least half the piece",
+        "guarantee": "ship"
+      }
+    ],
+    "waived": [],
+    "movelib_ready": false,
+    "complete": true,
+    "movelib_verified": true,
+    "facts": {
+      "references": 2,
+      "moves": 6,
+      "segments": 4,
+      "storyboard_frames": 5,
+      "tags": [
+        "cta",
+        "emphasis",
+        "hook",
+        "loop",
+        "reveal",
+        "transition"
+      ],
+      "references_used": [
+        "aurora",
+        "kettle"
+      ],
+      "max_similarity": 0.5,
+      "aspect": "9:16",
+      "frames": 288,
+      "caption_coverage": 0.0,
+      "ship_ready": false
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "brief",
+        "references",
+        "moves",
+        "remix",
+        "storyboard",
+        "ship"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "contract-only licence declared"
+        },
+        {
+          "stage": "brief",
+          "status": "covered",
+          "note": "product, audience, hook, end card declared"
+        },
+        {
+          "stage": "references",
+          "status": "covered",
+          "note": "official study-only uploads, frame-by-frame coverage"
+        },
+        {
+          "stage": "moves",
+          "status": "covered",
+          "note": "named, measured, job-tagged moves per reference"
+        },
+        {
+          "stage": "remix",
+          "status": "covered",
+          "note": "tiling segments, transformation, similarity bound"
+        },
+        {
+          "stage": "storyboard",
+          "status": "covered",
+          "note": "4-6 real-UI launch frames, hook to end card"
+        },
+        {
+          "stage": "ship",
+          "status": "covered",
+          "note": "mp4 aspect verification, captions, probes, hashed state"
+        }
+      ]
+    },
+    "by_code": {
+      "movelib-licence": 1,
+      "movelib-caption-coverage": 1
+    },
+    "text": "movelib: 2 error(s), 0 warning(s), movelib_ready=False — BLOCKED\n[movelib-licence] licence 'MIT' is not contract-only (ronkenx9/motion-library-skill, MIT verified via web search 2026-12-12; motion-library study + remix contract; house pattern contract-only, host/agent/library site outside, no code or text copied)\n[movelib-caption-coverage] captions cover only 0% of the piece"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "movelib-unused-move",
+        "severity": "warning",
+        "message": "studied moves never remixed ['m7']",
+        "hint": "remix or drop unused moves",
+        "guarantee": "remix"
+      }
+    ],
+    "waived": [],
+    "movelib_ready": true,
+    "complete": true,
+    "movelib_verified": true,
+    "facts": {
+      "references": 2,
+      "moves": 7,
+      "segments": 4,
+      "storyboard_frames": 5,
+      "tags": [
+        "cta",
+        "emphasis",
+        "hook",
+        "loop",
+        "reveal",
+        "transition"
+      ],
+      "references_used": [
+        "aurora",
+        "kettle"
+      ],
+      "max_similarity": 0.5,
+      "aspect": "9:16",
+      "frames": 288,
+      "caption_coverage": 1.0,
+      "ship_ready": true
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "brief",
+        "references",
+        "moves",
+        "remix",
+        "storyboard",
+        "ship"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "contract-only licence declared"
+        },
+        {
+          "stage": "brief",
+          "status": "covered",
+          "note": "product, audience, hook, end card declared"
+        },
+        {
+          "stage": "references",
+          "status": "covered",
+          "note": "official study-only uploads, frame-by-frame coverage"
+        },
+        {
+          "stage": "moves",
+          "status": "covered",
+          "note": "named, measured, job-tagged moves per reference"
+        },
+        {
+          "stage": "remix",
+          "status": "covered",
+          "note": "tiling segments, transformation, similarity bound"
+        },
+        {
+          "stage": "storyboard",
+          "status": "covered",
+          "note": "4-6 real-UI launch frames, hook to end card"
+        },
+        {
+          "stage": "ship",
+          "status": "covered",
+          "note": "mp4 aspect verification, captions, probes, hashed state"
+        }
+      ]
+    },
+    "by_code": {
+      "movelib-unused-move": 1
+    },
+    "text": "movelib: 0 error(s), 1 warning(s), movelib_ready=True — SHIPS\n[movelib-unused-move] studied moves never remixed ['m7']"
+  },
+  "at_1_5s": {
+    "t_s": 1.5,
+    "frame": 36,
+    "segment": "hook",
+    "label": "Hook snap",
+    "moves": [
+      "m1"
+    ],
+    "tags": [
+      "hook"
+    ],
+    "references": [
+      "aurora"
+    ],
+    "caption": "The tide log writes itself",
+    "sha256": "fa35cc8635fecc8c79551800e7605d6d457731952c731c7fd1118a5973d3cdd1"
+  }
+}

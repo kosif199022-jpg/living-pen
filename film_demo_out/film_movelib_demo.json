@@ -1,0 +1,414 @@
+{
+  "title": "movelib-demo",
+  "brief": {
+    "product": "Harbour log app",
+    "audience": "small boat crews",
+    "hook": "The tide log writes itself",
+    "end_card": "Harbour log - start free"
+  },
+  "references": [
+    {
+      "id": "aurora",
+      "title": "Aurora launch film",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "duration_s": 20.0,
+      "official_upload": true,
+      "study_only": true,
+      "frames_studied": 480.0,
+      "frames_total": 480.0,
+      "study_coverage": 1.0,
+      "rights": "official brand upload, study only"
+    },
+    {
+      "id": "kettle",
+      "title": "Kettle product film",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "duration_s": 15.0,
+      "official_upload": true,
+      "study_only": true,
+      "frames_studied": 342.0,
+      "frames_total": 360.0,
+      "study_coverage": 0.95,
+      "rights": "official brand upload, study only"
+    }
+  ],
+  "moves": [
+    {
+      "id": "m1",
+      "reference": "aurora",
+      "name": "logo snap in",
+      "tag": "hook",
+      "start_s": 0.0,
+      "end_s": 2.0,
+      "measured": {
+        "duration_s": 2.0,
+        "easing": "ease-out",
+        "peak_speed": 1.8
+      }
+    },
+    {
+      "id": "m2",
+      "reference": "aurora",
+      "name": "panel reveal",
+      "tag": "reveal",
+      "start_s": 2.0,
+      "end_s": 5.0,
+      "measured": {
+        "duration_s": 3.0,
+        "easing": "ease-in-out",
+        "peak_speed": 1.2
+      }
+    },
+    {
+      "id": "m3",
+      "reference": "kettle",
+      "name": "steam wipe",
+      "tag": "transition",
+      "start_s": 1.0,
+      "end_s": 3.0,
+      "measured": {
+        "duration_s": 2.0,
+        "easing": "linear",
+        "peak_speed": 0.9
+      }
+    },
+    {
+      "id": "m4",
+      "reference": "kettle",
+      "name": "dial emphasis",
+      "tag": "emphasis",
+      "start_s": 3.0,
+      "end_s": 6.0,
+      "measured": {
+        "duration_s": 3.0,
+        "easing": "spring",
+        "peak_speed": 2.4
+      }
+    },
+    {
+      "id": "m5",
+      "reference": "aurora",
+      "name": "cta settle",
+      "tag": "cta",
+      "start_s": 15.0,
+      "end_s": 18.0,
+      "measured": {
+        "duration_s": 3.0,
+        "easing": "ease-out",
+        "peak_speed": 0.6
+      }
+    },
+    {
+      "id": "m6",
+      "reference": "kettle",
+      "name": "loop breath",
+      "tag": "loop",
+      "start_s": 10.0,
+      "end_s": 12.0,
+      "measured": {
+        "duration_s": 2.0,
+        "easing": "sine",
+        "peak_speed": 0.4
+      }
+    }
+  ],
+  "moves_by_id": {
+    "m1": {
+      "id": "m1",
+      "reference": "aurora",
+      "name": "logo snap in",
+      "tag": "hook",
+      "start_s": 0.0,
+      "end_s": 2.0,
+      "measured": {
+        "duration_s": 2.0,
+        "easing": "ease-out",
+        "peak_speed": 1.8
+      }
+    },
+    "m2": {
+      "id": "m2",
+      "reference": "aurora",
+      "name": "panel reveal",
+      "tag": "reveal",
+      "start_s": 2.0,
+      "end_s": 5.0,
+      "measured": {
+        "duration_s": 3.0,
+        "easing": "ease-in-out",
+        "peak_speed": 1.2
+      }
+    },
+    "m3": {
+      "id": "m3",
+      "reference": "kettle",
+      "name": "steam wipe",
+      "tag": "transition",
+      "start_s": 1.0,
+      "end_s": 3.0,
+      "measured": {
+        "duration_s": 2.0,
+        "easing": "linear",
+        "peak_speed": 0.9
+      }
+    },
+    "m4": {
+      "id": "m4",
+      "reference": "kettle",
+      "name": "dial emphasis",
+      "tag": "emphasis",
+      "start_s": 3.0,
+      "end_s": 6.0,
+      "measured": {
+        "duration_s": 3.0,
+        "easing": "spring",
+        "peak_speed": 2.4
+      }
+    },
+    "m5": {
+      "id": "m5",
+      "reference": "aurora",
+      "name": "cta settle",
+      "tag": "cta",
+      "start_s": 15.0,
+      "end_s": 18.0,
+      "measured": {
+        "duration_s": 3.0,
+        "easing": "ease-out",
+        "peak_speed": 0.6
+      }
+    },
+    "m6": {
+      "id": "m6",
+      "reference": "kettle",
+      "name": "loop breath",
+      "tag": "loop",
+      "start_s": 10.0,
+      "end_s": 12.0,
+      "measured": {
+        "duration_s": 2.0,
+        "easing": "sine",
+        "peak_speed": 0.4
+      }
+    }
+  },
+  "remix": [
+    {
+      "id": "hook",
+      "start_s": 0.0,
+      "end_s": 3.0,
+      "label": "Hook snap",
+      "move_ids": [
+        "m1"
+      ],
+      "transformation": [
+        "own logo",
+        "slower settle"
+      ],
+      "similarity": 0.4,
+      "copied_assets": false
+    },
+    {
+      "id": "reveal",
+      "start_s": 3.0,
+      "end_s": 7.0,
+      "label": "Log reveal",
+      "move_ids": [
+        "m2",
+        "m3"
+      ],
+      "transformation": [
+        "real app panels",
+        "steam to spray"
+      ],
+      "similarity": 0.5,
+      "copied_assets": false
+    },
+    {
+      "id": "emphasis",
+      "start_s": 7.0,
+      "end_s": 10.0,
+      "label": "Tide dial",
+      "move_ids": [
+        "m4"
+      ],
+      "transformation": [
+        "tide dial artwork"
+      ],
+      "similarity": 0.45,
+      "copied_assets": false
+    },
+    {
+      "id": "cta",
+      "start_s": 10.0,
+      "end_s": 12.0,
+      "label": "End card",
+      "move_ids": [
+        "m5",
+        "m6"
+      ],
+      "transformation": [
+        "own end card",
+        "loop breath"
+      ],
+      "similarity": 0.35,
+      "copied_assets": false
+    }
+  ],
+  "storyboard": [
+    {
+      "t_s": 0.5,
+      "segment": "hook",
+      "shot": "Real app icon snaps in",
+      "ui_source": "real"
+    },
+    {
+      "t_s": 3.5,
+      "segment": "reveal",
+      "shot": "Real log panels reveal",
+      "ui_source": "real"
+    },
+    {
+      "t_s": 7.5,
+      "segment": "emphasis",
+      "shot": "Real tide dial close-up",
+      "ui_source": "real"
+    },
+    {
+      "t_s": 10.5,
+      "segment": "cta",
+      "shot": "Real end card settles",
+      "ui_source": "real"
+    },
+    {
+      "t_s": 11.5,
+      "segment": "cta",
+      "shot": "Real end card loop breath",
+      "ui_source": "real"
+    }
+  ],
+  "exports": [
+    {
+      "kind": "mp4",
+      "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "aspect": "9:16",
+      "width": 1080,
+      "height": 1920
+    }
+  ],
+  "verification": {
+    "verified": true,
+    "frames": 288,
+    "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 3.0,
+      "text": "The tide log writes itself"
+    },
+    {
+      "start_s": 3.0,
+      "end_s": 6.0,
+      "text": "Panels reveal the day"
+    },
+    {
+      "start_s": 6.0,
+      "end_s": 9.0,
+      "text": "The dial shows the tide"
+    },
+    {
+      "start_s": 9.0,
+      "end_s": 12.0,
+      "text": "Start free today"
+    }
+  ],
+  "probes": [
+    {
+      "t_s": 1.5,
+      "expect_segment": "hook",
+      "expect_move": "m1",
+      "segment": "hook",
+      "moves": [
+        "m1"
+      ],
+      "passed": true
+    },
+    {
+      "t_s": 8.0,
+      "expect_segment": "emphasis",
+      "expect_move": "m4",
+      "segment": "emphasis",
+      "moves": [
+        "m4"
+      ],
+      "passed": true
+    },
+    {
+      "t_s": 11.0,
+      "expect_segment": "cta",
+      "expect_move": "m5",
+      "segment": "cta",
+      "moves": [
+        "m5",
+        "m6"
+      ],
+      "passed": true
+    }
+  ],
+  "duration_s": 12.0,
+  "fps": 24.0,
+  "frames": 288,
+  "stats": {
+    "references": 2,
+    "moves": 6,
+    "segments": 4,
+    "storyboard_frames": 5,
+    "tags": [
+      "cta",
+      "emphasis",
+      "hook",
+      "loop",
+      "reveal",
+      "transition"
+    ],
+    "references_used": [
+      "aurora",
+      "kettle"
+    ],
+    "max_similarity": 0.5,
+    "min_study_coverage": 0.95,
+    "aspect": "9:16",
+    "caption_coverage": 1.0,
+    "caption_chunks": 4,
+    "duration_s": 12.0,
+    "bad_brief": [],
+    "bad_references": [],
+    "duplicate_references": [],
+    "unofficial": [],
+    "thin_study": [],
+    "bad_moves": [],
+    "duplicate_moves": [],
+    "move_overlap": [],
+    "bad_segments": [],
+    "duplicate_segments": [],
+    "copying": [],
+    "unaligned": [],
+    "tiling": [],
+    "bad_duration": [],
+    "single_reference": false,
+    "bad_storyboard": [],
+    "bad_exports": [],
+    "missing_mp4": false,
+    "bad_verification": [],
+    "big_chunks": [],
+    "fast_captions": [],
+    "timeline_outside": [],
+    "probe_unknown": [],
+    "probe_mismatches": [],
+    "unused_moves": [],
+    "unlabelled": [],
+    "ship_ready": true
+  },
+  "sha256": "b66e8a9528171ba52945cb8b1d17b28f9dea8537227955bab675a0823da72c89"
+}

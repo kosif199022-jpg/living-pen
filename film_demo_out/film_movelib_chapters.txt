@@ -1,0 +1,5 @@
+# movelib chapters: movelib-demo
+0.000 hook moves m1 similarity 0.40 Hook snap
+3.000 reveal moves m2,m3 similarity 0.50 Log reveal
+7.000 emphasis moves m4 similarity 0.45 Tide dial
+10.000 cta moves m5,m6 similarity 0.35 End card
