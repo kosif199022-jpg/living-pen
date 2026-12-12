@@ -2602,6 +2602,20 @@ __all__ = [
     "truedoc_report",
     "truedoc_text",
     "truedoc_coverage",
+    "coedit_compile",
+    "coedit_at",
+    "coedit_op_hash",
+    "coedit_png_bytes",
+    "coedit_svg_text",
+    "coedit_chapters_text",
+    "coedit_manifest_text",
+    "coedit_export_json_text",
+    "coedit_export_csv_text",
+    "coedit_plan",
+    "coedit_check",
+    "coedit_report",
+    "coedit_text",
+    "coedit_coverage",
     "A11YTARGET_GUARANTEES",
     "CLICKBLOCK_GUARANTEES",
     "FOCUSZONE_GUARANTEES",
@@ -137520,6 +137534,510 @@ def truedoc_coverage():
           'captions, probes, hashed state')])
 
 
+# --- coedit human+agent co-edit gate (martinsbrezauckis/shellx-cut model, 2026-12-12) ---
+# shellx-cut (MIT, 9 stars; local-first editor where a human and an agent co-edit
+# one timeline through the same verb API via timeline/text/REST/MCP, every change
+# an operation in an append-only log with a rationale, screen recording, verified
+# renders). Contract-only house pattern: the Pen compiles and evaluates the
+# declared co-edit contract itself; the editor/host/agent stay outside. No code
+# or text copied. Distinct from tackdiff (agent-edit diff review), mockedit
+# (MCP session cuts) and editrun (staged run): none compiles one shared verb
+# registry across surfaces + a hash-chained append-only op log binding human
+# and agent edits to the clips they last touched + a verified render.
+COEDIT_GUARANTEES = (
+    ("declared", "title and contract-only licence are declared; a claimed non-contract licence blocks; at least one human and one agent actor"),
+    ("registry", "one verb registry: unique verbs with domains, destructive verbs declare confirmation; every surface (timeline/text/rest/mcp/cli) carries the same registry hash, timeline plus an agent surface required"),
+    ("oplog", "append-only op log: seq increases by one, actor and verb are known, every op carries args hash and rationale, destructive ops are confirmed and undoable, and the hash chain recomputes exactly"),
+    ("clips", "clips tile the piece, each with a source hash and a last_op naming a known log entry, so every clip's last editor is attributable"),
+    ("recording", "a declared screen recording is local, hashed and consented; a cloud or unconsented recording blocks"),
+    ("render", "verified render: hashed mp4 at piece fps, verification frames equal duration times fps and its hash matches the export"),
+    ("totals", "totals measured: actors, verbs, surfaces, ops by actor kind, clips, frames, caption coverage with bounded chunks; probes {t_s, expect_clip, expect_actor} verify clip state, coedit_at deterministic and hashed, out-of-range refused; report, sheet, SVG, manifest and export JSON/CSV compiled deterministically and hashed"),
+)
+COEDIT_STATUSES = ("completed", "failed")
+COEDIT_MAX_ITEMS = 65536
+COEDIT_ACTOR_KINDS = ("human", "agent")
+COEDIT_SURFACES = ("timeline", "text", "rest", "mcp", "cli")
+COEDIT_AGENT_SURFACES = ("text", "rest", "mcp", "cli")
+
+
+def _coedit_num(value, what):
+    return _gate_num_finite(value, "coedit " + what)
+
+
+def coedit_op_hash(prev_hash, seq, actor, verb, args_hash):
+    """Hash-chain link for one op-log entry (first 16 hex chars)."""
+    import hashlib as _hashlib
+    payload = "|".join((str(prev_hash), str(seq), str(actor), str(verb), str(args_hash)))
+    return _hashlib.sha256(payload.encode()).hexdigest()[:16]
+
+
+def _coedit_state(req, t_s):
+    import hashlib as _hashlib
+    import json as _json
+    clip = next((r for r in req["clips"] if r["start_s"] <= t_s < r["end_s"]), None)
+    caption = next((r["text"] for r in req["captions"] if r["start_s"] <= t_s < r["end_s"]), None)
+    state = {"t_s": round(t_s, 6), "frame": int(t_s * req["fps"]),
+             "clip": clip["id"] if clip else None,
+             "last_actor": clip["last_actor"] if clip else None,
+             "last_verb": clip["last_verb"] if clip else None,
+             "caption": caption}
+    state["sha256"] = _hashlib.sha256(_json.dumps(state, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return state
+
+
+def coedit_compile(title, actors, verbs, surfaces=None, ops=None, clips=None,
+                   duration_s=None, fps=24, recording=None, exports=None,
+                   verification=None, captions=None, probes=None):
+    """Compile a human+agent co-edit contract: actors, one verb registry
+    shared by every surface, a hash-chained append-only op log, tiling clips
+    attributed to their last op, optional local screen recording, verified
+    render, captions and probes. Raises ValueError on malformed shapes;
+    semantic violations land in ``stats``."""
+    import hashlib as _hashlib
+    import json as _json
+    if not str(title or "").strip():
+        raise ValueError("coedit title required")
+    fps = _coedit_num(fps, "fps")
+    if fps <= 0:
+        raise ValueError("coedit fps must be positive")
+    for name, value in (("actors", actors), ("verbs", verbs), ("surfaces", surfaces),
+                        ("ops", ops), ("clips", clips), ("exports", exports),
+                        ("captions", captions), ("probes", probes)):
+        if value is not None and not isinstance(value, list):
+            raise ValueError("coedit %s must be a list" % name)
+        if isinstance(value, list) and len(value) > COEDIT_MAX_ITEMS:
+            raise ValueError("coedit %s too large" % name)
+    actor_rows, bad_actors, duplicate_actors, unlabelled = [], [], [], []
+    seen = set()
+    for row in actors or []:
+        if not isinstance(row, dict) or not str(row.get("id") or "").strip() \
+                or row.get("kind") not in COEDIT_ACTOR_KINDS:
+            bad_actors.append(str(row.get("id")) if isinstance(row, dict) else repr(row))
+            continue
+        if row["id"] in seen:
+            duplicate_actors.append(row["id"]); continue
+        seen.add(row["id"])
+        if not str(row.get("label") or "").strip():
+            unlabelled.append(row["id"])
+        actor_rows.append({"id": row["id"], "kind": row["kind"], "label": str(row.get("label") or "")})
+    actor_kind = {r["id"]: r["kind"] for r in actor_rows}
+    verb_rows, bad_verbs, duplicate_verbs, unconfirmed = [], [], [], []
+    seen = set()
+    for row in verbs or []:
+        if not isinstance(row, dict) or not str(row.get("verb") or "").strip() \
+                or not str(row.get("domain") or "").strip():
+            bad_verbs.append(str(row.get("verb")) if isinstance(row, dict) else repr(row)); continue
+        if row["verb"] in seen:
+            duplicate_verbs.append(row["verb"]); continue
+        seen.add(row["verb"])
+        destructive = bool(row.get("destructive"))
+        if destructive and not row.get("confirm"):
+            unconfirmed.append(row["verb"])
+        verb_rows.append({"verb": row["verb"], "domain": row["domain"],
+                          "destructive": destructive, "confirm": bool(row.get("confirm"))})
+    verb_map = {r["verb"]: r for r in verb_rows}
+    registry_hash = _hashlib.sha256(_json.dumps(verb_rows, sort_keys=True).encode()).hexdigest()[:16]
+    surface_rows, bad_surfaces, registry_mismatch = [], [], []
+    for row in surfaces or []:
+        if not isinstance(row, dict) or row.get("kind") not in COEDIT_SURFACES:
+            bad_surfaces.append(str(row.get("kind")) if isinstance(row, dict) else repr(row)); continue
+        if row.get("registry_hash") != registry_hash:
+            registry_mismatch.append(row["kind"])
+        surface_rows.append({"kind": row["kind"], "registry_hash": str(row.get("registry_hash") or "")})
+    surface_kinds = [r["kind"] for r in surface_rows]
+    op_rows, bad_ops, chain_breaks, no_rationale, unsafe_ops = [], [], [], [], []
+    prev_hash, expect_seq = "genesis", 1
+    ops_by_kind = {"human": 0, "agent": 0}
+    for row in ops or []:
+        if not isinstance(row, dict) or row.get("actor") not in actor_kind \
+                or row.get("verb") not in verb_map or not str(row.get("args_hash") or "").strip():
+            bad_ops.append(str(row.get("seq")) if isinstance(row, dict) else repr(row)); continue
+        seq = row.get("seq")
+        if seq != expect_seq:
+            bad_ops.append(str(seq))
+        expect_seq = (seq + 1) if isinstance(seq, int) else expect_seq + 1
+        if not str(row.get("rationale") or "").strip():
+            no_rationale.append(str(seq))
+        if verb_map[row["verb"]]["destructive"] and not (row.get("confirmed") and row.get("undoable")):
+            unsafe_ops.append(str(seq))
+        want = coedit_op_hash(prev_hash, seq, row["actor"], row["verb"], row["args_hash"])
+        if row.get("prev_hash") != prev_hash or row.get("hash") != want:
+            chain_breaks.append(str(seq))
+        prev_hash = str(row.get("hash") or want)
+        ops_by_kind[actor_kind[row["actor"]]] += 1
+        op_rows.append({"seq": seq, "actor": row["actor"], "actor_kind": actor_kind[row["actor"]],
+                        "verb": row["verb"], "args_hash": row["args_hash"],
+                        "rationale": str(row.get("rationale") or ""),
+                        "undoable": bool(row.get("undoable")), "confirmed": bool(row.get("confirmed")),
+                        "prev_hash": str(row.get("prev_hash") or ""), "hash": str(row.get("hash") or "")})
+    op_by_seq = {r["seq"]: r for r in op_rows}
+    clip_rows, bad_clips, duplicate_clips = [], [], []
+    seen = set()
+    for row in clips or []:
+        try:
+            start = _coedit_num(row.get("start_s"), "clip start_s")
+            end = _coedit_num(row.get("end_s"), "clip end_s")
+        except Exception:
+            bad_clips.append(str(row.get("id")) if isinstance(row, dict) else repr(row)); continue
+        if not isinstance(row, dict) or not str(row.get("id") or "").strip() or end <= start \
+                or not str(row.get("source_hash") or "").strip() or row.get("last_op") not in op_by_seq:
+            bad_clips.append(str(row.get("id")) if isinstance(row, dict) else repr(row)); continue
+        if row["id"] in seen:
+            duplicate_clips.append(row["id"]); continue
+        seen.add(row["id"])
+        last = op_by_seq[row["last_op"]]
+        clip_rows.append({"id": row["id"], "start_s": start, "end_s": end,
+                          "source_hash": row["source_hash"], "last_op": row["last_op"],
+                          "last_actor": last["actor"], "last_verb": last["verb"]})
+    clip_rows.sort(key=lambda r: r["start_s"])
+    duration = _coedit_num(duration_s, "duration_s") if duration_s is not None else \
+        max([r["end_s"] for r in clip_rows], default=0.0)
+    if duration <= 0:
+        raise ValueError("coedit duration_s must be positive")
+    tiling = []
+    cursor = 0.0
+    for r in clip_rows:
+        if abs(r["start_s"] - cursor) > 1e-6:
+            tiling.append(r["id"])
+        cursor = r["end_s"]
+    if clip_rows and abs(cursor - duration) > 1e-6:
+        tiling.append("end")
+    recording_out, bad_recording = None, []
+    if recording is not None:
+        if not isinstance(recording, dict) or not recording.get("local") \
+                or not recording.get("consent") or not str(recording.get("hash") or "").strip():
+            bad_recording.append("recording")
+        else:
+            recording_out = {"local": True, "consent": True, "hash": recording["hash"]}
+    export_rows, bad_exports = [], []
+    for row in exports or []:
+        if not isinstance(row, dict) or row.get("kind") != "mp4" \
+                or not str(row.get("hash") or "").strip() or row.get("fps") != fps:
+            bad_exports.append(str(row.get("id")) if isinstance(row, dict) else repr(row)); continue
+        export_rows.append({"id": str(row.get("id") or "mp4"), "kind": "mp4",
+                            "hash": row["hash"], "fps": row["fps"]})
+    frames = int(round(duration * fps))
+    bad_verification = []
+    if not isinstance(verification, dict) or not verification.get("verified") \
+            or verification.get("frames") != frames \
+            or not export_rows or verification.get("hash") != export_rows[0]["hash"]:
+        bad_verification.append("verification")
+    caption_rows, big_chunks, fast_captions, timeline_outside = [], [], [], []
+    covered = 0.0
+    for row in captions or []:
+        if not isinstance(row, dict):
+            timeline_outside.append(repr(row)); continue
+        try:
+            start = _coedit_num(row.get("start_s"), "caption start_s")
+            end = _coedit_num(row.get("end_s"), "caption end_s")
+        except Exception:
+            timeline_outside.append(str(row.get("text"))); continue
+        text = str(row.get("text") or "")
+        if end <= start or start < 0 or end > duration or not text.strip():
+            timeline_outside.append(text[:24]); continue
+        if len(text) > 42:
+            big_chunks.append(text[:24])
+        if len(text.split()) / max(end - start, 1e-9) > 4:
+            fast_captions.append(text[:24])
+        covered += end - start
+        caption_rows.append({"start_s": start, "end_s": end, "text": text})
+    coverage = min(covered / duration, 1.0) if duration else 0.0
+    probe_rows, probe_unknown, probe_mismatches = [], [], []
+    for row in probes or []:
+        if not isinstance(row, dict):
+            probe_unknown.append(repr(row)); continue
+        try:
+            t_s = _coedit_num(row.get("t_s"), "probe t_s")
+        except Exception:
+            probe_unknown.append(str(row.get("t_s"))); continue
+        if t_s < 0 or t_s >= duration:
+            probe_unknown.append(str(t_s)); continue
+        state = _coedit_state({"clips": clip_rows, "captions": caption_rows, "fps": fps}, t_s)
+        passed = (row.get("expect_clip") is None or row["expect_clip"] == state["clip"]) and \
+                 (row.get("expect_actor") is None or row["expect_actor"] == state["last_actor"])
+        if not passed:
+            probe_mismatches.append([t_s, row.get("expect_clip"), state["clip"],
+                                     row.get("expect_actor"), state["last_actor"]])
+        probe_rows.append({"t_s": t_s, "expect_clip": row.get("expect_clip"),
+                           "expect_actor": row.get("expect_actor"), "clip": state["clip"],
+                           "last_actor": state["last_actor"], "passed": passed})
+    stats = {"actors": len(actor_rows), "humans": sum(1 for r in actor_rows if r["kind"] == "human"),
+             "agents": sum(1 for r in actor_rows if r["kind"] == "agent"),
+             "verbs": len(verb_rows), "surfaces": len(surface_rows), "ops": len(op_rows),
+             "ops_by_kind": ops_by_kind, "clips": len(clip_rows), "exports": len(export_rows),
+             "caption_coverage": coverage, "caption_chunks": len(caption_rows),
+             "duration_s": duration, "registry_hash": registry_hash, "head_hash": prev_hash,
+             "no_human": not any(r["kind"] == "human" for r in actor_rows),
+             "no_agent": not any(r["kind"] == "agent" for r in actor_rows),
+             "bad_actors": bad_actors, "duplicate_actors": duplicate_actors,
+             "bad_verbs": bad_verbs, "duplicate_verbs": duplicate_verbs,
+             "unconfirmed_verbs": unconfirmed, "bad_surfaces": bad_surfaces,
+             "registry_mismatch": registry_mismatch,
+             "no_timeline_surface": "timeline" not in surface_kinds,
+             "no_agent_surface": not any(k in COEDIT_AGENT_SURFACES for k in surface_kinds),
+             "bad_ops": bad_ops, "chain_breaks": chain_breaks, "no_rationale": no_rationale,
+             "unsafe_ops": unsafe_ops, "bad_clips": bad_clips, "duplicate_clips": duplicate_clips,
+             "tiling": tiling, "bad_recording": bad_recording, "bad_exports": bad_exports,
+             "missing_exports": not export_rows, "bad_verification": bad_verification,
+             "big_chunks": big_chunks, "fast_captions": fast_captions,
+             "timeline_outside": timeline_outside, "probe_unknown": probe_unknown,
+             "probe_mismatches": probe_mismatches, "unlabelled": unlabelled}
+    stats["ship_ready"] = not any((stats["no_human"], stats["no_agent"], bad_actors,
+        duplicate_actors, bad_verbs, duplicate_verbs, unconfirmed, bad_surfaces,
+        registry_mismatch, stats["no_timeline_surface"], stats["no_agent_surface"],
+        bad_ops, chain_breaks, no_rationale, unsafe_ops, bad_clips, duplicate_clips,
+        tiling, bad_recording, bad_exports, stats["missing_exports"], bad_verification,
+        big_chunks, timeline_outside, probe_unknown, probe_mismatches, coverage < 0.5))
+    req = {"title": str(title).strip(), "actors": actor_rows, "verbs": verb_rows,
+           "surfaces": surface_rows, "ops": op_rows, "clips": clip_rows,
+           "recording": recording_out, "exports": export_rows,
+           "verification": verification if isinstance(verification, dict) else None,
+           "captions": caption_rows, "probes": probe_rows, "duration_s": duration,
+           "fps": fps, "frames": frames, "stats": stats}
+    req["sha256"] = _hashlib.sha256(_json.dumps(req, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return req
+
+
+def coedit_at(title, actors, verbs, t_s, **kwargs):
+    """State at ``t_s``; out-of-range refused."""
+    req = coedit_compile(title, actors, verbs, **kwargs)
+    t_s = _coedit_num(t_s, "t_s")
+    if t_s < 0 or t_s >= req["duration_s"]:
+        raise ValueError("coedit t_s %r outside the piece" % (t_s,))
+    return _coedit_state(req, t_s)
+
+
+def coedit_png_bytes(title, actors, verbs, **kwargs):
+    """Clip/op/caption sheet as PNG."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = coedit_compile(title, actors, verbs, **kwargs)
+    img = Image.new("RGB", (1100, 420), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    draw.text((30, 16), "coedit %s" % req["title"][:52], fill=(240, 240, 245))
+    total = max(req["duration_s"], 1e-9)
+    colours = [(53, 165, 140), (233, 196, 106), (120, 160, 230), (220, 120, 140)]
+    for label, items, y in (("clips", req["clips"], 50), ("captions", req["captions"], 100)):
+        draw.text((30, y + 5), label, fill=(200, 210, 230))
+        draw.rectangle([150, y, 760, y + 26], fill=(52, 56, 72))
+        for i, r in enumerate(items):
+            x0 = 150 + 610 * r["start_s"] / total
+            x1 = 150 + 610 * r["end_s"] / total
+            draw.rectangle([x0, y + 3, max(x1, x0 + 2), y + 23], fill=colours[i % len(colours)])
+            if x1 - x0 > 45:
+                draw.text((x0 + 3, y + 6), str(r.get("id") or r["text"])[:12], fill=(20, 20, 28))
+    st = req["stats"]
+    draw.text((30, 170), "actors %d verbs %d surfaces %d ops %d (human %d agent %d)"
+              % (st["actors"], st["verbs"], st["surfaces"], st["ops"],
+                 st["ops_by_kind"]["human"], st["ops_by_kind"]["agent"]), fill=(180, 240, 200))
+    draw.text((30, 200), "clips %d frames %d captions %.0f%% head %s"
+              % (st["clips"], req["frames"], 100 * st["caption_coverage"], st["head_hash"]),
+              fill=(180, 240, 200))
+    draw.text((30, 380), "sha %s" % req["sha256"][:16], fill=(180, 240, 200))
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def coedit_svg_text(title, actors, verbs, **kwargs):
+    req = coedit_compile(title, actors, verbs, **kwargs)
+    total = max(req["duration_s"], 1e-9)
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="300">',
+           '<rect width="1100" height="300" fill="#181820"/>']
+    for i, (items, colour) in enumerate(((req["clips"], "#35a58c"), (req["captions"], "#e9c46a"))):
+        y = 40 + i * 50
+        out.append('<rect x="150" y="%d" width="610" height="30" fill="#343848"/>' % y)
+        for r in items:
+            x = 150 + 610 * r["start_s"] / total
+            w = max(610 * (r["end_s"] - r["start_s"]) / total, 2)
+            out.append('<rect x="%.1f" y="%d" width="%.1f" height="24" fill="%s"/>' % (x, y + 3, w, colour))
+            out.append('<text x="%.1f" y="%d" fill="#f0f0f5" font-size="11">%s</text>'
+                       % (x + 3, y + 18, r.get("id") or r["text"][:12]))
+    st = req["stats"]
+    out.append('<text x="30" y="220" fill="#b4f0c8" font-size="13">coedit %s: %d ops, %d clips, captions %.0f%%</text>'
+               % (req["title"], st["ops"], st["clips"], 100 * st["caption_coverage"]))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def coedit_chapters_text(title, actors, verbs, **kwargs):
+    req = coedit_compile(title, actors, verbs, **kwargs)
+    lines = ["# coedit chapters: %s" % req["title"]]
+    for r in req["clips"]:
+        lines.append("%.3f %s last %s by %s" % (r["start_s"], r["id"], r["last_verb"], r["last_actor"]))
+    return "\n".join(lines) + "\n"
+
+
+def coedit_manifest_text(title, actors, verbs, **kwargs):
+    req = coedit_compile(title, actors, verbs, **kwargs)
+    st = req["stats"]
+    lines = ["coedit manifest: %s" % req["title"],
+             "actors: %d verbs: %d surfaces: %d ops: %d clips: %d"
+             % (st["actors"], st["verbs"], st["surfaces"], st["ops"], st["clips"]),
+             "registry: %s head: %s" % (st["registry_hash"], st["head_hash"]),
+             "sha256: %s" % req["sha256"]]
+    for r in req["ops"]:
+        lines.append("op %s %s %s %s" % (r["seq"], r["actor"], r["verb"], r["hash"]))
+    for r in req["exports"]:
+        lines.append("export %s %s %s" % (r["id"], r["kind"], r["hash"]))
+    return "\n".join(lines) + "\n"
+
+
+def coedit_export_json_text(title, actors, verbs, **kwargs):
+    import json as _json
+    return _json.dumps(coedit_compile(title, actors, verbs, **kwargs), indent=2, sort_keys=True) + "\n"
+
+
+def coedit_export_csv_text(title, actors, verbs, **kwargs):
+    req = coedit_compile(title, actors, verbs, **kwargs)
+    lines = ["seq,actor,verb,hash"]
+    for r in req["ops"]:
+        lines.append("%s,%s,%s,%s" % (r["seq"], r["actor"], r["verb"], r["hash"]))
+    return "\n".join(lines) + "\n"
+
+
+def _coedit_kwargs(d):
+    return {"surfaces": d.get("surfaces"), "ops": d.get("ops"), "clips": d.get("clips"),
+            "duration_s": d.get("duration_s"), "fps": d.get("fps", 24),
+            "recording": d.get("recording"), "exports": d.get("exports"),
+            "verification": d.get("verification"), "captions": d.get("captions"),
+            "probes": d.get("probes")}
+
+
+def _coedit_raw_findings(d):
+    findings = []
+    add = _gate_finding_adder_declared(findings)
+    board = d.get("board") if isinstance(d, dict) else None
+    if not isinstance(board, dict) or not str(board.get("name") or "").strip():
+        add("coedit-board-undeclared", "error", "co-edit name not declared", "declare board {name}")
+    licence = str(d.get("licence") or "").strip().lower()
+    if licence != "contract-only":
+        add("coedit-licence", "error",
+            "licence %r is not contract-only (martinsbrezauckis/shellx-cut, MIT; human+agent co-edit contract; house pattern contract-only, host outside, no code or text copied)"
+            % (d.get("licence"),), "declare contract-only; no code copied")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = coedit_compile(d.get("title"), d.get("actors"), d.get("verbs"), **_coedit_kwargs(d))
+    except (ValueError, TypeError) as exc:
+        add("coedit-invalid-input", "error", str(exc),
+            "declare a co-edit contract the compiler can hold", "declared")
+        proof = None
+    if proof is not None:
+        st = proof["stats"]
+        facts = {"actors": st["actors"], "verbs": st["verbs"], "surfaces": st["surfaces"],
+                 "ops": st["ops"], "ops_by_kind": st["ops_by_kind"], "clips": st["clips"],
+                 "frames": proof["frames"], "caption_coverage": st["caption_coverage"],
+                 "registry_hash": st["registry_hash"], "head_hash": st["head_hash"],
+                 "ship_ready": st["ship_ready"]}
+        checks = (
+            ("coedit-no-human", st["no_human"], "no human actor", "declare a human actor", "declared"),
+            ("coedit-no-agent", st["no_agent"], "no agent actor", "declare an agent actor", "declared"),
+            ("coedit-bad-actor", st["bad_actors"] or st["duplicate_actors"], "bad/duplicate actors %s" % (st["bad_actors"] + st["duplicate_actors"],), "unique actors with kind human/agent", "declared"),
+            ("coedit-bad-verb", st["bad_verbs"] or st["duplicate_verbs"], "bad/duplicate verbs %s" % (st["bad_verbs"] + st["duplicate_verbs"],), "unique verbs with domains", "registry"),
+            ("coedit-unconfirmed-verb", st["unconfirmed_verbs"], "destructive verbs without confirmation %s" % (st["unconfirmed_verbs"],), "destructive verbs declare confirm", "registry"),
+            ("coedit-bad-surface", st["bad_surfaces"], "bad surfaces %s" % (st["bad_surfaces"],), "use timeline/text/rest/mcp/cli", "registry"),
+            ("coedit-registry-mismatch", st["registry_mismatch"], "surfaces on another registry %s" % (st["registry_mismatch"],), "every surface shares the one registry hash", "registry"),
+            ("coedit-no-timeline", st["no_timeline_surface"], "no timeline surface", "declare the timeline surface", "registry"),
+            ("coedit-no-agent-surface", st["no_agent_surface"], "no agent surface", "declare text/rest/mcp/cli", "registry"),
+            ("coedit-bad-op", st["bad_ops"], "bad ops (seq/actor/verb/args) %s" % (st["bad_ops"],), "seq +1, known actor/verb, args hash", "oplog"),
+            ("coedit-chain-break", st["chain_breaks"], "op hash chain breaks at %s" % (st["chain_breaks"],), "append-only: recompute the chain", "oplog"),
+            ("coedit-no-rationale", st["no_rationale"], "ops without rationale %s" % (st["no_rationale"],), "every op carries its rationale", "oplog"),
+            ("coedit-unsafe-op", st["unsafe_ops"], "destructive ops unconfirmed or not undoable %s" % (st["unsafe_ops"],), "confirm and keep destructive ops undoable", "oplog"),
+            ("coedit-bad-clip", st["bad_clips"] or st["duplicate_clips"], "bad/duplicate clips %s" % (st["bad_clips"] + st["duplicate_clips"],), "clips carry source hash and known last_op", "clips"),
+            ("coedit-tiling", st["tiling"], "clips do not tile: %s" % (st["tiling"],), "tile the piece without gaps", "clips"),
+            ("coedit-bad-recording", st["bad_recording"], "recording not local/consented/hashed", "keep recordings local with consent", "recording"),
+            ("coedit-bad-export", st["bad_exports"] or st["missing_exports"], "missing/bad mp4 export %s" % (st["bad_exports"],), "hashed mp4 at piece fps", "render"),
+            ("coedit-unverified-render", st["bad_verification"], "render not verified against frames/hash", "verify frames and hash before shipping", "render"),
+            ("coedit-big-caption", st["big_chunks"], "caption chunks over 42 chars %s" % (st["big_chunks"],), "bound caption chunks", "totals"),
+            ("coedit-caption-outside", st["timeline_outside"], "captions outside the piece %s" % (st["timeline_outside"],), "keep captions inside the piece", "totals"),
+            ("coedit-probe-unknown", st["probe_unknown"], "probes outside the piece %s" % (st["probe_unknown"],), "probe inside the piece", "totals"),
+            ("coedit-probe-mismatch", st["probe_mismatches"], "probe mismatches %s" % (st["probe_mismatches"],), "fix the timeline or the probe", "totals"),
+        )
+        for code, bad, message, fix, stage in checks:
+            if bad:
+                add(code, "error", message, fix, stage)
+        if st["caption_coverage"] < 0.5:
+            add("coedit-caption-coverage", "error",
+                "captions cover only %.0f%% of the piece" % (100 * st["caption_coverage"],),
+                "caption at least half the piece", "totals")
+        if st["unlabelled"]:
+            add("coedit-unlabelled", "warning", "unlabelled actor %s" % (st["unlabelled"],),
+                "label every actor", "declared")
+        if st["fast_captions"]:
+            add("coedit-fast-caption", "warning", "caption(s) over 4 words/s: %s" % (st["fast_captions"],),
+                "slow captions to reading speed", "totals")
+        if complete:
+            if rendered != proof:
+                add("coedit-rendered-mismatch", "error",
+                    "rendered coedit compile differs from coedit_compile output",
+                    "ship coedit_compile(...) verbatim", "totals")
+            else:
+                verified = True
+    status = d.get("status", "completed") if isinstance(d, dict) else "completed"
+    if status not in COEDIT_STATUSES:
+        add("coedit-status-unknown", "error", "unknown status %r" % (status,),
+            "use completed or failed", "declared")
+    elif status == "failed":
+        add("coedit-output-failed", "error", "coedit marked failed",
+            "recompile the co-edit; do not ship", "declared")
+    return findings, complete, verified, facts
+
+
+def _coedit_apply_accepted(raw, accepted):
+    return _gate_apply_accepted('coedit', raw, accepted, errors_first=True)
+
+
+def _coedit_evaluate(d):
+    return _gate_evaluate(_coedit_raw_findings, _coedit_apply_accepted, d)
+
+
+def _coedit_normalise(d):
+    return _gate_normalise(d, 'coedit', ('board', 'licence', 'title', 'actors', 'verbs'), _coedit_kwargs)
+
+
+def coedit_plan(d):
+    """Plan the coedit gate. ``d`` is {"board": {"name"}, "licence":
+    "contract-only", "title", "actors", "verbs", "surfaces", "ops",
+    "clips", "duration_s", "fps", "recording", "exports", "verification",
+    "captions", "probes", "rendered": <coedit_compile output>, "status",
+    "accepted": [...]}. Ready needs zero errors AND completeness AND
+    verification."""
+    return _gate_plan("coedit", _coedit_normalise, _coedit_evaluate, d)
+
+
+def coedit_check(plan):
+    """Validate a :func:`coedit_plan` dict; findings re-derived, never trusted."""
+    return _gate_check("coedit", "a", _coedit_evaluate, coedit_coverage, plan)
+
+
+def coedit_report(plan):
+    """Gate result + per-code counts for one film."""
+    return _gate_report(coedit_check, coedit_text, plan)
+
+
+coedit_text = _gate_text_fn("coedit", coedit_check)
+
+
+def coedit_coverage():
+    """The seven coedit guarantees, all enforced, plus honest pipeline
+    coverage: the Pen compiles and evaluates the declared human+agent
+    co-edit contract itself (one verb registry across surfaces,
+    hash-chained append-only op log, attributed clips, local recording,
+    verified render, captions); the shellx-cut editor/host (MIT, contract
+    only) and its agent stay outside."""
+    return _gate_coverage(COEDIT_GUARANTEES, [
+        ('declared', 'covered', 'human + agent actors, contract-only licence'),
+        ('registry', 'covered', 'one verb registry, same hash on every surface'),
+        ('oplog', 'covered', 'append-only hash chain, rationale, undoable'),
+        ('clips', 'covered', 'tiling clips attributed to last op'),
+        ('recording', 'covered', 'local, consented, hashed'),
+        ('render', 'covered', 'verified frames and hash'),
+        ('totals', 'covered', 'captions, probes, hashed state')])
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -137687,7 +138205,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      talkhead=None, mockedit=None,
                      adplan=None, htmltl=None,
                      motionpack=None,
-                     truedoc=None):
+                     truedoc=None, coedit=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -138733,6 +139251,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
         ("motionpack", motionpack,
          motionpack_check),
         ("truedoc", truedoc, truedoc_check),
+        ("coedit", coedit, coedit_check),
     ))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings

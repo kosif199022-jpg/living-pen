@@ -1796,6 +1796,21 @@ from film_check import (
     truedoc_text,
     truedoc_coverage,
     TRUEDOC_GUARANTEES,
+    coedit_compile,
+    coedit_at,
+    coedit_op_hash,
+    coedit_png_bytes,
+    coedit_svg_text,
+    coedit_chapters_text,
+    coedit_manifest_text,
+    coedit_export_json_text,
+    coedit_export_csv_text,
+    coedit_plan,
+    coedit_check,
+    coedit_report,
+    coedit_text,
+    coedit_coverage,
+    COEDIT_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -28924,6 +28939,106 @@ def _draw_truedoc_sheet(good):
     return img
 
 
+def _coedit_actors_demo():
+    return [{"id": "owner", "kind": "human", "label": "Owner"},
+            {"id": "agent", "kind": "agent", "label": "Coding agent"}]
+
+
+def _coedit_verbs_demo():
+    return [{"verb": "clip.trim", "domain": "timeline"},
+            {"verb": "clip.add", "domain": "timeline"},
+            {"verb": "caption.set", "domain": "captions"},
+            {"verb": "clip.delete", "domain": "timeline", "destructive": True, "confirm": True},
+            {"verb": "render.export", "domain": "render"}]
+
+
+def _coedit_ops_demo():
+    rows = [(1, "owner", "clip.add", "a1", "open on the harbour", False),
+            (2, "agent", "clip.trim", "a2", "tighten the opening", False),
+            (3, "agent", "caption.set", "a3", "caption the bell", False),
+            (4, "owner", "clip.delete", "a4", "drop the duplicate take", True),
+            (5, "agent", "render.export", "a5", "verified render", False)]
+    ops, prev = [], "genesis"
+    for seq, actor, verb, args_hash, rationale, confirmed in rows:
+        h = coedit_op_hash(prev, seq, actor, verb, args_hash)
+        ops.append({"seq": seq, "actor": actor, "verb": verb, "args_hash": args_hash,
+                    "rationale": rationale, "undoable": True, "confirmed": confirmed,
+                    "prev_hash": prev, "hash": h})
+        prev = h
+    return ops
+
+
+def _coedit_kwargs_demo(bundle):
+    return {k: bundle[k] for k in ("surfaces", "ops", "clips", "duration_s", "fps",
+                                   "recording", "exports", "verification", "captions", "probes")}
+
+
+def _coedit_bundle(**over):
+    import hashlib as _hl
+    import json as _js
+    registry = _hl.sha256(_js.dumps(
+        [{"verb": v["verb"], "domain": v["domain"], "destructive": bool(v.get("destructive")),
+          "confirm": bool(v.get("confirm"))} for v in _coedit_verbs_demo()],
+        sort_keys=True).encode()).hexdigest()[:16]
+    bundle = {"board": {"name": "coedit-demo"}, "licence": "contract-only",
+              "title": "coedit-demo", "actors": _coedit_actors_demo(),
+              "verbs": _coedit_verbs_demo(),
+              "surfaces": [{"kind": k, "registry_hash": registry}
+                           for k in ("timeline", "text", "rest", "mcp")],
+              "ops": _coedit_ops_demo(),
+              "clips": [{"id": "open", "start_s": 0, "end_s": 4, "source_hash": "s1", "last_op": 2},
+                        {"id": "bell", "start_s": 4, "end_s": 8, "source_hash": "s2", "last_op": 3},
+                        {"id": "close", "start_s": 8, "end_s": 12, "source_hash": "s3", "last_op": 1}],
+              "duration_s": 12.0, "fps": 24,
+              "recording": {"local": True, "consent": True, "hash": "rec1"},
+              "exports": [{"id": "film", "kind": "mp4", "hash": "e-mp4", "fps": 24}],
+              "verification": {"verified": True, "frames": 288, "hash": "e-mp4"},
+              "captions": [{"start_s": i * 3, "end_s": i * 3 + 3, "text": t}
+                           for i, t in enumerate(["The harbour wakes", "The bell rings twice",
+                                                  "We check the log", "The tide turned early"])],
+              "probes": [{"t_s": 1.5, "expect_clip": "open", "expect_actor": "agent"},
+                         {"t_s": 10.0, "expect_clip": "close", "expect_actor": "owner"}],
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = coedit_compile(bundle["title"], bundle["actors"],
+                                            bundle["verbs"], **_coedit_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_coedit():
+    return {"plan": coedit_plan(_coedit_bundle())}
+
+
+def bad_coedit():
+    return {"plan": coedit_plan(_coedit_bundle(licence="MIT", captions=[]))}
+
+
+def warn_coedit():
+    actors = _coedit_actors_demo()
+    actors[0]["label"] = ""
+    return {"plan": coedit_plan(_coedit_bundle(actors=actors))}
+
+
+def _draw_coedit_sheet(good):
+    """Coedit sheet + guarantees."""
+    import io
+    bundle = _coedit_bundle()
+    strip = Image.open(io.BytesIO(coedit_png_bytes(
+        "coedit-demo", _coedit_actors_demo(), _coedit_verbs_demo(),
+        **_coedit_kwargs_demo(bundle))))
+    img = Image.new("RGB", (strip.width, strip.height + 216), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in COEDIT_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]), fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -36277,7 +36392,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 182
+    assert _fc_src.count("return _gate_report(") == 183
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -36538,7 +36653,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
     assert _gt_src.count("return _gate_text(") == 1
-    assert _gt_src.count(' = _gate_text_fn("') == 173
+    assert _gt_src.count(' = _gate_text_fn("') == 174
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -36549,7 +36664,7 @@ def main():
         OUT_DIR, "film_gate_text_audit_report.json")
     with open(gt_audit_path, "w", encoding="utf-8") as fh:
         json.dump({
-            "delegates": 172,
+            "delegates": 173,
             "text_implementations": 1,
             "lines_before": 53570,
             "lines_after": _gt_src.count("\n"),
@@ -36826,7 +36941,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 161
+    assert _gp_src.count("return _gate_plan(") == 162
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -37228,7 +37343,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 161
+    assert _gc_src.count("return _gate_check(") == 162
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -37640,8 +37755,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 179
-    assert _ga_src.count("errors_first=True") == 115
+    assert _ga_src.count("return _gate_apply_accepted(") == 180
+    assert _ga_src.count("errors_first=True") == 116
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -38092,7 +38207,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 161
+    assert _ge_src.count("return _gate_evaluate(") == 162
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -38555,7 +38670,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 181
+    assert _gcov_src.count("return _gate_coverage(") == 182
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -38634,7 +38749,8 @@ def main():
                             "adplan_coverage",
                             "htmltl_coverage",
                             "motionpack_coverage",
-                            "truedoc_coverage")
+                            "truedoc_coverage",
+                            "coedit_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -39131,8 +39247,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 114
-    assert _gfn_src.count("return _gate_normalise(") == 105
+        "add = _gate_finding_adder_declared(findings)") == 115
+    assert _gfn_src.count("return _gate_normalise(") == 106
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -40114,7 +40230,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 179
+        "return _gate_apply_accepted(") == 180
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -46730,6 +46846,56 @@ def main():
         OUT_DIR, "film_truedoc_sheet.png")
     tdc_sheet_img.save(tdc_sheet_path)
     print("truedoc sheet:", tdc_sheet_path)
+    # 226) Coedit human+agent co-edit gate (shellx-cut model): one verb
+    # registry on every surface, hash-chained append-only op log,
+    # attributed clips, local recording, verified render.
+    ced_good, ced_bad, ced_warn = good_coedit(), bad_coedit(), warn_coedit()
+    for label, item in (("good", ced_good), ("bad", ced_bad), ("warn", ced_warn)):
+        print("coedit", label, coedit_text(item["plan"]).splitlines()[0])
+    assert coedit_check(ced_good["plan"])["ok"]
+    assert coedit_check(ced_good["plan"])["coedit_ready"]
+    assert not coedit_check(ced_bad["plan"])["ok"]
+    assert coedit_check(ced_bad["plan"])["errors"] == 2
+    assert coedit_check(ced_warn["plan"])["ok"]
+    assert coedit_check(ced_warn["plan"])["warnings"] == 1
+    ced_rendered = _coedit_bundle()["rendered"]
+    assert ced_rendered["stats"]["ops"] == 5
+    assert ced_rendered["stats"]["ops_by_kind"] == {"human": 2, "agent": 3}
+    assert ced_rendered["stats"]["surfaces"] == 4
+    assert ced_rendered["frames"] == 288
+    assert ced_rendered["stats"]["ship_ready"]
+    assert ced_rendered["stats"]["caption_coverage"] == 1.0
+    ced_bundle = _coedit_bundle()
+    ced_at = coedit_at("coedit-demo", _coedit_actors_demo(), _coedit_verbs_demo(),
+                       1.5, **_coedit_kwargs_demo(ced_bundle))
+    assert ced_at["frame"] == 36 and ced_at["clip"] == "open"
+    assert ced_at["last_actor"] == "agent" and ced_at["last_verb"] == "clip.trim"
+    assert ced_at["caption"] == "The harbour wakes"
+    ced_again = coedit_at("coedit-demo", _coedit_actors_demo(), _coedit_verbs_demo(),
+                          1.5, **_coedit_kwargs_demo(ced_bundle))
+    assert ced_again["sha256"] == ced_at["sha256"]
+    ced_reports = {"good": coedit_report(ced_good["plan"]),
+                   "bad": coedit_report(ced_bad["plan"]),
+                   "warn": coedit_report(ced_warn["plan"]), "at_1_5s": ced_at}
+    for name, payload in (("film_coedit_report.json", ced_reports),
+                          ("film_coedit_demo.json", ced_rendered)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, ensure_ascii=False)
+        print("coedit", name, path)
+    for name, fn in (("film_coedit_sheet.svg", coedit_svg_text),
+                     ("film_coedit_chapters.txt", coedit_chapters_text),
+                     ("film_coedit_manifest.txt", coedit_manifest_text),
+                     ("film_coedit_export.json", coedit_export_json_text),
+                     ("film_coedit_export.csv", coedit_export_csv_text)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(fn("coedit-demo", _coedit_actors_demo(), _coedit_verbs_demo(),
+                        **_coedit_kwargs_demo(ced_bundle)))
+        print("coedit", name, path)
+    ced_sheet_path = os.path.join(OUT_DIR, "film_coedit_sheet.png")
+    _draw_coedit_sheet(ced_good).save(ced_sheet_path)
+    print("coedit sheet:", ced_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
