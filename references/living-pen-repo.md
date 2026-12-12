@@ -4428,3 +4428,17 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 
 - **Upload:** @@UPLOAD@@
+
+## Beatgrid two-engine local reel contract gate (dev-10min run 173, 2026-12-12 ~03:00 +03)
+
+- **Source:** Octonove/invokard-studio, MIT per listing, 6 stars — videos made with code on the user's own machine: montage engine (own footage/photos, voice, music ducked under voice, word-by-word captions with key word highlighted, cuts on the beat, headlines/chips/charts/wipes/end cards, cover frame) + drawn-animation engine joining as transparent layer or shot; nothing AI-generated, uploaded or paid. House pattern contract only, host outside, no code or text copied; claimed non-contract licence blocks. Grep-verified 0 hits for beatgrid in engine before run; invokard-studio was a logged fresh lead from run 172.
+
+- **Capability:** `beatgrid_compile`/`beatgrid_at` — shots tile the piece with local own/drawn/stock sources only (AI-generated or uploading blocks); every cut measured against the declared BPM grid (deviation past a quarter beat blocks, past one frame warns); layers bind to declared shots, overlapping layers never share a z-level, drawn transparent layers must declare alpha; voice windows duck music (duck_gain<gain, measured duck coverage); word-by-word captions name a key word that really occurs; cover frame inside a shot, end card closes; probes {t_s,expect_shot} verified; `beatgrid_at` deterministic shot/layers/beat index+phase/caption word+key/ducked gain, hashed, out-of-range refused; png/svg/chapters/manifest/export-json/export-csv + BEATGRID_GUARANTEES (7) + plan/check/report/text/coverage via collapsed `_gate_*`; wired opt-in `beatgrid` into check_storyboard (one bundle table line)/check_report. Demo section 213: 4 shots, 4 layers, 360 frames, cuts 3/3 on grid at 120 BPM, duck 75%, cover s1, probes 3/3, at 7.5s s3 beat 15 phase 0 ducked gain 0.2, captions 100% SHIPS 0/0; bad MIT+no captions 2 BLOCKED; warn unlabelled 1 warning SHIPS; sheet visually checked clean.
+
+- **Proof:** `film_beatgrid_report.json` sha256 `b97072a1…` + demo `0ec442ad…` + svg `dfe88e2e…` + chapters `8198bc2e…` + manifest `63d36056…` + export json `c891726a…` + csv `93e054ea…` + sheet `14a7eccd…` + regenerated audit/deadcode proofs; all 21 proofs byte-identical build==skill==program (verified by hash).
+
+- **Tests:** check_v2 **2486/2486** (was 2462, 24 new; gate-plan 148->149, gate-report 169->170, gate-text 160->161, gate-check 148->149, gate-apply 166->167, gate-evaluate 148->149, errors_first 102->103, gate-coverage 168->169, gate-normalise 92->93, adder_declared 101->102; top_level_defs 2706->2726; film_check.py 127,666 lines, budget 127000->128000, deadcode chars 5,195,897 < 5.2M; dead 0/dup 0). py_compile clean; demo exit 0 build tree.
+
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+
+- **Upload:** @@UPLOAD@@
