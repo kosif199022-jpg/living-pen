@@ -4664,3 +4664,12 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Sweep:** frankxai/awesome-motion-design-agent-skills (CC0-1.0, 346 stars) fresh lead logged not taken; artemnovitckii/claude-animation-skills, CineCode, HyperFrames, Remotion, Manim, Lemo, pixelfx already logged. Discovery log 6,796→6,798.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+### Dev-10min run 199 — 2026-12-12 — (b) skill + (g) sweep — samplecut gate
+- **Slice:** soumatheusgomes/editonny queued lead DONE contract-only as samplecut (MIT first-party verified via web search 2026-12-12; propose settings + confirmation, waveform cuts, OCR captions, 8-15s sample before checked MP4, external generators only authorised, bundled licences declared), host/agent/transcriber/OCR/renderer outside, no code/text copied, claimed non-contract licence blocks; grep-verified 0 hits samplecut/editonny before appending.
+- **Gate:** `film_check.py` gains `samplecut_compile` (local hashed footage uploaded false; settings confirmed, sha256 recomputes via `samplecut_settings_hash`; segments tile frame-aligned speech/motion/broll, waveform-checked cut reasons pause/breath/mistake/false_start/none; 8-15s sample approved before full render bound to settings hash; captions OCR-matched >=0.9 coverage >=0.5; scenes licence-declared; loudness +-1 LUFS peak <=-1; mp4 confirmed aspect + verification checklist; probes) + `samplecut_at/png_bytes/svg_text/chapters_text/manifest_text/export_json_text/export_csv_text` + `SAMPLECUT_GUARANTEES` (8) + `samplecut_plan/check/report/text/coverage`. Wired opt-in `samplecut` (231 params), demo 234 (4 segments, 10s sample, 288 frames, captions 100% SHIPS 0/0; bad 2 BLOCKED; warn unlabelled).
+- **Proof:** `film_samplecut_report.json` sha256 `f65960cd…` + demo `46975665…` + svg `77cba161…` + chapters `d6ac324d…` + manifest `35554b93…` + export json `1ab6f773…` + csv `18a6d412…` + sheet `ab5ffbe4…` + 13 regenerated audit/deadcode proofs (21 proof files).
+- **Tests:** check_v2 3067 (was 3038, 29 new; top_level_defs 2529->2548; film_check.py 143,842->144,628 lines budget <145000, dead 0/dup 0), py_compile clean, demo exit 0.
+- **Sync:** 3 engine + 21 proof byte-identical build==skill==program; SKILL.md 403->404 lines, api-inventory 419->420 lines.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
