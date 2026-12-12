@@ -1,0 +1,13 @@
+00:00 s1 Survey footage survey done
+00:04 s2 Draft plan plan done
+00:09 s3 First draft draft done
+00:13 s4 Survey audit audit done
+00:18 s5 User gate check other done
+00:23 s6 Apply one edit apply done
+00:27 s7 Captions caption done
+00:32 s8 Titles other done
+00:36 s9 Duck music mix done
+00:41 s10 Colour pass colour done
+00:46 s11 Critic audit audit done
+00:50 s12 Final QA other done
+00:55 s13 Export final export done

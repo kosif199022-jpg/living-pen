@@ -1,0 +1,273 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "editrun_ready": true,
+    "complete": true,
+    "editrun_verified": true,
+    "facts": {
+      "stages": 13,
+      "stages_done": 13,
+      "checklist_pct": 100.0,
+      "plan_cuts": 18,
+      "call_saving": 39,
+      "frames": 1800,
+      "probes_passed": 2,
+      "ship_ready": true,
+      "sha256": "776770fba94fbd1ced37d168cfad9e6c46ab869f78114a1a529292320ebf3c9b"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "intake",
+        "stages",
+        "plan",
+        "audits",
+        "gates",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "intake",
+          "status": "covered",
+          "note": "ask once, route and recipe"
+        },
+        {
+          "stage": "stages",
+          "status": "covered",
+          "note": "evidence-backed checklist, in order"
+        },
+        {
+          "stage": "plan",
+          "status": "covered",
+          "note": "checked clean, one undoable edit"
+        },
+        {
+          "stage": "audits",
+          "status": "covered",
+          "note": "survey and critic before export"
+        },
+        {
+          "stage": "gates",
+          "status": "covered",
+          "note": "user gates hold the run"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "measured totals, captions"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "editrun: 0 error(s), 0 warning(s), editrun_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "editrun-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (dongnguyenvie/bashcut-agent-kit, MIT, staged edit-run contract; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "editrun-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the run",
+        "hint": "caption at least half the run",
+        "guarantee": "totals"
+      }
+    ],
+    "waived": [],
+    "editrun_ready": false,
+    "complete": true,
+    "editrun_verified": true,
+    "facts": {
+      "stages": 13,
+      "stages_done": 13,
+      "checklist_pct": 100.0,
+      "plan_cuts": 18,
+      "call_saving": 39,
+      "frames": 1800,
+      "probes_passed": 2,
+      "ship_ready": true,
+      "sha256": "330301c2a98857c4a69ed6a767061962fdcd53a48ac9de824df27df2e1905c9f"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "intake",
+        "stages",
+        "plan",
+        "audits",
+        "gates",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "intake",
+          "status": "covered",
+          "note": "ask once, route and recipe"
+        },
+        {
+          "stage": "stages",
+          "status": "covered",
+          "note": "evidence-backed checklist, in order"
+        },
+        {
+          "stage": "plan",
+          "status": "covered",
+          "note": "checked clean, one undoable edit"
+        },
+        {
+          "stage": "audits",
+          "status": "covered",
+          "note": "survey and critic before export"
+        },
+        {
+          "stage": "gates",
+          "status": "covered",
+          "note": "user gates hold the run"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "measured totals, captions"
+        }
+      ]
+    },
+    "by_code": {
+      "editrun-licence": 1,
+      "editrun-caption-coverage": 1
+    },
+    "text": "editrun: 2 error(s), 0 warning(s), editrun_ready=False — BLOCKED\n[editrun-licence] licence 'MIT' is not contract-only (dongnguyenvie/bashcut-agent-kit, MIT, staged edit-run contract; house pattern contract-only, host outside, no code or text copied)\n[editrun-caption-coverage] captions cover only 0% of the run"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "editrun-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled stage/gate(s) ['s13']",
+        "hint": "label every stage and gate",
+        "guarantee": "stages"
+      }
+    ],
+    "waived": [],
+    "editrun_ready": true,
+    "complete": true,
+    "editrun_verified": true,
+    "facts": {
+      "stages": 13,
+      "stages_done": 13,
+      "checklist_pct": 100.0,
+      "plan_cuts": 18,
+      "call_saving": 39,
+      "frames": 1800,
+      "probes_passed": 2,
+      "ship_ready": true,
+      "sha256": "0adc1238015bce280d776d111d124dca8748d3288902bae48610a7c014276298"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "intake",
+        "stages",
+        "plan",
+        "audits",
+        "gates",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "intake",
+          "status": "covered",
+          "note": "ask once, route and recipe"
+        },
+        {
+          "stage": "stages",
+          "status": "covered",
+          "note": "evidence-backed checklist, in order"
+        },
+        {
+          "stage": "plan",
+          "status": "covered",
+          "note": "checked clean, one undoable edit"
+        },
+        {
+          "stage": "audits",
+          "status": "covered",
+          "note": "survey and critic before export"
+        },
+        {
+          "stage": "gates",
+          "status": "covered",
+          "note": "user gates hold the run"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "measured totals, captions"
+        }
+      ]
+    },
+    "by_code": {
+      "editrun-unlabelled": 1
+    },
+    "text": "editrun: 0 error(s), 1 warning(s), editrun_ready=True — SHIPS\n[editrun-unlabelled] unlabelled stage/gate(s) ['s13']"
+  },
+  "at_s6": {
+    "index": 5,
+    "stage": "s6",
+    "label": "Apply one edit",
+    "kind": "apply",
+    "status": "done",
+    "evidence_hash": "ev06",
+    "done_up_to": 6,
+    "checklist_pct_up_to": 46.153846,
+    "plan_applied": true,
+    "audits": {
+      "a1": "pass",
+      "a2": "pass"
+    },
+    "user_gates": {
+      "g1": "approved",
+      "g2": "approved"
+    },
+    "caption": {
+      "word_index": 3,
+      "word": "before"
+    },
+    "sha256": "7de310f90e33250765575d8e0d4f9a1f0de654520e05fbfceab7d5d6d82eb706"
+  }
+}

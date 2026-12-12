@@ -1,0 +1,354 @@
+{
+  "title": "editrun-demo",
+  "intake": {
+    "route": "talking-head",
+    "recipe": "harbour-short",
+    "fields": [
+      {
+        "field": "goal",
+        "label": "Goal",
+        "required": true,
+        "asked_count": 1,
+        "answered": true,
+        "settled": true
+      },
+      {
+        "field": "format",
+        "label": "Format",
+        "required": true,
+        "asked_count": 1,
+        "answered": true,
+        "settled": true
+      },
+      {
+        "field": "length",
+        "label": "Length",
+        "required": true,
+        "asked_count": 1,
+        "answered": true,
+        "settled": true
+      },
+      {
+        "field": "music",
+        "label": "Music",
+        "required": false,
+        "asked_count": 1,
+        "answered": true,
+        "settled": true
+      }
+    ]
+  },
+  "stages": [
+    {
+      "id": "s1",
+      "label": "Survey footage",
+      "kind": "survey",
+      "status": "done",
+      "required": true,
+      "evidence": {
+        "label": "Survey footage proof",
+        "hash": "ev01"
+      },
+      "skip_reason": ""
+    },
+    {
+      "id": "s2",
+      "label": "Draft plan",
+      "kind": "plan",
+      "status": "done",
+      "required": true,
+      "evidence": {
+        "label": "Draft plan proof",
+        "hash": "ev02"
+      },
+      "skip_reason": ""
+    },
+    {
+      "id": "s3",
+      "label": "First draft",
+      "kind": "draft",
+      "status": "done",
+      "required": true,
+      "evidence": {
+        "label": "First draft proof",
+        "hash": "ev03"
+      },
+      "skip_reason": ""
+    },
+    {
+      "id": "s4",
+      "label": "Survey audit",
+      "kind": "audit",
+      "status": "done",
+      "required": true,
+      "evidence": {
+        "label": "Survey audit proof",
+        "hash": "ev04"
+      },
+      "skip_reason": ""
+    },
+    {
+      "id": "s5",
+      "label": "User gate check",
+      "kind": "other",
+      "status": "done",
+      "required": true,
+      "evidence": {
+        "label": "User gate check proof",
+        "hash": "ev05"
+      },
+      "skip_reason": ""
+    },
+    {
+      "id": "s6",
+      "label": "Apply one edit",
+      "kind": "apply",
+      "status": "done",
+      "required": true,
+      "evidence": {
+        "label": "Apply one edit proof",
+        "hash": "ev06"
+      },
+      "skip_reason": ""
+    },
+    {
+      "id": "s7",
+      "label": "Captions",
+      "kind": "caption",
+      "status": "done",
+      "required": true,
+      "evidence": {
+        "label": "Captions proof",
+        "hash": "ev07"
+      },
+      "skip_reason": ""
+    },
+    {
+      "id": "s8",
+      "label": "Titles",
+      "kind": "other",
+      "status": "done",
+      "required": true,
+      "evidence": {
+        "label": "Titles proof",
+        "hash": "ev08"
+      },
+      "skip_reason": ""
+    },
+    {
+      "id": "s9",
+      "label": "Duck music",
+      "kind": "mix",
+      "status": "done",
+      "required": true,
+      "evidence": {
+        "label": "Duck music proof",
+        "hash": "ev09"
+      },
+      "skip_reason": ""
+    },
+    {
+      "id": "s10",
+      "label": "Colour pass",
+      "kind": "colour",
+      "status": "done",
+      "required": true,
+      "evidence": {
+        "label": "Colour pass proof",
+        "hash": "ev10"
+      },
+      "skip_reason": ""
+    },
+    {
+      "id": "s11",
+      "label": "Critic audit",
+      "kind": "audit",
+      "status": "done",
+      "required": true,
+      "evidence": {
+        "label": "Critic audit proof",
+        "hash": "ev11"
+      },
+      "skip_reason": ""
+    },
+    {
+      "id": "s12",
+      "label": "Final QA",
+      "kind": "other",
+      "status": "done",
+      "required": true,
+      "evidence": {
+        "label": "Final QA proof",
+        "hash": "ev12"
+      },
+      "skip_reason": ""
+    },
+    {
+      "id": "s13",
+      "label": "Export final",
+      "kind": "export",
+      "status": "done",
+      "required": true,
+      "evidence": {
+        "label": "Export final proof",
+        "hash": "ev13"
+      },
+      "skip_reason": ""
+    }
+  ],
+  "plan": {
+    "id": "plan1",
+    "cut_count": 18,
+    "checked_before_apply": true,
+    "check_errors": 0,
+    "applied": true,
+    "applied_as_one_edit": true,
+    "undoable": true,
+    "includes": {
+      "captions": true,
+      "titles": true,
+      "ducking": true
+    },
+    "batched_calls": 3,
+    "individual_calls": 42
+  },
+  "audits": [
+    {
+      "id": "a1",
+      "kind": "survey",
+      "label": "Footage survey",
+      "verdict": "pass",
+      "findings": [
+        {
+          "id": "f1",
+          "severity": "minor",
+          "resolved": true,
+          "label": "room tone"
+        }
+      ]
+    },
+    {
+      "id": "a2",
+      "kind": "critic",
+      "label": "Draft critic",
+      "verdict": "pass",
+      "findings": []
+    }
+  ],
+  "user_gates": [
+    {
+      "id": "g1",
+      "label": "Approve plan",
+      "before_stage": "s6",
+      "status": "approved",
+      "proceeded": true
+    },
+    {
+      "id": "g2",
+      "label": "Approve export",
+      "before_stage": "s13",
+      "status": "approved",
+      "proceeded": true
+    }
+  ],
+  "duration_s": 60.0,
+  "fps": 30.0,
+  "frames": 1800,
+  "probes": [
+    {
+      "stage_id": "s6",
+      "expect_status": "done",
+      "passed": true,
+      "status": "done"
+    },
+    {
+      "stage_id": "s13",
+      "expect_status": "done",
+      "passed": true,
+      "status": "done"
+    }
+  ],
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 30.0,
+      "text": "the harbour wakes before dawn",
+      "words": [
+        "the",
+        "harbour",
+        "wakes",
+        "before",
+        "dawn"
+      ]
+    },
+    {
+      "start_s": 30.0,
+      "end_s": 60.0,
+      "text": "and the boats head home",
+      "words": [
+        "and",
+        "the",
+        "boats",
+        "head",
+        "home"
+      ]
+    }
+  ],
+  "stats": {
+    "stages": 13,
+    "stages_done": 13,
+    "stages_skipped": 0,
+    "checklist_pct": 100.0,
+    "intake_fields": 4,
+    "plan_cuts": 18,
+    "batched_calls": 3,
+    "individual_calls": 42,
+    "call_saving": 39,
+    "audits": 2,
+    "user_gates": 2,
+    "duration_s": 60.0,
+    "bad_format": [],
+    "bad_fields": [],
+    "route_missing": false,
+    "recipe_missing": false,
+    "reasked": [],
+    "reasked_open": [],
+    "unanswered_required": [],
+    "unanswered_blocking": false,
+    "bad_stages": [],
+    "no_evidence": [],
+    "order_breaks": [],
+    "skipped_no_reason": [],
+    "failed_stages": [],
+    "bad_plan": [],
+    "unchecked_apply": false,
+    "dirty_check_apply": false,
+    "not_one_undoable": false,
+    "missing_captions_flag": false,
+    "missing_titles": false,
+    "missing_ducking": false,
+    "batched_over_individual": false,
+    "bad_audits": [],
+    "audit_blocking": [],
+    "audit_blocks_export": false,
+    "critical_open": [],
+    "missing_audits": [],
+    "bad_gates": [],
+    "gate_breaches": [],
+    "gate_waiting": [],
+    "duplicate_stages": [],
+    "duplicate_fields": [],
+    "unlabelled": [],
+    "probe_mismatches": [],
+    "probe_unknown": [],
+    "timeline_outside": [],
+    "caption_coverage": 1.0,
+    "fast_captions": [],
+    "no_stages": false,
+    "no_fields": false,
+    "apply_done": true,
+    "export_done": true,
+    "ship_ready": true
+  },
+  "sha256": "776770fba94fbd1ced37d168cfad9e6c46ab869f78114a1a529292320ebf3c9b"
+}

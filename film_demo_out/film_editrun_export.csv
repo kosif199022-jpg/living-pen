@@ -1,0 +1,14 @@
+index,id,kind,status,required,evidence_label,evidence_hash
+0,s1,survey,done,True,Survey footage proof,ev01
+1,s2,plan,done,True,Draft plan proof,ev02
+2,s3,draft,done,True,First draft proof,ev03
+3,s4,audit,done,True,Survey audit proof,ev04
+4,s5,other,done,True,User gate check proof,ev05
+5,s6,apply,done,True,Apply one edit proof,ev06
+6,s7,caption,done,True,Captions proof,ev07
+7,s8,other,done,True,Titles proof,ev08
+8,s9,mix,done,True,Duck music proof,ev09
+9,s10,colour,done,True,Colour pass proof,ev10
+10,s11,audit,done,True,Critic audit proof,ev11
+11,s12,other,done,True,Final QA proof,ev12
+12,s13,export,done,True,Export final proof,ev13

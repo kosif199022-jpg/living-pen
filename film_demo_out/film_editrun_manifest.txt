@@ -1,0 +1,5 @@
+editrun editrun-demo
+route talking-head recipe harbour-short duration 60.0s frames 1800
+stages 13 done 13 checklist 100% plan plan1 cuts 18 applied True one-edit True undoable True
+calls batched 3 individual 42 saving 39 audits survey:pass,critic:pass gates g1:approved,g2:approved captions 100%
+ship_ready True sha256 776770fba94fbd1ced37d168cfad9e6c46ab869f78114a1a529292320ebf3c9b
