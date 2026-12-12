@@ -1,0 +1,4 @@
+# coedit chapters: coedit-demo
+0.000 open last clip.trim by agent
+4.000 bell last caption.set by agent
+8.000 close last clip.add by owner

@@ -1,0 +1,10 @@
+coedit manifest: coedit-demo
+actors: 2 verbs: 5 surfaces: 4 ops: 5 clips: 3
+registry: c7156115564aa777 head: e3f5ed40ffd6bb66
+sha256: a60f7a0d1500f15cd703e0e43aa8b54ea6a7a5507e69d7042c62438dcdb1fc7f
+op 1 owner clip.add 66345df810f4c173
+op 2 agent clip.trim 00d2bc49c25456e6
+op 3 agent caption.set 9df9662b76349cce
+op 4 owner clip.delete 47e25fa0ddabe606
+op 5 agent render.export e3f5ed40ffd6bb66
+export film mp4 e-mp4

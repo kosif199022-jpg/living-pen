@@ -1,0 +1,6 @@
+seq,actor,verb,hash
+1,owner,clip.add,66345df810f4c173
+2,agent,clip.trim,00d2bc49c25456e6
+3,agent,caption.set,9df9662b76349cce
+4,owner,clip.delete,47e25fa0ddabe606
+5,agent,render.export,e3f5ed40ffd6bb66

@@ -1,0 +1,266 @@
+{
+  "title": "coedit-demo",
+  "actors": [
+    {
+      "id": "owner",
+      "kind": "human",
+      "label": "Owner"
+    },
+    {
+      "id": "agent",
+      "kind": "agent",
+      "label": "Coding agent"
+    }
+  ],
+  "verbs": [
+    {
+      "verb": "clip.trim",
+      "domain": "timeline",
+      "destructive": false,
+      "confirm": false
+    },
+    {
+      "verb": "clip.add",
+      "domain": "timeline",
+      "destructive": false,
+      "confirm": false
+    },
+    {
+      "verb": "caption.set",
+      "domain": "captions",
+      "destructive": false,
+      "confirm": false
+    },
+    {
+      "verb": "clip.delete",
+      "domain": "timeline",
+      "destructive": true,
+      "confirm": true
+    },
+    {
+      "verb": "render.export",
+      "domain": "render",
+      "destructive": false,
+      "confirm": false
+    }
+  ],
+  "surfaces": [
+    {
+      "kind": "timeline",
+      "registry_hash": "c7156115564aa777"
+    },
+    {
+      "kind": "text",
+      "registry_hash": "c7156115564aa777"
+    },
+    {
+      "kind": "rest",
+      "registry_hash": "c7156115564aa777"
+    },
+    {
+      "kind": "mcp",
+      "registry_hash": "c7156115564aa777"
+    }
+  ],
+  "ops": [
+    {
+      "seq": 1,
+      "actor": "owner",
+      "actor_kind": "human",
+      "verb": "clip.add",
+      "args_hash": "a1",
+      "rationale": "open on the harbour",
+      "undoable": true,
+      "confirmed": false,
+      "prev_hash": "genesis",
+      "hash": "66345df810f4c173"
+    },
+    {
+      "seq": 2,
+      "actor": "agent",
+      "actor_kind": "agent",
+      "verb": "clip.trim",
+      "args_hash": "a2",
+      "rationale": "tighten the opening",
+      "undoable": true,
+      "confirmed": false,
+      "prev_hash": "66345df810f4c173",
+      "hash": "00d2bc49c25456e6"
+    },
+    {
+      "seq": 3,
+      "actor": "agent",
+      "actor_kind": "agent",
+      "verb": "caption.set",
+      "args_hash": "a3",
+      "rationale": "caption the bell",
+      "undoable": true,
+      "confirmed": false,
+      "prev_hash": "00d2bc49c25456e6",
+      "hash": "9df9662b76349cce"
+    },
+    {
+      "seq": 4,
+      "actor": "owner",
+      "actor_kind": "human",
+      "verb": "clip.delete",
+      "args_hash": "a4",
+      "rationale": "drop the duplicate take",
+      "undoable": true,
+      "confirmed": true,
+      "prev_hash": "9df9662b76349cce",
+      "hash": "47e25fa0ddabe606"
+    },
+    {
+      "seq": 5,
+      "actor": "agent",
+      "actor_kind": "agent",
+      "verb": "render.export",
+      "args_hash": "a5",
+      "rationale": "verified render",
+      "undoable": true,
+      "confirmed": false,
+      "prev_hash": "47e25fa0ddabe606",
+      "hash": "e3f5ed40ffd6bb66"
+    }
+  ],
+  "clips": [
+    {
+      "id": "open",
+      "start_s": 0.0,
+      "end_s": 4.0,
+      "source_hash": "s1",
+      "last_op": 2,
+      "last_actor": "agent",
+      "last_verb": "clip.trim"
+    },
+    {
+      "id": "bell",
+      "start_s": 4.0,
+      "end_s": 8.0,
+      "source_hash": "s2",
+      "last_op": 3,
+      "last_actor": "agent",
+      "last_verb": "caption.set"
+    },
+    {
+      "id": "close",
+      "start_s": 8.0,
+      "end_s": 12.0,
+      "source_hash": "s3",
+      "last_op": 1,
+      "last_actor": "owner",
+      "last_verb": "clip.add"
+    }
+  ],
+  "recording": {
+    "local": true,
+    "consent": true,
+    "hash": "rec1"
+  },
+  "exports": [
+    {
+      "id": "film",
+      "kind": "mp4",
+      "hash": "e-mp4",
+      "fps": 24
+    }
+  ],
+  "verification": {
+    "verified": true,
+    "frames": 288,
+    "hash": "e-mp4"
+  },
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 3.0,
+      "text": "The harbour wakes"
+    },
+    {
+      "start_s": 3.0,
+      "end_s": 6.0,
+      "text": "The bell rings twice"
+    },
+    {
+      "start_s": 6.0,
+      "end_s": 9.0,
+      "text": "We check the log"
+    },
+    {
+      "start_s": 9.0,
+      "end_s": 12.0,
+      "text": "The tide turned early"
+    }
+  ],
+  "probes": [
+    {
+      "t_s": 1.5,
+      "expect_clip": "open",
+      "expect_actor": "agent",
+      "clip": "open",
+      "last_actor": "agent",
+      "passed": true
+    },
+    {
+      "t_s": 10.0,
+      "expect_clip": "close",
+      "expect_actor": "owner",
+      "clip": "close",
+      "last_actor": "owner",
+      "passed": true
+    }
+  ],
+  "duration_s": 12.0,
+  "fps": 24.0,
+  "frames": 288,
+  "stats": {
+    "actors": 2,
+    "humans": 1,
+    "agents": 1,
+    "verbs": 5,
+    "surfaces": 4,
+    "ops": 5,
+    "ops_by_kind": {
+      "human": 2,
+      "agent": 3
+    },
+    "clips": 3,
+    "exports": 1,
+    "caption_coverage": 1.0,
+    "caption_chunks": 4,
+    "duration_s": 12.0,
+    "registry_hash": "c7156115564aa777",
+    "head_hash": "e3f5ed40ffd6bb66",
+    "no_human": false,
+    "no_agent": false,
+    "bad_actors": [],
+    "duplicate_actors": [],
+    "bad_verbs": [],
+    "duplicate_verbs": [],
+    "unconfirmed_verbs": [],
+    "bad_surfaces": [],
+    "registry_mismatch": [],
+    "no_timeline_surface": false,
+    "no_agent_surface": false,
+    "bad_ops": [],
+    "chain_breaks": [],
+    "no_rationale": [],
+    "unsafe_ops": [],
+    "bad_clips": [],
+    "duplicate_clips": [],
+    "tiling": [],
+    "bad_recording": [],
+    "bad_exports": [],
+    "missing_exports": false,
+    "bad_verification": [],
+    "big_chunks": [],
+    "fast_captions": [],
+    "timeline_outside": [],
+    "probe_unknown": [],
+    "probe_mismatches": [],
+    "unlabelled": [],
+    "ship_ready": true
+  },
+  "sha256": "a60f7a0d1500f15cd703e0e43aa8b54ea6a7a5507e69d7042c62438dcdb1fc7f"
+}
