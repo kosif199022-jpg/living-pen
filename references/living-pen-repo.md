@@ -4548,3 +4548,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Sync:** 3 engine + 22 proof byte-identical build==skill==program; SKILL.md 389→390 lines, api-inventory 405→406 lines.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Run 186 (2026-12-12 ~07:30 +03) — audit/refactor: per-gate `*_text` wrapper collapse
+- **Slice (every-6th audit):** all 171 templated gate `*_text` summaries in `film_check.py` (116 three-line + 55 wrapped four-line; AST-verified identical shape — docstring + `return _gate_text(kind, kind_check, plan)`) collapsed into one `_gate_text_fn(kind, check)` factory beside `_gate_text`; each gate keeps its name/docstring via a one-line binding, call sites unchanged. Stale `_gate_text` docstring count corrected. Demo audit section 119 updated (delegates 76→171, one `return _gate_text(` left).
+- **Proof:** equivalence fingerprint (all 171 texts × empty/junk plans incl. exact error wording, names, docstrings, htmltl) byte-identical before/after sha256 `04f99303…`; `hidden_files/audit-186/report.json` + before/after; 14 regenerated audit/deadcode proofs byte-identical build==skill==program.
+- **Tests:** check_v2 **2773/2773** all three trees (was 2770, 3 new audit tests; film_check.py 137,580→137,197 lines, budget 138500→137500, top_level_defs 2853→2683, dead 0/dup 0). py_compile clean; demo exit 0.
+- **Sync:** 3 engine + 14 proof byte-identical build==skill==program; SKILL.md 390→391 lines, api-inventory 406→407 lines.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
