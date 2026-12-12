@@ -27,7 +27,7 @@ from . import (compiled_curve, frame_exchange, global_drawing, go_physics,
                workforce_dec7_seexpr, workforce_dec7_tldraw, workforce_dec7_tic80,
                workforce_dec7_basic256, workforce_dec8_cindy,
                workforce_dec8_dxopal, workforce_dec8_pencil, workforce_dec09_nodebox,
-               workforce_dec11_physx, workforce_dec11_libfive)
+               workforce_dec11_physx, workforce_dec11_libfive, workforce_dec12_punctual)
 
 SCHEMA = "living-pen.workforce-proof.v1"
 HERE = Path(__file__).resolve().parent
@@ -53,7 +53,7 @@ DEC8_STROKES = {
 }
 DEC11_STROKES = {
     name: module.geometry
-    for module in (workforce_dec11_physx, workforce_dec11_libfive)
+    for module in (workforce_dec11_physx, workforce_dec11_libfive, workforce_dec12_punctual)
     for name in module.NAMES
 }
 DEC9_STROKES = {name: workforce_dec09_nodebox.geometry for name in workforce_dec09_nodebox.NAMES}

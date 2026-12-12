@@ -366,3 +366,28 @@ PYTHONPATH=engine python engine/rose.py pen workforce-verify \
   --only libfive --extension-profiles /trusted/profiles \
   --out /tmp/pen-libfive-proof --approve-run --approve-write --require-all
 ```
+
+## Punctual 0.5.2: الرسم المبرمج عبر WebGL
+
+شغّل العامل على Linux x86-64 مع Pillow. داخل ملف التشغيل المعزول
+`dec12-punctual/` ضع [ملف Punctual الرسمي](https://github.com/dktr0/Punctual/blob/67f846599108ef5179067ad4bf9e1c084bddd8b6/punctual.js)
+و[Chrome for Testing Headless Shell 131.0.6778.0](https://storage.googleapis.com/chrome-for-testing-public/131.0.6778.0/linux64/chrome-headless-shell-linux64.zip)
+مستخرجًا تحت `dec12-punctual/chrome/`. بصمة SHA-256 لأرشيف المتصفح
+`eedea32429230ac7be812a57b6a067db8cd582bc3f8815b106e1d3a57e050056`،
+وبصمة `punctual.js` هي
+`9c66299d748f0b84fd76cb2427aa09757c95e9d68d48457f60c0b930f2db8b2d`.
+العامل يتأكد من الملف التنفيذي وثلاث مكتبات رسم بجانبه. لا يثبت المتصفح
+أو يعطّل العزل أو يحتاج خادمًا أو ينسخ مكتبة Punctual بترخيص GPL إلى المستودع.
+هذا المتصفح خاص بالإثبات المحلي من صفحة ثابتة، وليس لتصفح مواقع خارجية.
+
+```sh
+PYTHONPATH=engine python engine/rose.py pen workforce-verify \
+  --only Punctual --extension-profiles /trusted/profiles \
+  --out /tmp/pen-punctual-proof --approve-run --approve-write --require-all
+```
+
+يولّد Punctual ثلاث دوائر ملوّنة في WebGL2 عبر SwiftShader. يتحقق
+الاختبار من كل لون وموقع ومحيط، ثم يحوّل ١٩٥ عينة مقيسة من الصورة إلى
+ضربات يرسمها القلم الحي. هذا لا يثبت وضع الصوت أو التحريك الحي أو أداء GPU.
+اختبارات Wa وPhysX وlibfive مكررة لإثبات بقاء المسارات؛ لا تُعدّ إضافات جديدة.
+راجع [إيصال الاختبار](verification/20261212-linux/punctual-receipt.json).
