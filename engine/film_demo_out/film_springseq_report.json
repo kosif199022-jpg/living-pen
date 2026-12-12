@@ -1,0 +1,285 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "springseq_ready": true,
+    "complete": true,
+    "springseq_verified": true,
+    "facts": {
+      "sequences": 4,
+      "kinds": [
+        "kenburns",
+        "kinetic",
+        "lower_third",
+        "reveal"
+      ],
+      "inspected": 4,
+      "fixes": 1,
+      "frames": 360,
+      "caption_coverage": 1.0,
+      "ship_ready": true
+    },
+    "coverage": {
+      "total": 8,
+      "enforced": 8,
+      "guarantees": [
+        "declared",
+        "composition",
+        "sequences",
+        "springs",
+        "review",
+        "captions",
+        "layers",
+        "ship"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "title and contract-only licence declared; a claimed non-cont"
+        },
+        {
+          "stage": "composition",
+          "status": "covered",
+          "note": "composition is frame-deterministic: width/height/fps/duratio"
+        },
+        {
+          "stage": "sequences",
+          "status": "covered",
+          "note": "sequences tile the composition frame-exact, kinded reveal/ke"
+        },
+        {
+          "stage": "springs",
+          "status": "covered",
+          "note": "every sequence declares spring damping/stiffness/mass in ran"
+        },
+        {
+          "stage": "review",
+          "status": "covered",
+          "note": "render-inspect-fix loop: hashed draft, at least one inspecte"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "word-synced captions inside their sequence, sync_checked, co"
+        },
+        {
+          "stage": "layers",
+          "status": "covered",
+          "note": "grade/grain/kenburns/vignette layers licence-declared; grain"
+        },
+        {
+          "stage": "ship",
+          "status": "covered",
+          "note": "loudness -16..-14 LUFS peak<=-1, hashed mp4 at composition s"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "springseq: 0 error(s), 0 warning(s), springseq_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "springseq-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (haidrrrry/claude-remotion-skill, MIT; spring choreography contract; house pattern contract-only, host/agent/Remotion/renderer outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "springseq-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of frames",
+        "hint": "caption at least half the frames",
+        "guarantee": "captions"
+      }
+    ],
+    "waived": [],
+    "springseq_ready": false,
+    "complete": true,
+    "springseq_verified": true,
+    "facts": {
+      "sequences": 4,
+      "kinds": [
+        "kenburns",
+        "kinetic",
+        "lower_third",
+        "reveal"
+      ],
+      "inspected": 4,
+      "fixes": 1,
+      "frames": 360,
+      "caption_coverage": 0.0,
+      "ship_ready": false
+    },
+    "coverage": {
+      "total": 8,
+      "enforced": 8,
+      "guarantees": [
+        "declared",
+        "composition",
+        "sequences",
+        "springs",
+        "review",
+        "captions",
+        "layers",
+        "ship"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "title and contract-only licence declared; a claimed non-cont"
+        },
+        {
+          "stage": "composition",
+          "status": "covered",
+          "note": "composition is frame-deterministic: width/height/fps/duratio"
+        },
+        {
+          "stage": "sequences",
+          "status": "covered",
+          "note": "sequences tile the composition frame-exact, kinded reveal/ke"
+        },
+        {
+          "stage": "springs",
+          "status": "covered",
+          "note": "every sequence declares spring damping/stiffness/mass in ran"
+        },
+        {
+          "stage": "review",
+          "status": "covered",
+          "note": "render-inspect-fix loop: hashed draft, at least one inspecte"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "word-synced captions inside their sequence, sync_checked, co"
+        },
+        {
+          "stage": "layers",
+          "status": "covered",
+          "note": "grade/grain/kenburns/vignette layers licence-declared; grain"
+        },
+        {
+          "stage": "ship",
+          "status": "covered",
+          "note": "loudness -16..-14 LUFS peak<=-1, hashed mp4 at composition s"
+        }
+      ]
+    },
+    "by_code": {
+      "springseq-licence": 1,
+      "springseq-caption-coverage": 1
+    },
+    "text": "springseq: 2 error(s), 0 warning(s), springseq_ready=False — BLOCKED\n[springseq-licence] licence 'MIT' is not contract-only (haidrrrry/claude-remotion-skill, MIT; spring choreography contract; house pattern contract-only, host/agent/Remotion/renderer outside, no code or text copied)\n[springseq-caption-coverage] captions cover only 0% of frames"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "springseq-unlabelled",
+        "severity": "warning",
+        "message": "sequences without a label ['explain']",
+        "hint": "label every sequence",
+        "guarantee": "sequences"
+      }
+    ],
+    "waived": [],
+    "springseq_ready": true,
+    "complete": true,
+    "springseq_verified": true,
+    "facts": {
+      "sequences": 4,
+      "kinds": [
+        "kenburns",
+        "kinetic",
+        "lower_third",
+        "reveal"
+      ],
+      "inspected": 4,
+      "fixes": 1,
+      "frames": 360,
+      "caption_coverage": 1.0,
+      "ship_ready": true
+    },
+    "coverage": {
+      "total": 8,
+      "enforced": 8,
+      "guarantees": [
+        "declared",
+        "composition",
+        "sequences",
+        "springs",
+        "review",
+        "captions",
+        "layers",
+        "ship"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "title and contract-only licence declared; a claimed non-cont"
+        },
+        {
+          "stage": "composition",
+          "status": "covered",
+          "note": "composition is frame-deterministic: width/height/fps/duratio"
+        },
+        {
+          "stage": "sequences",
+          "status": "covered",
+          "note": "sequences tile the composition frame-exact, kinded reveal/ke"
+        },
+        {
+          "stage": "springs",
+          "status": "covered",
+          "note": "every sequence declares spring damping/stiffness/mass in ran"
+        },
+        {
+          "stage": "review",
+          "status": "covered",
+          "note": "render-inspect-fix loop: hashed draft, at least one inspecte"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "word-synced captions inside their sequence, sync_checked, co"
+        },
+        {
+          "stage": "layers",
+          "status": "covered",
+          "note": "grade/grain/kenburns/vignette layers licence-declared; grain"
+        },
+        {
+          "stage": "ship",
+          "status": "covered",
+          "note": "loudness -16..-14 LUFS peak<=-1, hashed mp4 at composition s"
+        }
+      ]
+    },
+    "by_code": {
+      "springseq-unlabelled": 1
+    },
+    "text": "springseq: 0 error(s), 1 warning(s), springseq_ready=True — SHIPS\n[springseq-unlabelled] sequences without a label ['explain']"
+  },
+  "at_frame_45": {
+    "frame": 45,
+    "sequence": "hook",
+    "local_frame": 45,
+    "spring_value": 0.999878,
+    "items_started": 4,
+    "caption": "The tide log writes itself",
+    "sha256": "34a51d0d9e87cc8c50df4ca4bb7df462012e2e400b6a78edc88fbec7154d8e8f"
+  }
+}

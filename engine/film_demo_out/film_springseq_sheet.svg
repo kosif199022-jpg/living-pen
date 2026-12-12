@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="300">
+<rect width="1100" height="300" fill="#181820"/>
+<rect x="150.0" y="40" width="152.5" height="30" fill="#35a58c"/><text x="153.0" y="58" fill="#f0f0f5" font-size="11">hook</text>
+<rect x="302.5" y="40" width="152.5" height="30" fill="#35a58c"/><text x="305.5" y="58" fill="#f0f0f5" font-size="11">explain</text>
+<rect x="455.0" y="40" width="152.5" height="30" fill="#35a58c"/><text x="458.0" y="58" fill="#f0f0f5" font-size="11">photo</text>
+<rect x="607.5" y="40" width="152.5" height="30" fill="#35a58c"/><text x="610.5" y="58" fill="#f0f0f5" font-size="11">close</text>
+<text x="30" y="220" fill="#b4f0c8" font-size="13">springseq springseq-demo: 4 sequences, 360 frames, captions 100%</text>
+</svg>

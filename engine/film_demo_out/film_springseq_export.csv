@@ -1,0 +1,5 @@
+sequence,start_frame,duration_frames,kind,stagger_frames,items
+hook,0,90,kinetic,6,4
+explain,90,90,reveal,5,3
+photo,180,90,kenburns,0,1
+close,270,90,lower_third,4,2

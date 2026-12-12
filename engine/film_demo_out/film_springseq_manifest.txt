@@ -1,0 +1,5 @@
+springseq manifest: springseq-demo
+sequences: 4 inspected: 4 fixes: 1
+frames: 360
+sha256: c79b052c522a4db9fb542e6619820888b466fc43c43728a260de5b28c5c12f2c
+export mp4 cccccccccccccccc

@@ -1,0 +1,5 @@
+# springseq chapters: springseq-demo
+0 hook kinetic Hook
+90 explain reveal Explain
+180 photo kenburns Photo
+270 close lower_third Close

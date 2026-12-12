@@ -1,0 +1,213 @@
+{
+  "title": "springseq-demo",
+  "composition": {
+    "id": "reel",
+    "width": 1080,
+    "height": 1920,
+    "fps": 30.0,
+    "duration_frames": 360,
+    "uses_random": false,
+    "uses_wall_clock": false
+  },
+  "sequences": [
+    {
+      "id": "hook",
+      "start_frame": 0,
+      "duration_frames": 90,
+      "kind": "kinetic",
+      "label": "Hook",
+      "spring": {
+        "damping": 12.0,
+        "stiffness": 120.0,
+        "mass": 1.0
+      },
+      "stagger_frames": 6,
+      "items": 4,
+      "clamp_left": true,
+      "clamp_right": true
+    },
+    {
+      "id": "explain",
+      "start_frame": 90,
+      "duration_frames": 90,
+      "kind": "reveal",
+      "label": "Explain",
+      "spring": {
+        "damping": 12.0,
+        "stiffness": 120.0,
+        "mass": 1.0
+      },
+      "stagger_frames": 5,
+      "items": 3,
+      "clamp_left": true,
+      "clamp_right": true
+    },
+    {
+      "id": "photo",
+      "start_frame": 180,
+      "duration_frames": 90,
+      "kind": "kenburns",
+      "label": "Photo",
+      "spring": {
+        "damping": 12.0,
+        "stiffness": 120.0,
+        "mass": 1.0
+      },
+      "stagger_frames": 0,
+      "items": 1,
+      "clamp_left": true,
+      "clamp_right": true
+    },
+    {
+      "id": "close",
+      "start_frame": 270,
+      "duration_frames": 90,
+      "kind": "lower_third",
+      "label": "Close",
+      "spring": {
+        "damping": 12.0,
+        "stiffness": 120.0,
+        "mass": 1.0
+      },
+      "stagger_frames": 4,
+      "items": 2,
+      "clamp_left": true,
+      "clamp_right": true
+    }
+  ],
+  "review": {
+    "draft_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "final_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "inspected_frames": [
+      10,
+      100,
+      200,
+      300
+    ],
+    "fixes": [
+      {
+        "frame": 100,
+        "note": "caption overlap",
+        "applied": true
+      }
+    ],
+    "approved": true
+  },
+  "captions": [
+    {
+      "start_frame": 0,
+      "end_frame": 90,
+      "sequence": "hook",
+      "text": "The tide log writes itself",
+      "sync_checked": true
+    },
+    {
+      "start_frame": 90,
+      "end_frame": 180,
+      "sequence": "explain",
+      "text": "Panels reveal the day",
+      "sync_checked": true
+    },
+    {
+      "start_frame": 180,
+      "end_frame": 270,
+      "sequence": "photo",
+      "text": "The dial shows the tide",
+      "sync_checked": true
+    },
+    {
+      "start_frame": 270,
+      "end_frame": 360,
+      "sequence": "close",
+      "text": "Start free today",
+      "sync_checked": true
+    }
+  ],
+  "layers": [
+    {
+      "id": "grade1",
+      "kind": "grade",
+      "licence": "own",
+      "amount": null
+    },
+    {
+      "id": "grain1",
+      "kind": "grain",
+      "licence": "own",
+      "amount": 0.03
+    }
+  ],
+  "audio": {
+    "measured_lufs": -15.2,
+    "true_peak_dbtp": -1.5
+  },
+  "exports": [
+    {
+      "kind": "mp4",
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "width": 1080,
+      "height": 1920
+    }
+  ],
+  "verification": {
+    "verified": true,
+    "frames": 360,
+    "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "checklist": {
+      "frames_inspected": true,
+      "captions_checked": true,
+      "audio_checked": true,
+      "deterministic": true
+    }
+  },
+  "probes": [
+    {
+      "frame": 45,
+      "expect_sequence": "hook"
+    },
+    {
+      "frame": 200,
+      "expect_sequence": "photo"
+    },
+    {
+      "frame": 330,
+      "expect_sequence": "close"
+    }
+  ],
+  "frames": 360,
+  "stats": {
+    "bad_composition": [],
+    "bad_sequences": [],
+    "duplicate_sequences": [],
+    "tiling": [],
+    "unlabelled": [],
+    "bad_spring": [],
+    "bad_stagger": [],
+    "unclamped": [],
+    "uninspected": [],
+    "bad_review": [],
+    "caption_outside": [],
+    "caption_unsynced": [],
+    "fast_captions": [],
+    "bad_layers": [],
+    "heavy_grain": [],
+    "bad_audio": [],
+    "bad_exports": [],
+    "missing_mp4": [],
+    "bad_verification": [],
+    "probe_unknown": [],
+    "probe_mismatches": [],
+    "sequences": 4,
+    "kinds": [
+      "kenburns",
+      "kinetic",
+      "lower_third",
+      "reveal"
+    ],
+    "inspected": 4,
+    "fixes": 1,
+    "caption_coverage": 1.0,
+    "ship_ready": true
+  },
+  "sha256": "c79b052c522a4db9fb542e6619820888b466fc43c43728a260de5b28c5c12f2c"
+}
