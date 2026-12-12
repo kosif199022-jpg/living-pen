@@ -1912,6 +1912,21 @@ from film_check import (
     showreel_text,
     showreel_coverage,
     SHOWREEL_GUARANTEES,
+    samplecut_compile,
+    samplecut_at,
+    samplecut_png_bytes,
+    samplecut_svg_text,
+    samplecut_chapters_text,
+    samplecut_manifest_text,
+    samplecut_export_json_text,
+    samplecut_export_csv_text,
+    samplecut_plan,
+    samplecut_check,
+    samplecut_report,
+    samplecut_text,
+    samplecut_coverage,
+    samplecut_settings_hash,
+    SAMPLECUT_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -30059,6 +30074,140 @@ def _draw_showreel_sheet(good):
     return img
 
 
+def _samplecut_source_demo():
+    return {"id": "harbour-talk", "sha256": "a" * 64,
+            "local_only": True, "uploaded": False}
+
+
+def _samplecut_segments_demo():
+    return [{"id": "hook", "start_s": 0.0, "end_s": 3.0,
+             "kind": "speech", "cut_reason": "pause",
+             "label": "Hook", "waveform_checked": True},
+            {"id": "explain", "start_s": 3.0, "end_s": 6.0,
+             "kind": "speech", "cut_reason": "breath",
+             "label": "Explain", "waveform_checked": True},
+            {"id": "scene", "start_s": 6.0, "end_s": 9.0,
+             "kind": "motion", "cut_reason": "mistake",
+             "label": "Motion scene", "waveform_checked": True},
+            {"id": "close", "start_s": 9.0, "end_s": 12.0,
+             "kind": "speech", "cut_reason": "false_start",
+             "label": "Close", "waveform_checked": True}]
+
+
+def _samplecut_settings_demo():
+    settings = {"aspect": "9:16", "caption_style": "bold-bottom",
+                "target_lufs": -16.0, "cut_pauses": True,
+                "external_generators_authorized": False,
+                "confirmed": True}
+    settings["sha256"] = samplecut_settings_hash(settings)
+    return settings
+
+
+def _samplecut_kwargs_demo(bundle):
+    return {k: bundle[k] for k in ("captions", "scenes", "audio",
+                                   "exports", "verification",
+                                   "probes", "duration_s", "fps")}
+
+
+def _samplecut_bundle(**over):
+    settings = _samplecut_settings_demo()
+    bundle = {"board": {"name": "samplecut-demo"},
+              "licence": "contract-only", "title": "samplecut-demo",
+              "source": _samplecut_source_demo(),
+              "segments": _samplecut_segments_demo(),
+              "settings": settings,
+              "sample": {"start_s": 0.0, "end_s": 10.0,
+                         "sha256": "d" * 64,
+                         "settings_sha256": settings["sha256"],
+                         "approved": True,
+                         "approved_before_full_render": True},
+              "captions": [
+                  {"start_s": 0.0, "end_s": 3.0, "segment": "hook",
+                   "text": "The tide log writes itself",
+                   "ocr_text": "The tide log writes itself",
+                   "ocr_confidence": 0.98},
+                  {"start_s": 3.0, "end_s": 6.0,
+                   "segment": "explain",
+                   "text": "Panels reveal the day",
+                   "ocr_text": "Panels reveal the day",
+                   "ocr_confidence": 0.97},
+                  {"start_s": 6.0, "end_s": 9.0, "segment": "scene",
+                   "text": "The dial shows the tide",
+                   "ocr_text": "The dial shows the tide",
+                   "ocr_confidence": 0.96},
+                  {"start_s": 9.0, "end_s": 12.0, "segment": "close",
+                   "text": "Start free today",
+                   "ocr_text": "Start free today",
+                   "ocr_confidence": 0.99}],
+              "scenes": [{"id": "dial-scene", "start_s": 6.0,
+                          "end_s": 9.0, "segment": "scene",
+                          "template": "dial-reveal",
+                          "asset_licences": ["font: OFL-1.1",
+                                             "clip: own"]}],
+              "audio": {"measured_lufs": -16.4,
+                        "true_peak_dbtp": -1.5},
+              "exports": [{"kind": "mp4", "sha256": "e" * 64,
+                           "aspect": "9:16", "width": 1080,
+                           "height": 1920}],
+              "verification": {"verified": True, "frames": 288,
+                               "sha256": "e" * 64,
+                               "checklist": {
+                                   "captions_checked": True,
+                                   "audio_checked": True,
+                                   "aspect_checked": True,
+                                   "sample_approved": True}},
+              "probes": [{"t_s": 1.5, "expect_segment": "hook"},
+                         {"t_s": 7.5, "expect_segment": "scene"},
+                         {"t_s": 11.0, "expect_segment": "close"}],
+              "duration_s": 12.0, "fps": 24,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = samplecut_compile(
+            bundle["title"], bundle["source"], bundle["segments"],
+            bundle["settings"], bundle["sample"],
+            **_samplecut_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_samplecut():
+    return {"plan": samplecut_plan(_samplecut_bundle())}
+
+
+def bad_samplecut():
+    return {"plan": samplecut_plan(_samplecut_bundle(
+        licence="MIT", captions=[]))}
+
+
+def warn_samplecut():
+    segments = _samplecut_segments_demo()
+    segments[1]["label"] = ""
+    return {"plan": samplecut_plan(
+        _samplecut_bundle(segments=segments))}
+
+
+def _draw_samplecut_sheet(good):
+    """Samplecut sheet + guarantees."""
+    import io
+    bundle = _samplecut_bundle()
+    strip = Image.open(io.BytesIO(samplecut_png_bytes(
+        "samplecut-demo", bundle["source"], bundle["segments"],
+        bundle["settings"], bundle["sample"],
+        **_samplecut_kwargs_demo(bundle))))
+    img = Image.new("RGB", (strip.width, strip.height + 240),
+                    (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in SAMPLECUT_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -37413,7 +37562,7 @@ def main():
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
     assert _fc_src.count("return _gate_report(") == 1
-    assert _fc_src.count(' = _gate_report_fn("') == 190
+    assert _fc_src.count(' = _gate_report_fn("') == 191
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -37422,7 +37571,7 @@ def main():
         OUT_DIR, "film_gate_report_audit_report.json")
     with open(gr_audit_path, "w", encoding="utf-8") as fh:
         json.dump({
-            "delegates": 185,
+            "delegates": 186,
             "by_code_implementations": 1,
             "lines_before": 50724,
             "lines_after": _fc_src.count("\n"),
@@ -37674,7 +37823,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
     assert _gt_src.count("return _gate_text(") == 1
-    assert _gt_src.count(' = _gate_text_fn("') == 181
+    assert _gt_src.count(' = _gate_text_fn("') == 182
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -37685,7 +37834,7 @@ def main():
         OUT_DIR, "film_gate_text_audit_report.json")
     with open(gt_audit_path, "w", encoding="utf-8") as fh:
         json.dump({
-            "delegates": 173,
+            "delegates": 174,
             "text_implementations": 1,
             "lines_before": 53570,
             "lines_after": _gt_src.count("\n"),
@@ -37962,7 +38111,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 169
+    assert _gp_src.count("return _gate_plan(") == 170
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -38366,7 +38515,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
     assert _gc_src.count("return _gate_check(") == 1
-    assert _gc_src.count(' = _gate_check_fn("') == 169
+    assert _gc_src.count(' = _gate_check_fn("') == 170
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -38412,7 +38561,7 @@ def main():
         OUT_DIR, "film_gate_check_audit_report.json")
     with open(gc_audit_path, "w", encoding="utf-8") as fh:
         json.dump(dict({
-            "delegates": 169,
+            "delegates": 170,
             "check_implementations": 1,
             "lines_before": 59294,
             "lines_after": _gc_src.count("\n"),
@@ -38778,8 +38927,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 187
-    assert _ga_src.count("errors_first=True") == 123
+    assert _ga_src.count("return _gate_apply_accepted(") == 188
+    assert _ga_src.count("errors_first=True") == 124
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -39230,7 +39379,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 169
+    assert _ge_src.count("return _gate_evaluate(") == 170
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -39693,7 +39842,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 189
+    assert _gcov_src.count("return _gate_coverage(") == 190
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -39780,7 +39929,8 @@ def main():
                             "edljson_coverage",
                             "movelib_coverage",
                             "soundcut_coverage",
-                            "showreel_coverage")
+                            "showreel_coverage",
+                            "samplecut_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -40277,8 +40427,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 122
-    assert _gfn_src.count("return _gate_normalise(") == 113
+        "add = _gate_finding_adder_declared(findings)") == 123
+    assert _gfn_src.count("return _gate_normalise(") == 114
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -41260,7 +41410,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 187
+        "return _gate_apply_accepted(") == 188
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -48364,6 +48514,81 @@ def main():
     _draw_showreel_sheet(sr_good).save(sr_sheet_path)
     sr_paths.append(sr_sheet_path)
     print("showreel sheet:", sr_sheet_path)
+    # 234) Samplecut sample-first talking-head edit gate
+    # (editonny model): confirmed hash-bound settings, approved
+    # 8-15s sample before the full render, OCR-verified captions.
+    sm_good, sm_bad, sm_warn = (good_samplecut(), bad_samplecut(),
+                                warn_samplecut())
+    for label, item in (("good", sm_good), ("bad", sm_bad),
+                        ("warn", sm_warn)):
+        print("samplecut", label,
+              samplecut_text(item["plan"]).splitlines()[0])
+    assert samplecut_check(sm_good["plan"])["ok"]
+    assert samplecut_check(sm_good["plan"])["samplecut_ready"]
+    assert not samplecut_check(sm_bad["plan"])["ok"]
+    assert samplecut_check(sm_bad["plan"])["errors"] == 2
+    assert samplecut_check(sm_warn["plan"])["ok"]
+    assert samplecut_check(sm_warn["plan"])["warnings"] == 1
+    sm_rendered = _samplecut_bundle()["rendered"]
+    assert sm_rendered["stats"]["segments"] == 4
+    assert sm_rendered["stats"]["segment_kinds"] == [
+        "motion", "speech"]
+    assert sm_rendered["stats"]["cut_reasons"] == [
+        "breath", "false_start", "mistake", "pause"]
+    assert sm_rendered["stats"]["scenes"] == 1
+    assert sm_rendered["stats"]["sample_s"] == 10.0
+    assert sm_rendered["stats"]["aspect"] == "9:16"
+    assert sm_rendered["frames"] == 288
+    assert sm_rendered["stats"]["ship_ready"]
+    assert sm_rendered["stats"]["caption_coverage"] == 1.0
+    sm_bundle = _samplecut_bundle()
+    sm_at = samplecut_at("samplecut-demo", sm_bundle["source"],
+                         sm_bundle["segments"],
+                         sm_bundle["settings"], sm_bundle["sample"],
+                         1.5, **_samplecut_kwargs_demo(sm_bundle))
+    assert sm_at["frame"] == 36 and sm_at["segment"] == "hook"
+    assert sm_at["in_sample"]
+    assert sm_at["caption"] == "The tide log writes itself"
+    sm_again = samplecut_at("samplecut-demo", sm_bundle["source"],
+                            sm_bundle["segments"],
+                            sm_bundle["settings"],
+                            sm_bundle["sample"], 1.5,
+                            **_samplecut_kwargs_demo(sm_bundle))
+    assert sm_again["sha256"] == sm_at["sha256"]
+    sm_reports = {"good": samplecut_report(sm_good["plan"]),
+                  "bad": samplecut_report(sm_bad["plan"]),
+                  "warn": samplecut_report(sm_warn["plan"]),
+                  "at_1_5s": sm_at}
+    sm_paths = []
+    for name, payload in (("film_samplecut_report.json", sm_reports),
+                          ("film_samplecut_demo.json", sm_rendered)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, ensure_ascii=False)
+        sm_paths.append(path)
+        print("samplecut", name, path)
+    for name, fn in (("film_samplecut_sheet.svg",
+                      samplecut_svg_text),
+                     ("film_samplecut_chapters.txt",
+                      samplecut_chapters_text),
+                     ("film_samplecut_manifest.txt",
+                      samplecut_manifest_text),
+                     ("film_samplecut_export.json",
+                      samplecut_export_json_text),
+                     ("film_samplecut_export.csv",
+                      samplecut_export_csv_text)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(fn("samplecut-demo", sm_bundle["source"],
+                        sm_bundle["segments"],
+                        sm_bundle["settings"], sm_bundle["sample"],
+                        **_samplecut_kwargs_demo(sm_bundle)))
+        sm_paths.append(path)
+        print("samplecut", name, path)
+    sm_sheet_path = os.path.join(OUT_DIR, "film_samplecut_sheet.png")
+    _draw_samplecut_sheet(sm_good).save(sm_sheet_path)
+    sm_paths.append(sm_sheet_path)
+    print("samplecut sheet:", sm_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -48849,7 +49074,7 @@ def main():
                  tdc_svg_path, tdc_chapters_path,
                  tdc_manifest_path, tdc_export_path,
                  tdc_csv_path, tdc_sheet_path,
-                 *mv_paths, *sc_paths, *sr_paths):
+                 *mv_paths, *sc_paths, *sr_paths, *sm_paths):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
