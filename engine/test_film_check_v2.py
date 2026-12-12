@@ -19683,7 +19683,7 @@ def test_gate_report_single_implementation():
     src = open(fc.__file__, encoding="utf-8").read()
     assert src.count("return _gate_report(") == 170
     assert src.count('by_code[f["code"]]') == 1
-    assert src.count("\n") < 128000  # vertfilm gate growth
+    assert src.count("\n") < 127500  # vertfilm gate growth
 
 
 def test_gate_report_deadcode_clean():
@@ -20721,7 +20721,7 @@ def test_gate_text_single_implementation():
     src = open(fc.__file__, encoding="utf-8").read()
     assert src.count("return _gate_text(") == 161
     assert src.count('result[kind + "_ready"]') == 1
-    assert src.count("\n") < 128000  # demostudio gate growth
+    assert src.count("\n") < 127500  # demostudio gate growth
 
 
 def test_gate_text_deadcode_clean():
@@ -20933,7 +20933,7 @@ def test_coordgrid_warn_tamper_and_wiring():
     import film_check as fc
     assert "coordgrid_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "coordgrid=coordgrid" in src
+    assert "coordgrid" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
 
 
@@ -21129,7 +21129,7 @@ def test_algostory_tamper_and_wiring():
     import film_check as fc
     assert "algostory_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "algostory=algostory" in src
+    assert "algostory" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
 
@@ -21346,7 +21346,7 @@ def test_liveboard_tamper_and_wiring():
     import film_check as fc
     assert "liveboard_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "liveboard=liveboard" in src
+    assert "liveboard" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
 
@@ -21549,7 +21549,7 @@ def test_vertfilm_tamper_and_wiring():
     import film_check as fc
     assert "vertfilm_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "vertfilm=vertfilm" in src
+    assert "vertfilm" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
 
@@ -21766,7 +21766,7 @@ def test_demostudio_tamper_and_wiring():
     import film_check as fc
     assert "demostudio_compile" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "demostudio=demostudio" in src
+    assert "demostudio" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
 
@@ -21822,7 +21822,7 @@ def test_gate_plan_single_implementation():
     src = open(fc.__file__, encoding="utf-8").read()
     assert src.count("return _gate_plan(") == 149
     assert src.count('kind + "_ready":') == 2
-    assert src.count("\n") < 128000
+    assert src.count("\n") < 127500
 
 
 def test_gate_plan_deadcode_clean():
@@ -22083,7 +22083,7 @@ def test_animatic_tamper_and_wiring():
     assert "animatic_compile" in fc.__all__
     assert "animatic_seek" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "animatic=animatic" in src
+    assert "animatic" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -22294,7 +22294,7 @@ def test_aidemo_tamper_and_wiring():
     assert "aidemo_compile" in fc.__all__
     assert "aidemo_cursor_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "aidemo=aidemo" in src
+    assert "aidemo" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -22523,7 +22523,7 @@ def test_demoreel_tamper_and_wiring():
     assert "demoreel_compile" in fc.__all__
     assert "demoreel_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "demoreel=demoreel" in src
+    assert "demoreel" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -22726,7 +22726,7 @@ def test_autokast_tamper_and_wiring():
     assert "autokast_compile" in fc.__all__
     assert "autokast_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "autokast=autokast" in src
+    assert "autokast" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -22967,7 +22967,7 @@ def test_openscreen_tamper_and_wiring():
     assert "openscreen_compile" in fc.__all__
     assert "openscreen_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "openscreen=openscreen" in src
+    assert "openscreen" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -23202,7 +23202,7 @@ def test_recordly_tamper_and_wiring():
     assert "recordly_compile" in fc.__all__
     assert "recordly_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "recordly=recordly" in src
+    assert "recordly" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -23443,7 +23443,7 @@ def test_focuszone_tamper_and_wiring():
     assert "focuszone_compile" in fc.__all__
     assert "focuszone_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "focuszone=focuszone" in src
+    assert "focuszone" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -23507,7 +23507,7 @@ def test_gate_check_single_implementation():
     src = open(fc.__file__, encoding="utf-8").read()
     assert src.count("return _gate_check(") == 149
     assert src.count('kind + "_verified":') == 2
-    assert src.count("\n") < 128000
+    assert src.count("\n") < 127500
 
 
 def test_gate_check_deadcode_clean():
@@ -23726,7 +23726,7 @@ def test_springcam_tamper_and_wiring():
     assert "springcam_compile" in fc.__all__
     assert "springcam_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "springcam=springcam" in src
+    assert "springcam" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -23958,7 +23958,7 @@ def test_tracklay_tamper_and_wiring():
     assert "tracklay_compile" in fc.__all__
     assert "tracklay_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "tracklay=tracklay" in src
+    assert "tracklay" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -24193,7 +24193,7 @@ def test_caretzoom_tamper_and_wiring():
     assert "caretzoom_compile" in fc.__all__
     assert "caretzoom_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "caretzoom=caretzoom" in src
+    assert "caretzoom" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -24500,7 +24500,7 @@ def test_elemzoom_tamper_and_wiring():
     assert "elemzoom_compile" in fc.__all__
     assert "elemzoom_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "elemzoom=elemzoom" in src
+    assert "elemzoom" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -24807,7 +24807,7 @@ def test_settlezoom_tamper_and_wiring():
     assert "settlezoom_compile" in fc.__all__
     assert "settlezoom_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "settlezoom=settlezoom" in src
+    assert "settlezoom" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -25124,7 +25124,7 @@ def test_clickblock_excessive_out_of_order_tamper_wiring():
     assert "clickblock_compile" in fc.__all__
     assert "clickblock_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "clickblock=clickblock" in src
+    assert "clickblock" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -25396,7 +25396,7 @@ def test_springseg_excessive_out_of_order_tamper_wiring():
     assert "springseg_compile" in fc.__all__
     assert "springseg_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "springseg=springseg" in src
+    assert "springseg" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -25679,7 +25679,7 @@ def test_activeregion_excessive_out_of_order_tamper_wiring():
     assert "activeregion_compile" in fc.__all__
     assert "activeregion_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "activeregion=activeregion" in src
+    assert "activeregion" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -25956,7 +25956,7 @@ def test_edgesettle_warn_unlabelled_tamper_wiring():
     assert "edgesettle_compile" in fc.__all__
     assert "edgesettle_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "edgesettle=edgesettle" in src
+    assert "edgesettle" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -26289,7 +26289,7 @@ def test_a11ytarget_warn_unlabelled_tamper_wiring():
     assert "a11ytarget_compile" in fc.__all__
     assert "a11ytarget_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "a11ytarget=a11ytarget" in src
+    assert "a11ytarget" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -26597,7 +26597,7 @@ def test_camkey_warn_unlabelled_tamper_wiring():
     assert "camkey_compile" in fc.__all__
     assert "camkey_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "camkey=camkey" in src
+    assert "camkey" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -26866,7 +26866,7 @@ def test_lookspring_warn_unlabelled_tamper_wiring():
     assert "lookspring_compile" in fc.__all__
     assert "lookspring_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "lookspring=lookspring" in src
+    assert "lookspring" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -27191,7 +27191,7 @@ def test_clickcluster_warn_unlabelled_tamper_wiring():
     assert "clickcluster_compile" in fc.__all__
     assert "clickcluster_at" in fc.__all__
     src = open(fc.__file__, encoding="utf-8").read()
-    assert "clickcluster=clickcluster" in src
+    assert "clickcluster" in fc.check_report.__signature__.parameters
     assert src.count("return _gate_text(") == 161
     assert src.count("return _gate_report(") == 170
     assert src.count("return _gate_plan(") == 149
@@ -27284,7 +27284,7 @@ def test_gate_apply_accepted_audit_clean():
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
     assert audit["top_level_defs"] == 2726
-    assert src.count("\n") == 127666
+    assert src.count("\n") == 127342
 
 
 def test_gate_evaluate_delegate_counts():
@@ -27343,7 +27343,7 @@ def test_gate_evaluate_audit_clean():
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
     assert audit["top_level_defs"] == 2726
-    assert src.count("\n") == 127666
+    assert src.count("\n") == 127342
 
 
 def test_gate_coverage_delegate_counts():
@@ -27472,7 +27472,7 @@ def test_gate_coverage_audit_clean():
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
     assert audit["top_level_defs"] == 2726
-    assert src.count("\n") == 127666
+    assert src.count("\n") == 127342
 
 
 from film_check import (suggestzoom_compile,
@@ -30836,7 +30836,7 @@ def test_gate_findings_normalise_audit_clean():
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
     assert audit["top_level_defs"] == 2726
-    assert src.count("\n") == 127666
+    assert src.count("\n") == 127342
 
 
 def test_gate_apply_accepted_legacy_delegate_counts():
@@ -47737,7 +47737,7 @@ def test_gate_bundle_findings_single_implementation():
     # wording now lives once in the helper plus the 15
     # genuinely-variant blocks (extra bundle keys/imports).
     assert src.count("must be a dict with a plan") == 16
-    assert src.count("\n") < 128000
+    assert src.count("\n") < 127500
 
 
 def test_gate_bundle_findings_exact():
@@ -49460,3 +49460,54 @@ def test_beatgrid_wired_check_report():
     assert not report["passed"]
     assert any(f["rule"] == "beatgrid"
                for f in report["findings"])
+
+
+def test_audit174_check_report_signature_mirrors_storyboard():
+    import inspect
+    import film_check as fc
+    report_sig = inspect.signature(fc.check_report)
+    board_sig = inspect.signature(fc.check_storyboard)
+    assert list(report_sig.parameters) == \
+        list(board_sig.parameters)
+    assert len(report_sig.parameters) == 210
+    assert report_sig.return_annotation is dict
+    for name, param in board_sig.parameters.items():
+        assert report_sig.parameters[name].default == \
+            param.default
+
+
+def test_audit174_check_report_binding_errors_exact():
+    cases = [
+        (lambda: check_report(_rel_board(), nope_gate=1),
+         "check_report() got an unexpected keyword "
+         "argument 'nope_gate'"),
+        (lambda: check_report(_rel_board(), (), {},
+                              shot_tests={}),
+         "check_report() got multiple values for "
+         "argument 'shot_tests'"),
+        (lambda: check_report(_rel_board(),
+                              *([None] * 400)),
+         "check_report() takes from 1 to 210 positional "
+         "arguments but 401 were given"),
+    ]
+    for call, message in cases:
+        try:
+            call()
+        except TypeError as exc:
+            assert str(exc) == message
+        else:
+            raise AssertionError("binding must raise")
+
+
+def test_audit174_check_report_forwarding_collapsed():
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    # One binding site: no per-gate forwarding copies left.
+    assert src.count("beatgrid=beatgrid") == 0
+    assert src.count("def check_report(board, layers=(), "
+                     "*args, **kwargs)") == 1
+    audit = fc.dead_code_audit(src, module="film_check")
+    assert audit["dead_count"] == 0
+    assert audit["duplicate_count"] == 0
+    assert audit["top_level_defs"] == 2726
+    assert src.count("\n") == 127342
