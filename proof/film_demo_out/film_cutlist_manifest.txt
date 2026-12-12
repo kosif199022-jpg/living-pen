@@ -1,0 +1,5 @@
+cutlist cutlist-demo
+workflow talking_head output 12.000s fps 30.0 frames 360
+sources 2 total 36.000s segments 3 compression 0.333
+removed 9.000s {'filler': 1.5, 'dead_air': 1.5, 'retake': 3.0, 'false_start': 3.0, 'other': 0.0} render 3.000s changed 1 captions 100%
+ship_ready True sha256 558864bced84097ee35156230cdbb551b491af166de03fde7d1ff7839310d2a7

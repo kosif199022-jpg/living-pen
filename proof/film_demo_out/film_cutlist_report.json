@@ -1,0 +1,261 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "cutlist_ready": true,
+    "complete": true,
+    "cutlist_verified": true,
+    "facts": {
+      "segments": 3,
+      "sources": 2,
+      "frames": 360,
+      "output_duration_s": 12.0,
+      "render_seconds": 3.0,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "558864bced84097ee35156230cdbb551b491af166de03fde7d1ff7839310d2a7"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "sources",
+        "segments",
+        "removed",
+        "incremental",
+        "framing",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "sources",
+          "status": "covered",
+          "note": "untouched, hashed sources"
+        },
+        {
+          "stage": "segments",
+          "status": "covered",
+          "note": "tiling, mapping, probes"
+        },
+        {
+          "stage": "removed",
+          "status": "covered",
+          "note": "classified removed seconds"
+        },
+        {
+          "stage": "incremental",
+          "status": "covered",
+          "note": "changed ranges only render"
+        },
+        {
+          "stage": "framing",
+          "status": "covered",
+          "note": "workflow and framing modes"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "measured totals, captions"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "cutlist: 0 error(s), 0 warning(s), cutlist_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "cutlist-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (Forward-Future/scarlet, MIT, non-destructive cut-list contract; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "cutlist-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the output",
+        "hint": "caption at least half the output",
+        "guarantee": "totals"
+      }
+    ],
+    "waived": [],
+    "cutlist_ready": false,
+    "complete": true,
+    "cutlist_verified": true,
+    "facts": {
+      "segments": 3,
+      "sources": 2,
+      "frames": 360,
+      "output_duration_s": 12.0,
+      "render_seconds": 3.0,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "c208b96d42817b1ef24b227b9fbba0ff5bf97e27055cb5d4e6e0d4e65224b917"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "sources",
+        "segments",
+        "removed",
+        "incremental",
+        "framing",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "sources",
+          "status": "covered",
+          "note": "untouched, hashed sources"
+        },
+        {
+          "stage": "segments",
+          "status": "covered",
+          "note": "tiling, mapping, probes"
+        },
+        {
+          "stage": "removed",
+          "status": "covered",
+          "note": "classified removed seconds"
+        },
+        {
+          "stage": "incremental",
+          "status": "covered",
+          "note": "changed ranges only render"
+        },
+        {
+          "stage": "framing",
+          "status": "covered",
+          "note": "workflow and framing modes"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "measured totals, captions"
+        }
+      ]
+    },
+    "by_code": {
+      "cutlist-licence": 1,
+      "cutlist-caption-coverage": 1
+    },
+    "text": "cutlist: 2 error(s), 0 warning(s), cutlist_ready=False — BLOCKED\n[cutlist-licence] licence 'MIT' is not contract-only (Forward-Future/scarlet, MIT, non-destructive cut-list contract; house pattern contract-only, host outside, no code or text copied)\n[cutlist-caption-coverage] captions cover only 0% of the output"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "cutlist-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled row(s) ['s3']",
+        "hint": "label sources, segments and removals",
+        "guarantee": "segments"
+      }
+    ],
+    "waived": [],
+    "cutlist_ready": true,
+    "complete": true,
+    "cutlist_verified": true,
+    "facts": {
+      "segments": 3,
+      "sources": 2,
+      "frames": 360,
+      "output_duration_s": 12.0,
+      "render_seconds": 3.0,
+      "probes_passed": 3,
+      "ship_ready": true,
+      "sha256": "84acf2aa02560ef227138cb23bc6d97061f0dbfb72b5ca222db52c5c019b0f2e"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "sources",
+        "segments",
+        "removed",
+        "incremental",
+        "framing",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "sources",
+          "status": "covered",
+          "note": "untouched, hashed sources"
+        },
+        {
+          "stage": "segments",
+          "status": "covered",
+          "note": "tiling, mapping, probes"
+        },
+        {
+          "stage": "removed",
+          "status": "covered",
+          "note": "classified removed seconds"
+        },
+        {
+          "stage": "incremental",
+          "status": "covered",
+          "note": "changed ranges only render"
+        },
+        {
+          "stage": "framing",
+          "status": "covered",
+          "note": "workflow and framing modes"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "measured totals, captions"
+        }
+      ]
+    },
+    "by_code": {
+      "cutlist-unlabelled": 1
+    },
+    "text": "cutlist: 0 error(s), 1 warning(s), cutlist_ready=True — SHIPS\n[cutlist-unlabelled] unlabelled row(s) ['s3']"
+  },
+  "at_5": {
+    "t_s": 5.0,
+    "segment": "s2",
+    "source": "src1",
+    "source_t": 10.0,
+    "removed_before": "dead_air",
+    "removed_after": null,
+    "workflow": "talking_head",
+    "render_seconds": 3.0,
+    "caption": {
+      "word_index": 5,
+      "word": "tide"
+    },
+    "sha256": "11c1be5ad35ff17135da7729c093feddb7b94052148762435d136930bf337ae6"
+  }
+}

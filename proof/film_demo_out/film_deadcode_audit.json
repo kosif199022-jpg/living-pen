@@ -1,0 +1,15 @@
+{
+  "module": "film_check",
+  "source_chars": 5304530,
+  "source_lines": 130300,
+  "top_level_defs": 2786,
+  "private_defs": 1139,
+  "dead": [],
+  "dead_count": 0,
+  "dead_lines": 0,
+  "allowed_dead": [],
+  "stale_allow": [],
+  "duplicates": [],
+  "duplicate_count": 0,
+  "sha256": "2981c9de69722655a6a364b7d2c4d24c1e488beb9fb1cc0c79d5ac670840f264"
+}
