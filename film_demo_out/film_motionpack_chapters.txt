@@ -1,0 +1,5 @@
+# motionpack chapters: motionpack-demo
+0.000 bg Backdrop
+2.000 boat Boat path
+0.500 title Title
+6.000 glow Glow

@@ -1,0 +1,8 @@
+motionpack manifest: motionpack-demo
+composition: harbour-motion 1080x1920 deterministic True
+layers: 4 keyframes: 10 checkpoints: 2
+sha256: bfb9d4d0eea05a27941600991e1a49278a4a8f8311819d9c80c293da095fd446
+export web html e-web
+export data lottie e-lottie
+export reel mp4 e-mp4
+export loop gif e-gif

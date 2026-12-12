@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="300">
+<rect width="1100" height="300" fill="#181820"/>
+<rect x="150" y="40" width="610" height="30" fill="#343848"/>
+<rect x="150.0" y="43" width="610.0" height="24" fill="#35a58c"/>
+<text x="153.0" y="58" fill="#f0f0f5" font-size="11">bg</text>
+<rect x="251.7" y="43" width="406.7" height="24" fill="#35a58c"/>
+<text x="254.7" y="58" fill="#f0f0f5" font-size="11">boat</text>
+<rect x="175.4" y="43" width="279.6" height="24" fill="#35a58c"/>
+<text x="178.4" y="58" fill="#f0f0f5" font-size="11">title</text>
+<rect x="455.0" y="43" width="305.0" height="24" fill="#35a58c"/>
+<text x="458.0" y="58" fill="#f0f0f5" font-size="11">glow</text>
+<rect x="150" y="90" width="610" height="30" fill="#343848"/>
+<rect x="150.0" y="93" width="101.7" height="24" fill="#e9c46a"/>
+<text x="153.0" y="108" fill="#f0f0f5" font-size="11">The harbour </text>
+<rect x="251.7" y="93" width="101.7" height="24" fill="#e9c46a"/>
+<text x="254.7" y="108" fill="#f0f0f5" font-size="11">Boats drift </text>
+<rect x="353.3" y="93" width="101.7" height="24" fill="#e9c46a"/>
+<text x="356.3" y="108" fill="#f0f0f5" font-size="11">Light on wat</text>
+<rect x="455.0" y="93" width="101.7" height="24" fill="#e9c46a"/>
+<text x="458.0" y="108" fill="#f0f0f5" font-size="11">Morning tide</text>
+<rect x="556.7" y="93" width="101.7" height="24" fill="#e9c46a"/>
+<text x="559.7" y="108" fill="#f0f0f5" font-size="11">Sails catch </text>
+<rect x="658.3" y="93" width="101.7" height="24" fill="#e9c46a"/>
+<text x="661.3" y="108" fill="#f0f0f5" font-size="11">Day begins n</text>
+<rect x="150.0" y="143" width="3" height="24" fill="#78a0e6"/>
+<rect x="760.0" y="143" width="3" height="24" fill="#78a0e6"/>
+<rect x="251.7" y="143" width="3" height="24" fill="#78a0e6"/>
+<rect x="658.3" y="143" width="3" height="24" fill="#78a0e6"/>
+<rect x="455.0" y="143" width="3" height="24" fill="#78a0e6"/>
+<rect x="607.5" y="143" width="3" height="24" fill="#78a0e6"/>
+<rect x="175.4" y="143" width="3" height="24" fill="#78a0e6"/>
+<rect x="277.1" y="143" width="3" height="24" fill="#78a0e6"/>
+<rect x="175.4" y="143" width="3" height="24" fill="#78a0e6"/>
+<rect x="277.1" y="143" width="3" height="24" fill="#78a0e6"/>
+<text x="30" y="220" fill="#b4f0c8" font-size="13">motionpack motionpack-demo: 4 layers, 10 keyframes, 2 checkpoints, captions 100%</text>
+</svg>
