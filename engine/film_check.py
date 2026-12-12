@@ -5264,8 +5264,9 @@ def _gate_check(kind, article, evaluate, coverage, plan):
 def _gate_report(check, text, plan):
     """Shared body of every gate ``*_report``: the check result
     plus per-code finding counts and the one-line text.  Each
-    public report keeps its own name/docstring and delegates
-    here, so the counts/text wiring exists exactly once."""
+    public report is bound by ``_gate_report_fn`` below and
+    delegates here, so the counts/text wiring exists exactly
+    once."""
     result = check(plan)
     by_code = {}
     for f in result["findings"]:
@@ -5273,6 +5274,23 @@ def _gate_report(check, text, plan):
     result["by_code"] = by_code
     result["text"] = text(plan)
     return result
+
+
+def _gate_report_fn(kind, noun):
+    """Factory for the templated gate ``*_report`` wrappers
+    (audit run 192): each gate binds its kind/noun once and
+    gets the shared check + by-code counts + text, keeping
+    its own name and docstring.  The gate's check/text are
+    resolved by name at call time, exactly as the original
+    wrappers resolved them, so definition order is free."""
+    def report(plan):
+        return _gate_report(globals()[kind + "_check"],
+                            globals()[kind + "_text"], plan)
+    report.__name__ = kind + "_report"
+    report.__qualname__ = kind + "_report"
+    report.__doc__ = ("Gate result + per-code counts for one "
+                      + noun + ".")
+    return report
 
 
 def _gate_text(kind, check, plan):
@@ -5504,9 +5522,7 @@ def _gate_accepted(source):
 
 
 
-def checkin_report(plan):
-    """Gate result + per-code counts for one check-in plan."""
-    return _gate_report(checkin_check, checkin_text, plan)
+checkin_report = _gate_report_fn("checkin", "check-in plan")
 
 
 def checkin_text(plan):
@@ -5917,9 +5933,7 @@ def film_publish_gate_check(plan):
             "coverage": film_publish_gate_coverage()}
 
 
-def film_publish_gate_report(plan):
-    """Gate result + per-code counts for one publish-gate plan."""
-    return _gate_report(film_publish_gate_check, film_publish_gate_text, plan)
+film_publish_gate_report = _gate_report_fn("film_publish_gate", "publish-gate plan")
 
 
 def film_publish_gate_text(plan):
@@ -6283,9 +6297,7 @@ def motif_review_check(plan):
             "coverage": motif_review_coverage()}
 
 
-def motif_review_report(plan):
-    """Gate result + per-code counts for one motif-review plan."""
-    return _gate_report(motif_review_check, motif_review_text, plan)
+motif_review_report = _gate_report_fn("motif_review", "motif-review plan")
 
 
 def motif_review_text(plan):
@@ -6650,9 +6662,7 @@ def ship_gate_check(plan):
             "coverage": ship_gate_coverage()}
 
 
-def ship_gate_report(plan):
-    """Gate result + per-code counts for one ship-gate plan."""
-    return _gate_report(ship_gate_check, ship_gate_text, plan)
+ship_gate_report = _gate_report_fn("ship_gate", "ship-gate plan")
 
 
 def ship_gate_text(plan):
@@ -7144,9 +7154,7 @@ def export_check_check(plan):
             "coverage": export_check_coverage()}
 
 
-def export_check_report(plan):
-    """Gate result + per-code counts for one export-check plan."""
-    return _gate_report(export_check_check, export_check_text, plan)
+export_check_report = _gate_report_fn("export_check", "export-check plan")
 
 
 def export_check_text(plan):
@@ -7532,10 +7540,7 @@ def two_view_agreement_check(plan):
             "coverage": two_view_agreement_coverage()}
 
 
-def two_view_agreement_report(plan):
-    """Gate result + per-code counts for one two-view plan."""
-    return _gate_report(two_view_agreement_check,
-                        two_view_agreement_text, plan)
+two_view_agreement_report = _gate_report_fn("two_view_agreement", "two-view plan")
 
 
 def two_view_agreement_text(plan):
@@ -8026,9 +8031,7 @@ def style_kit_review_check(plan):
             "coverage": style_kit_review_coverage()}
 
 
-def style_kit_review_report(plan):
-    """Gate result + per-code counts for one style-kit plan."""
-    return _gate_report(style_kit_review_check, style_kit_review_text, plan)
+style_kit_review_report = _gate_report_fn("style_kit_review", "style-kit plan")
 
 
 def style_kit_review_text(plan):
@@ -8399,9 +8402,7 @@ def determinism_check(plan):
             "coverage": determinism_coverage()}
 
 
-def determinism_report(plan):
-    """Gate result + per-code counts for one determinism plan."""
-    return _gate_report(determinism_check, determinism_text, plan)
+determinism_report = _gate_report_fn("determinism", "determinism plan")
 
 
 determinism_text = _gate_text_fn("determinism", determinism_check)
@@ -8718,9 +8719,7 @@ def segment_sync_check(plan):
             "coverage": segment_sync_coverage()}
 
 
-def segment_sync_report(plan):
-    """Gate result + per-code counts for one segment-sync plan."""
-    return _gate_report(segment_sync_check, segment_sync_text, plan)
+segment_sync_report = _gate_report_fn("segment_sync", "segment-sync plan")
 
 
 segment_sync_text = _gate_text_fn("segment_sync", segment_sync_check)
@@ -9060,9 +9059,7 @@ def two_gate_approval_check(plan):
             "coverage": two_gate_approval_coverage()}
 
 
-def two_gate_approval_report(plan):
-    """Gate result + per-code counts for one two-gate plan."""
-    return _gate_report(two_gate_approval_check, two_gate_approval_text, plan)
+two_gate_approval_report = _gate_report_fn("two_gate_approval", "two-gate plan")
 
 
 def two_gate_approval_text(plan):
@@ -9500,9 +9497,7 @@ def seek_t_contract_check(plan):
             "coverage": seek_t_contract_coverage()}
 
 
-def seek_t_contract_report(plan):
-    """Gate result + per-code counts for one seek(t) plan."""
-    return _gate_report(seek_t_contract_check, seek_t_contract_text, plan)
+seek_t_contract_report = _gate_report_fn("seek_t_contract", "seek(t) plan")
 
 
 def seek_t_contract_text(plan):
@@ -9975,10 +9970,7 @@ def cartoon_timing_check(plan):
             "coverage": cartoon_timing_coverage()}
 
 
-def cartoon_timing_report(plan):
-    """Gate result + per-code counts for one cartoon-timing
-    plan."""
-    return _gate_report(cartoon_timing_check, cartoon_timing_text, plan)
+cartoon_timing_report = _gate_report_fn("cartoon_timing", "cartoon-timing\n    plan")
 
 
 cartoon_timing_text = _gate_text_fn("cartoon_timing", cartoon_timing_check)
@@ -10574,9 +10566,7 @@ def lip_sync_check(plan):
             "coverage": lip_sync_coverage()}
 
 
-def lip_sync_report(plan):
-    """Gate result + per-code counts for one lip-sync plan."""
-    return _gate_report(lip_sync_check, lip_sync_text, plan)
+lip_sync_report = _gate_report_fn("lip_sync", "lip-sync plan")
 
 
 lip_sync_text = _gate_text_fn("lip_sync", lip_sync_check)
@@ -11064,10 +11054,7 @@ def expression_sheet_check(plan):
             "coverage": expression_sheet_coverage()}
 
 
-def expression_sheet_report(plan):
-    """Gate result + per-code counts for one expression-sheet
-    plan."""
-    return _gate_report(expression_sheet_check, expression_sheet_text, plan)
+expression_sheet_report = _gate_report_fn("expression_sheet", "expression-sheet\n    plan")
 
 
 expression_sheet_text = _gate_text_fn("expression_sheet", expression_sheet_check)
@@ -11581,10 +11568,7 @@ def avatar_package_check(plan):
             "coverage": avatar_package_coverage()}
 
 
-def avatar_package_report(plan):
-    """Gate result + per-code counts for one avatar-package
-    plan."""
-    return _gate_report(avatar_package_check, avatar_package_text, plan)
+avatar_package_report = _gate_report_fn("avatar_package", "avatar-package\n    plan")
 
 
 avatar_package_text = _gate_text_fn("avatar_package", avatar_package_check)
@@ -12000,10 +11984,7 @@ def viseme_track_check(plan):
             "coverage": viseme_track_coverage()}
 
 
-def viseme_track_report(plan):
-    """Gate result + per-code counts for one viseme-track
-    plan."""
-    return _gate_report(viseme_track_check, viseme_track_text, plan)
+viseme_track_report = _gate_report_fn("viseme_track", "viseme-track\n    plan")
 
 
 viseme_track_text = _gate_text_fn("viseme_track", viseme_track_check)
@@ -12551,10 +12532,7 @@ def project_bible_check(plan):
             "coverage": project_bible_coverage()}
 
 
-def project_bible_report(plan):
-    """Gate result + per-code counts for one project-bible
-    plan."""
-    return _gate_report(project_bible_check, project_bible_text, plan)
+project_bible_report = _gate_report_fn("project_bible", "project-bible\n    plan")
 
 
 project_bible_text = _gate_text_fn("project_bible", project_bible_check)
@@ -12982,10 +12960,7 @@ def audio_health_check(plan):
             "coverage": audio_health_coverage()}
 
 
-def audio_health_report(plan):
-    """Gate result + per-code counts for one audio-health
-    plan."""
-    return _gate_report(audio_health_check, audio_health_text, plan)
+audio_health_report = _gate_report_fn("audio_health", "audio-health\n    plan")
 
 
 audio_health_text = _gate_text_fn("audio_health", audio_health_check)
@@ -13451,10 +13426,7 @@ def word_alignment_check(plan):
             "coverage": word_alignment_coverage()}
 
 
-def word_alignment_report(plan):
-    """Gate result + per-code counts for one word-alignment
-    plan."""
-    return _gate_report(word_alignment_check, word_alignment_text, plan)
+word_alignment_report = _gate_report_fn("word_alignment", "word-alignment\n    plan")
 
 
 word_alignment_text = _gate_text_fn("word_alignment", word_alignment_check)
@@ -13967,9 +13939,7 @@ def loudnorm_job_check(plan):
             "coverage": loudnorm_job_coverage()}
 
 
-def loudnorm_job_report(plan):
-    """Gate result + per-code counts for one loudnorm job."""
-    return _gate_report(loudnorm_job_check, loudnorm_job_text, plan)
+loudnorm_job_report = _gate_report_fn("loudnorm_job", "loudnorm job")
 
 
 loudnorm_job_text = _gate_text_fn("loudnorm_job", loudnorm_job_check)
@@ -14348,9 +14318,7 @@ def tiled_upscale_check(plan):
             "coverage": tiled_upscale_coverage()}
 
 
-def tiled_upscale_report(plan):
-    """Gate result + per-code counts for one upscale job."""
-    return _gate_report(tiled_upscale_check, tiled_upscale_text, plan)
+tiled_upscale_report = _gate_report_fn("tiled_upscale", "upscale job")
 
 
 tiled_upscale_text = _gate_text_fn("tiled_upscale", tiled_upscale_check)
@@ -14720,9 +14688,7 @@ def palette_check(plan):
                        palette_coverage, plan)
 
 
-def palette_report(plan):
-    """Gate result + per-code counts for one palette."""
-    return _gate_report(palette_check, palette_text, plan)
+palette_report = _gate_report_fn("palette", "palette")
 
 
 palette_text = _gate_text_fn("palette", palette_check)
@@ -15144,9 +15110,7 @@ def stitch_check(plan):
                        stitch_coverage, plan)
 
 
-def stitch_report(plan):
-    """Gate result + per-code counts for one stitch."""
-    return _gate_report(stitch_check, stitch_text, plan)
+stitch_report = _gate_report_fn("stitch", "stitch")
 
 
 stitch_text = _gate_text_fn("stitch", stitch_check)
@@ -15525,9 +15489,7 @@ def svg_export_check(plan):
                        svg_export_coverage, plan)
 
 
-def svg_export_report(plan):
-    """Gate result + per-code counts for one export."""
-    return _gate_report(svg_export_check, svg_export_text, plan)
+svg_export_report = _gate_report_fn("svg_export", "export")
 
 
 svg_export_text = _gate_text_fn("svg_export", svg_export_check)
@@ -15977,9 +15939,7 @@ def texture_atlas_check(plan):
                        texture_atlas_coverage, plan)
 
 
-def texture_atlas_report(plan):
-    """Gate result + per-code counts for one atlas."""
-    return _gate_report(texture_atlas_check, texture_atlas_text, plan)
+texture_atlas_report = _gate_report_fn("texture_atlas", "atlas")
 
 
 texture_atlas_text = _gate_text_fn("texture_atlas", texture_atlas_check)
@@ -16492,9 +16452,7 @@ def arap_check(plan):
                        arap_coverage, plan)
 
 
-def arap_report(plan):
-    """Gate result + per-code counts for one deformation."""
-    return _gate_report(arap_check, arap_text, plan)
+arap_report = _gate_report_fn("arap", "deformation")
 
 
 arap_text = _gate_text_fn("arap", arap_check)
@@ -16912,9 +16870,7 @@ def morph_check(plan):
                        morph_coverage, plan)
 
 
-def morph_report(plan):
-    """Gate result + per-code counts for one morph."""
-    return _gate_report(morph_check, morph_text, plan)
+morph_report = _gate_report_fn("morph", "morph")
 
 
 morph_text = _gate_text_fn("morph", morph_check)
@@ -17276,9 +17232,7 @@ def shot_sheet_check(plan):
                        shot_sheet_coverage, plan)
 
 
-def shot_sheet_report(plan):
-    """Gate result + per-code counts for one shot sheet."""
-    return _gate_report(shot_sheet_check, shot_sheet_text, plan)
+shot_sheet_report = _gate_report_fn("shot_sheet", "shot sheet")
 
 
 shot_sheet_text = _gate_text_fn("shot_sheet", shot_sheet_check)
@@ -17679,9 +17633,7 @@ def sprite_manifest_check(plan):
                        sprite_manifest_coverage, plan)
 
 
-def sprite_manifest_report(plan):
-    """Gate result + per-code counts for one manifest."""
-    return _gate_report(sprite_manifest_check, sprite_manifest_text, plan)
+sprite_manifest_report = _gate_report_fn("sprite_manifest", "manifest")
 
 
 sprite_manifest_text = _gate_text_fn("sprite_manifest", sprite_manifest_check)
@@ -18115,9 +18067,7 @@ def font_qa_check(plan):
                        font_qa_coverage, plan)
 
 
-def font_qa_report(plan):
-    """Gate result + per-code counts for one font QA job."""
-    return _gate_report(font_qa_check, font_qa_text, plan)
+font_qa_report = _gate_report_fn("font_qa", "font QA job")
 
 
 font_qa_text = _gate_text_fn("font_qa", font_qa_check)
@@ -18482,9 +18432,7 @@ def caption_qa_check(plan):
                        caption_qa_coverage, plan)
 
 
-def caption_qa_report(plan):
-    """Gate result + per-code counts for one caption QA job."""
-    return _gate_report(caption_qa_check, caption_qa_text, plan)
+caption_qa_report = _gate_report_fn("caption_qa", "caption QA job")
 
 
 caption_qa_text = _gate_text_fn("caption_qa", caption_qa_check)
@@ -18845,9 +18793,7 @@ def arabic_spell_check(plan):
                        arabic_spell_coverage, plan)
 
 
-def arabic_spell_report(plan):
-    """Gate result + per-code counts for one spelling job."""
-    return _gate_report(arabic_spell_check, arabic_spell_text, plan)
+arabic_spell_report = _gate_report_fn("arabic_spell", "spelling job")
 
 
 arabic_spell_text = _gate_text_fn("arabic_spell", arabic_spell_check)
@@ -19307,9 +19253,7 @@ def grade_lut_check(plan):
                        grade_lut_coverage, plan)
 
 
-def grade_lut_report(plan):
-    """Gate result + per-code counts for one LUT job."""
-    return _gate_report(grade_lut_check, grade_lut_text, plan)
+grade_lut_report = _gate_report_fn("grade_lut", "LUT job")
 
 
 grade_lut_text = _gate_text_fn("grade_lut", grade_lut_check)
@@ -19695,9 +19639,7 @@ def auto_grade_check(plan):
                        auto_grade_coverage, plan)
 
 
-def auto_grade_report(plan):
-    """Gate result + per-code counts for one correction job."""
-    return _gate_report(auto_grade_check, auto_grade_text, plan)
+auto_grade_report = _gate_report_fn("auto_grade", "correction job")
 
 
 auto_grade_text = _gate_text_fn("auto_grade", auto_grade_check)
@@ -20026,9 +19968,7 @@ def word_caption_check(plan):
                        word_caption_coverage, plan)
 
 
-def word_caption_report(plan):
-    """Gate result + per-code counts for one compile job."""
-    return _gate_report(word_caption_check, word_caption_text, plan)
+word_caption_report = _gate_report_fn("word_caption", "compile job")
 
 
 word_caption_text = _gate_text_fn("word_caption", word_caption_check)
@@ -20345,9 +20285,7 @@ def vad_check(plan):
                        vad_coverage, plan)
 
 
-def vad_report(plan):
-    """Gate result + per-code counts for one VAD job."""
-    return _gate_report(vad_check, vad_text, plan)
+vad_report = _gate_report_fn("vad", "VAD job")
 
 
 vad_text = _gate_text_fn("vad", vad_check)
@@ -20750,9 +20688,7 @@ def lyric_anchor_check(plan):
                        lyric_anchor_coverage, plan)
 
 
-def lyric_anchor_report(plan):
-    """Gate result + per-code counts for one alignment job."""
-    return _gate_report(lyric_anchor_check, lyric_anchor_text, plan)
+lyric_anchor_report = _gate_report_fn("lyric_anchor", "alignment job")
 
 
 lyric_anchor_text = _gate_text_fn("lyric_anchor", lyric_anchor_check)
@@ -21051,9 +20987,7 @@ def text_path_check(plan):
                        text_path_coverage, plan)
 
 
-def text_path_report(plan):
-    """Gate result + per-code counts for one layout job."""
-    return _gate_report(text_path_check, text_path_text, plan)
+text_path_report = _gate_report_fn("text_path", "layout job")
 
 
 text_path_text = _gate_text_fn("text_path", text_path_check)
@@ -21378,9 +21312,7 @@ def kinetic_text_check(plan):
                        kinetic_text_coverage, plan)
 
 
-def kinetic_text_report(plan):
-    """Gate result + per-code counts for one sampling job."""
-    return _gate_report(kinetic_text_check, kinetic_text_text, plan)
+kinetic_text_report = _gate_report_fn("kinetic_text", "sampling job")
 
 
 kinetic_text_text = _gate_text_fn("kinetic_text", kinetic_text_check)
@@ -21779,9 +21711,7 @@ def arabic_fold_check(plan):
                        arabic_fold_coverage, plan)
 
 
-def arabic_fold_report(plan):
-    """Gate result + per-code counts for one fold/search job."""
-    return _gate_report(arabic_fold_check, arabic_fold_text, plan)
+arabic_fold_report = _gate_report_fn("arabic_fold", "fold/search job")
 
 
 arabic_fold_text = _gate_text_fn("arabic_fold", arabic_fold_check)
@@ -22335,9 +22265,7 @@ def penfill_check(plan):
                        penfill_coverage, plan)
 
 
-def penfill_report(plan):
-    """Gate result + per-code counts for one hatch job."""
-    return _gate_report(penfill_check, penfill_text, plan)
+penfill_report = _gate_report_fn("penfill", "hatch job")
 
 
 penfill_text = _gate_text_fn("penfill", penfill_check)
@@ -22783,9 +22711,7 @@ def wordcaps_check(plan):
                        wordcaps_coverage, plan)
 
 
-def wordcaps_report(plan):
-    """Gate result + per-code counts for one caption job."""
-    return _gate_report(wordcaps_check, wordcaps_text, plan)
+wordcaps_report = _gate_report_fn("wordcaps", "caption job")
 
 
 wordcaps_text = _gate_text_fn("wordcaps", wordcaps_check)
@@ -23220,9 +23146,7 @@ def rawi_check(plan):
                        rawi_coverage, plan)
 
 
-def rawi_report(plan):
-    """Gate result + per-code counts for one speech job set."""
-    return _gate_report(rawi_check, rawi_text, plan)
+rawi_report = _gate_report_fn("rawi", "speech job set")
 
 
 rawi_text = _gate_text_fn("rawi", rawi_check)
@@ -23647,9 +23571,7 @@ def fontstack_check(plan):
                        fontstack_coverage, plan)
 
 
-def fontstack_report(plan):
-    """Gate result + per-code counts for one stack resolve."""
-    return _gate_report(fontstack_check, fontstack_text, plan)
+fontstack_report = _gate_report_fn("fontstack", "stack resolve")
 
 
 fontstack_text = _gate_text_fn("fontstack", fontstack_check)
@@ -24270,9 +24192,7 @@ def phoneme_check(plan):
                        phoneme_coverage, plan)
 
 
-def phoneme_report(plan):
-    """Gate result + per-code counts for one phoneme track."""
-    return _gate_report(phoneme_check, phoneme_text, plan)
+phoneme_report = _gate_report_fn("phoneme", "phoneme track")
 
 
 phoneme_text = _gate_text_fn("phoneme", phoneme_check)
@@ -24845,9 +24765,7 @@ def handtime_check(plan):
                        handtime_coverage, plan)
 
 
-def handtime_report(plan):
-    """Gate result + per-code counts for one retime merge."""
-    return _gate_report(handtime_check, handtime_text, plan)
+handtime_report = _gate_report_fn("handtime", "retime merge")
 
 
 handtime_text = _gate_text_fn("handtime", handtime_check)
@@ -25433,9 +25351,7 @@ def codeswitch_check(plan):
                        codeswitch_coverage, plan)
 
 
-def codeswitch_report(plan):
-    """Gate result + per-code counts for one mixed line."""
-    return _gate_report(codeswitch_check, codeswitch_text, plan)
+codeswitch_report = _gate_report_fn("codeswitch", "mixed line")
 
 
 codeswitch_text = _gate_text_fn("codeswitch", codeswitch_check)
@@ -25942,9 +25858,7 @@ def notation_check(plan):
                        notation_coverage, plan)
 
 
-def notation_report(plan):
-    """Gate result + per-code counts for one conversion."""
-    return _gate_report(notation_check, notation_text, plan)
+notation_report = _gate_report_fn("notation", "conversion")
 
 
 notation_text = _gate_text_fn("notation", notation_check)
@@ -26505,9 +26419,7 @@ def cueseg_check(plan):
                        cueseg_coverage, plan)
 
 
-def cueseg_report(plan):
-    """Gate result + per-code counts for one cut."""
-    return _gate_report(cueseg_check, cueseg_text, plan)
+cueseg_report = _gate_report_fn("cueseg", "cut")
 
 
 cueseg_text = _gate_text_fn("cueseg", cueseg_check)
@@ -26991,9 +26903,7 @@ def diactag_check(plan):
                        diactag_coverage, plan)
 
 
-def diactag_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(diactag_check, diactag_text, plan)
+diactag_report = _gate_report_fn("diactag", "job")
 
 
 diactag_text = _gate_text_fn("diactag", diactag_check)
@@ -27470,9 +27380,7 @@ def avsync_check(plan):
                        avsync_coverage, plan)
 
 
-def avsync_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(avsync_check, avsync_text, plan)
+avsync_report = _gate_report_fn("avsync", "job")
 
 
 avsync_text = _gate_text_fn("avsync", avsync_check)
@@ -27890,9 +27798,7 @@ def foldkey_check(plan):
                        foldkey_coverage, plan)
 
 
-def foldkey_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(foldkey_check, foldkey_text, plan)
+foldkey_report = _gate_report_fn("foldkey", "job")
 
 
 foldkey_text = _gate_text_fn("foldkey", foldkey_check)
@@ -28427,9 +28333,7 @@ def shapeoracle_check(plan):
                        shapeoracle_coverage, plan)
 
 
-def shapeoracle_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(shapeoracle_check, shapeoracle_text, plan)
+shapeoracle_report = _gate_report_fn("shapeoracle", "job")
 
 
 shapeoracle_text = _gate_text_fn("shapeoracle", shapeoracle_check)
@@ -28922,9 +28826,7 @@ def doodla_check(plan):
                        doodla_coverage, plan)
 
 
-def doodla_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(doodla_check, doodla_text, plan)
+doodla_report = _gate_report_fn("doodla", "job")
 
 
 doodla_text = _gate_text_fn("doodla", doodla_check)
@@ -29415,9 +29317,7 @@ def retake_check(plan):
                        retake_coverage, plan)
 
 
-def retake_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(retake_check, retake_text, plan)
+retake_report = _gate_report_fn("retake", "job")
 
 
 retake_text = _gate_text_fn("retake", retake_check)
@@ -30008,9 +29908,7 @@ def glyphmorph_check(plan):
                        glyphmorph_coverage, plan)
 
 
-def glyphmorph_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(glyphmorph_check, glyphmorph_text, plan)
+glyphmorph_report = _gate_report_fn("glyphmorph", "job")
 
 
 glyphmorph_text = _gate_text_fn("glyphmorph", glyphmorph_check)
@@ -30616,9 +30514,7 @@ def strokeir_check(plan):
                        strokeir_coverage, plan)
 
 
-def strokeir_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(strokeir_check, strokeir_text, plan)
+strokeir_report = _gate_report_fn("strokeir", "job")
 
 
 strokeir_text = _gate_text_fn("strokeir", strokeir_check)
@@ -31222,9 +31118,7 @@ def keylib_check(plan):
                        keylib_coverage, plan)
 
 
-def keylib_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(keylib_check, keylib_text, plan)
+keylib_report = _gate_report_fn("keylib", "job")
 
 
 keylib_text = _gate_text_fn("keylib", keylib_check)
@@ -31726,9 +31620,7 @@ def fusealign_check(plan):
                        fusealign_coverage, plan)
 
 
-def fusealign_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(fusealign_check, fusealign_text, plan)
+fusealign_report = _gate_report_fn("fusealign", "job")
 
 
 fusealign_text = _gate_text_fn("fusealign", fusealign_check)
@@ -32218,9 +32110,7 @@ def darija_check(plan):
                        darija_coverage, plan)
 
 
-def darija_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(darija_check, darija_text, plan)
+darija_report = _gate_report_fn("darija", "job")
 
 
 darija_text = _gate_text_fn("darija", darija_check)
@@ -32690,9 +32580,7 @@ def snapwords_check(plan):
                        snapwords_coverage, plan)
 
 
-def snapwords_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(snapwords_check, snapwords_text, plan)
+snapwords_report = _gate_report_fn("snapwords", "job")
 
 
 snapwords_text = _gate_text_fn("snapwords", snapwords_check)
@@ -33144,9 +33032,7 @@ def pgrid_check(plan):
                        pgrid_coverage, plan)
 
 
-def pgrid_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(pgrid_check, pgrid_text, plan)
+pgrid_report = _gate_report_fn("pgrid", "job")
 
 
 pgrid_text = _gate_text_fn("pgrid", pgrid_check)
@@ -33750,9 +33636,7 @@ def subalign_check(plan):
                        subalign_coverage, plan)
 
 
-def subalign_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(subalign_check, subalign_text, plan)
+subalign_report = _gate_report_fn("subalign", "job")
 
 
 subalign_text = _gate_text_fn("subalign", subalign_check)
@@ -34329,9 +34213,7 @@ def phonepost_check(plan):
                        phonepost_coverage, plan)
 
 
-def phonepost_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(phonepost_check, phonepost_text, plan)
+phonepost_report = _gate_report_fn("phonepost", "job")
 
 
 phonepost_text = _gate_text_fn("phonepost", phonepost_check)
@@ -34811,9 +34693,7 @@ def g2p_check(plan):
                        g2p_coverage, plan)
 
 
-def g2p_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(g2p_check, g2p_text, plan)
+g2p_report = _gate_report_fn("g2p", "job")
 
 
 g2p_text = _gate_text_fn("g2p", g2p_check)
@@ -35323,9 +35203,7 @@ def ctc_check(plan):
                        ctc_coverage, plan)
 
 
-def ctc_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(ctc_check, ctc_text, plan)
+ctc_report = _gate_report_fn("ctc", "job")
 
 
 ctc_text = _gate_text_fn("ctc", ctc_check)
@@ -35914,9 +35792,7 @@ def jais_check(plan):
                        jais_coverage, plan)
 
 
-def jais_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(jais_check, jais_text, plan)
+jais_report = _gate_report_fn("jais", "job")
 
 
 jais_text = _gate_text_fn("jais", jais_check)
@@ -36500,9 +36376,7 @@ def cohere_check(plan):
                        cohere_coverage, plan)
 
 
-def cohere_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(cohere_check, cohere_text, plan)
+cohere_report = _gate_report_fn("cohere", "job")
 
 
 cohere_text = _gate_text_fn("cohere", cohere_check)
@@ -36818,9 +36692,7 @@ def deadcode_check(plan):
                        deadcode_coverage, plan)
 
 
-def deadcode_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(deadcode_check, deadcode_text, plan)
+deadcode_report = _gate_report_fn("deadcode", "job")
 
 
 deadcode_text = _gate_text_fn("deadcode", deadcode_check)
@@ -37254,9 +37126,7 @@ def tinyvoca_check(plan):
                        tinyvoca_coverage, plan)
 
 
-def tinyvoca_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(tinyvoca_check, tinyvoca_text, plan)
+tinyvoca_report = _gate_report_fn("tinyvoca", "job")
 
 
 tinyvoca_text = _gate_text_fn("tinyvoca", tinyvoca_check)
@@ -37817,9 +37687,7 @@ def metro_check(plan):
                        metro_coverage, plan)
 
 
-def metro_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(metro_check, metro_text, plan)
+metro_report = _gate_report_fn("metro", "job")
 
 
 metro_text = _gate_text_fn("metro", metro_check)
@@ -38457,9 +38325,7 @@ def egwhisper_check(plan):
                        egwhisper_coverage, plan)
 
 
-def egwhisper_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(egwhisper_check, egwhisper_text, plan)
+egwhisper_report = _gate_report_fn("egwhisper", "job")
 
 
 egwhisper_text = _gate_text_fn("egwhisper", egwhisper_check)
@@ -38927,9 +38793,7 @@ def inklayer_check(plan):
                        inklayer_coverage, plan)
 
 
-def inklayer_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(inklayer_check, inklayer_text, plan)
+inklayer_report = _gate_report_fn("inklayer", "job")
 
 
 inklayer_text = _gate_text_fn("inklayer", inklayer_check)
@@ -39595,9 +39459,7 @@ def cosprite_check(plan):
                        cosprite_coverage, plan)
 
 
-def cosprite_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(cosprite_check, cosprite_text, plan)
+cosprite_report = _gate_report_fn("cosprite", "job")
 
 
 cosprite_text = _gate_text_fn("cosprite", cosprite_check)
@@ -40184,9 +40046,7 @@ def paintback_check(plan):
                        paintback_coverage, plan)
 
 
-def paintback_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(paintback_check, paintback_text, plan)
+paintback_report = _gate_report_fn("paintback", "job")
 
 
 paintback_text = _gate_text_fn("paintback", paintback_check)
@@ -40991,9 +40851,7 @@ def brushstudio_check(plan):
                        brushstudio_coverage, plan)
 
 
-def brushstudio_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(brushstudio_check, brushstudio_text, plan)
+brushstudio_report = _gate_report_fn("brushstudio", "job")
 
 
 brushstudio_text = _gate_text_fn("brushstudio", brushstudio_check)
@@ -41585,9 +41443,7 @@ def poseguide_check(plan):
                        poseguide_coverage, plan)
 
 
-def poseguide_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(poseguide_check, poseguide_text, plan)
+poseguide_report = _gate_report_fn("poseguide", "job")
 
 
 poseguide_text = _gate_text_fn("poseguide", poseguide_check)
@@ -42311,9 +42167,7 @@ def scatter_check(plan):
                        scatter_coverage, plan)
 
 
-def scatter_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(scatter_check, scatter_text, plan)
+scatter_report = _gate_report_fn("scatter", "job")
 
 
 scatter_text = _gate_text_fn("scatter", scatter_check)
@@ -42819,9 +42673,7 @@ def feedback_check(plan):
                        feedback_coverage, plan)
 
 
-def feedback_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(feedback_check, feedback_text, plan)
+feedback_report = _gate_report_fn("feedback", "job")
 
 
 feedback_text = _gate_text_fn("feedback", feedback_check)
@@ -43334,9 +43186,7 @@ def particles_check(plan):
                        particles_coverage, plan)
 
 
-def particles_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(particles_check, particles_text, plan)
+particles_report = _gate_report_fn("particles", "job")
 
 
 particles_text = _gate_text_fn("particles", particles_check)
@@ -43806,9 +43656,7 @@ def snaplook_check(plan):
                        snaplook_coverage, plan)
 
 
-def snaplook_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(snaplook_check, snaplook_text, plan)
+snaplook_report = _gate_report_fn("snaplook", "job")
 
 
 snaplook_text = _gate_text_fn("snaplook", snaplook_check)
@@ -44407,9 +44255,7 @@ def readback_check(plan):
                        readback_coverage, plan)
 
 
-def readback_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(readback_check, readback_text, plan)
+readback_report = _gate_report_fn("readback", "job")
 
 
 readback_text = _gate_text_fn("readback", readback_check)
@@ -45002,10 +44848,7 @@ def gridinspect_check(plan):
                        gridinspect_coverage, plan)
 
 
-def gridinspect_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(gridinspect_check,
-                        gridinspect_text, plan)
+gridinspect_report = _gate_report_fn("gridinspect", "job")
 
 
 gridinspect_text = _gate_text_fn("gridinspect", gridinspect_check)
@@ -45526,10 +45369,7 @@ def flowdesc_check(plan):
                        flowdesc_coverage, plan)
 
 
-def flowdesc_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(flowdesc_check,
-                        flowdesc_text, plan)
+flowdesc_report = _gate_report_fn("flowdesc", "job")
 
 
 flowdesc_text = _gate_text_fn("flowdesc", flowdesc_check)
@@ -46114,10 +45954,7 @@ def coordgrid_check(plan):
                        coordgrid_coverage, plan)
 
 
-def coordgrid_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(coordgrid_check,
-                        coordgrid_text, plan)
+coordgrid_report = _gate_report_fn("coordgrid", "job")
 
 
 coordgrid_text = _gate_text_fn("coordgrid", coordgrid_check)
@@ -46553,10 +46390,7 @@ def algostory_check(plan):
                        algostory_coverage, plan)
 
 
-def algostory_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(algostory_check,
-                        algostory_text, plan)
+algostory_report = _gate_report_fn("algostory", "job")
 
 
 algostory_text = _gate_text_fn("algostory", algostory_check)
@@ -47040,10 +46874,7 @@ def liveboard_check(plan):
                        liveboard_coverage, plan)
 
 
-def liveboard_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(liveboard_check,
-                        liveboard_text, plan)
+liveboard_report = _gate_report_fn("liveboard", "job")
 
 
 liveboard_text = _gate_text_fn("liveboard", liveboard_check)
@@ -47622,10 +47453,7 @@ def vertfilm_check(plan):
                        vertfilm_coverage, plan)
 
 
-def vertfilm_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(vertfilm_check,
-                        vertfilm_text, plan)
+vertfilm_report = _gate_report_fn("vertfilm", "job")
 
 
 vertfilm_text = _gate_text_fn("vertfilm", vertfilm_check)
@@ -48240,10 +48068,7 @@ def demostudio_check(plan):
                        demostudio_coverage, plan)
 
 
-def demostudio_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(demostudio_check,
-                        demostudio_text, plan)
+demostudio_report = _gate_report_fn("demostudio", "job")
 
 
 demostudio_text = _gate_text_fn("demostudio", demostudio_check)
@@ -48862,10 +48687,7 @@ def animatic_check(plan):
                        animatic_coverage, plan)
 
 
-def animatic_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(animatic_check,
-                        animatic_text, plan)
+animatic_report = _gate_report_fn("animatic", "job")
 
 
 animatic_text = _gate_text_fn("animatic", animatic_check)
@@ -49496,9 +49318,7 @@ def aidemo_check(plan):
                        aidemo_coverage, plan)
 
 
-def aidemo_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(aidemo_check, aidemo_text, plan)
+aidemo_report = _gate_report_fn("aidemo", "job")
 
 
 aidemo_text = _gate_text_fn("aidemo", aidemo_check)
@@ -50125,10 +49945,7 @@ def demoreel_check(plan):
                        demoreel_coverage, plan)
 
 
-def demoreel_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(demoreel_check,
-                        demoreel_text, plan)
+demoreel_report = _gate_report_fn("demoreel", "job")
 
 
 demoreel_text = _gate_text_fn("demoreel", demoreel_check)
@@ -50763,10 +50580,7 @@ def autokast_check(plan):
                        autokast_coverage, plan)
 
 
-def autokast_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(autokast_check,
-                        autokast_text, plan)
+autokast_report = _gate_report_fn("autokast", "job")
 
 
 autokast_text = _gate_text_fn("autokast", autokast_check)
@@ -51666,10 +51480,7 @@ def openscreen_check(plan):
                        openscreen_coverage, plan)
 
 
-def openscreen_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(openscreen_check,
-                        openscreen_text, plan)
+openscreen_report = _gate_report_fn("openscreen", "job")
 
 
 openscreen_text = _gate_text_fn("openscreen", openscreen_check)
@@ -52559,10 +52370,7 @@ def recordly_check(plan):
                        recordly_coverage, plan)
 
 
-def recordly_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(recordly_check,
-                        recordly_text, plan)
+recordly_report = _gate_report_fn("recordly", "job")
 
 
 recordly_text = _gate_text_fn("recordly", recordly_check)
@@ -53409,10 +53217,7 @@ def focuszone_check(plan):
                        focuszone_coverage, plan)
 
 
-def focuszone_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(focuszone_check,
-                        focuszone_text, plan)
+focuszone_report = _gate_report_fn("focuszone", "job")
 
 
 focuszone_text = _gate_text_fn("focuszone", focuszone_check)
@@ -54231,10 +54036,7 @@ def springcam_check(plan):
                        springcam_coverage, plan)
 
 
-def springcam_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(springcam_check,
-                        springcam_text, plan)
+springcam_report = _gate_report_fn("springcam", "job")
 
 
 springcam_text = _gate_text_fn("springcam", springcam_check)
@@ -54972,10 +54774,7 @@ def tracklay_check(plan):
                        tracklay_coverage, plan)
 
 
-def tracklay_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(tracklay_check,
-                        tracklay_text, plan)
+tracklay_report = _gate_report_fn("tracklay", "job")
 
 
 tracklay_text = _gate_text_fn("tracklay", tracklay_check)
@@ -55708,10 +55507,7 @@ def caretzoom_check(plan):
                        caretzoom_coverage, plan)
 
 
-def caretzoom_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(caretzoom_check,
-                        caretzoom_text, plan)
+caretzoom_report = _gate_report_fn("caretzoom", "job")
 
 
 caretzoom_text = _gate_text_fn("caretzoom", caretzoom_check)
@@ -56526,10 +56322,7 @@ def elemzoom_check(plan):
                        elemzoom_coverage, plan)
 
 
-def elemzoom_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(elemzoom_check,
-                        elemzoom_text, plan)
+elemzoom_report = _gate_report_fn("elemzoom", "job")
 
 
 elemzoom_text = _gate_text_fn("elemzoom", elemzoom_check)
@@ -57444,10 +57237,7 @@ def settlezoom_check(plan):
                        settlezoom_coverage, plan)
 
 
-def settlezoom_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(settlezoom_check,
-                        settlezoom_text, plan)
+settlezoom_report = _gate_report_fn("settlezoom", "job")
 
 
 settlezoom_text = _gate_text_fn("settlezoom", settlezoom_check)
@@ -58467,10 +58257,7 @@ def clickblock_check(plan):
                        clickblock_coverage, plan)
 
 
-def clickblock_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(clickblock_check,
-                        clickblock_text, plan)
+clickblock_report = _gate_report_fn("clickblock", "job")
 
 
 clickblock_text = _gate_text_fn("clickblock", clickblock_check)
@@ -59224,10 +59011,7 @@ def springseg_check(plan):
                        springseg_coverage, plan)
 
 
-def springseg_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(springseg_check,
-                        springseg_text, plan)
+springseg_report = _gate_report_fn("springseg", "job")
 
 
 springseg_text = _gate_text_fn("springseg", springseg_check)
@@ -59957,10 +59741,7 @@ def activeregion_check(plan):
                        activeregion_coverage, plan)
 
 
-def activeregion_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(activeregion_check,
-                        activeregion_text, plan)
+activeregion_report = _gate_report_fn("activeregion", "job")
 
 
 activeregion_text = _gate_text_fn("activeregion", activeregion_check)
@@ -60732,10 +60513,7 @@ def edgesettle_check(plan):
                        edgesettle_coverage, plan)
 
 
-def edgesettle_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(edgesettle_check,
-                        edgesettle_text, plan)
+edgesettle_report = _gate_report_fn("edgesettle", "job")
 
 
 edgesettle_text = _gate_text_fn("edgesettle", edgesettle_check)
@@ -61581,10 +61359,7 @@ def a11ytarget_check(plan):
                        a11ytarget_coverage, plan)
 
 
-def a11ytarget_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(a11ytarget_check,
-                        a11ytarget_text, plan)
+a11ytarget_report = _gate_report_fn("a11ytarget", "job")
 
 
 a11ytarget_text = _gate_text_fn("a11ytarget", a11ytarget_check)
@@ -62390,10 +62165,7 @@ def camkey_check(plan):
                        camkey_coverage, plan)
 
 
-def camkey_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(camkey_check,
-                        camkey_text, plan)
+camkey_report = _gate_report_fn("camkey", "job")
 
 
 camkey_text = _gate_text_fn("camkey", camkey_check)
@@ -63125,10 +62897,7 @@ def lookspring_check(plan):
                        lookspring_coverage, plan)
 
 
-def lookspring_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(lookspring_check,
-                        lookspring_text, plan)
+lookspring_report = _gate_report_fn("lookspring", "job")
 
 
 lookspring_text = _gate_text_fn("lookspring", lookspring_check)
@@ -64118,10 +63887,7 @@ def clickcluster_check(plan):
                        clickcluster_coverage, plan)
 
 
-def clickcluster_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(clickcluster_check,
-                        clickcluster_text, plan)
+clickcluster_report = _gate_report_fn("clickcluster", "job")
 
 
 clickcluster_text = _gate_text_fn("clickcluster", clickcluster_check)
@@ -65146,10 +64912,7 @@ def suggestzoom_check(plan):
                        suggestzoom_coverage, plan)
 
 
-def suggestzoom_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(suggestzoom_check,
-                        suggestzoom_text, plan)
+suggestzoom_report = _gate_report_fn("suggestzoom", "job")
 
 
 suggestzoom_text = _gate_text_fn("suggestzoom", suggestzoom_check)
@@ -65921,10 +65684,7 @@ def winfollow_check(plan):
                        winfollow_coverage, plan)
 
 
-def winfollow_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(winfollow_check,
-                        winfollow_text, plan)
+winfollow_report = _gate_report_fn("winfollow", "job")
 
 
 winfollow_text = _gate_text_fn("winfollow", winfollow_check)
@@ -66814,10 +66574,7 @@ def silencecut_check(plan):
                        silencecut_coverage, plan)
 
 
-def silencecut_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(silencecut_check,
-                        silencecut_text, plan)
+silencecut_report = _gate_report_fn("silencecut", "job")
 
 
 silencecut_text = _gate_text_fn("silencecut", silencecut_check)
@@ -67805,10 +67562,7 @@ def talkingcut_check(plan):
                        talkingcut_coverage, plan)
 
 
-def talkingcut_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(talkingcut_check,
-                        talkingcut_text, plan)
+talkingcut_report = _gate_report_fn("talkingcut", "job")
 
 
 talkingcut_text = _gate_text_fn("talkingcut", talkingcut_check)
@@ -68791,10 +68545,7 @@ def undostack_check(plan):
                        undostack_coverage, plan)
 
 
-def undostack_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(undostack_check,
-                        undostack_text, plan)
+undostack_report = _gate_report_fn("undostack", "job")
 
 
 undostack_text = _gate_text_fn("undostack", undostack_check)
@@ -69609,10 +69360,7 @@ def cursorloop_check(plan):
                        cursorloop_coverage, plan)
 
 
-def cursorloop_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(cursorloop_check,
-                        cursorloop_text, plan)
+cursorloop_report = _gate_report_fn("cursorloop", "job")
 
 
 cursorloop_text = _gate_text_fn("cursorloop", cursorloop_check)
@@ -70358,10 +70106,7 @@ def textzoom_check(plan):
                        textzoom_coverage, plan)
 
 
-def textzoom_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(textzoom_check,
-                        textzoom_text, plan)
+textzoom_report = _gate_report_fn("textzoom", "job")
 
 
 textzoom_text = _gate_text_fn("textzoom", textzoom_check)
@@ -71158,10 +70903,7 @@ def inkstudio_check(plan):
                        inkstudio_coverage, plan)
 
 
-def inkstudio_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(inkstudio_check,
-                        inkstudio_text, plan)
+inkstudio_report = _gate_report_fn("inkstudio", "job")
 
 
 inkstudio_text = _gate_text_fn("inkstudio", inkstudio_check)
@@ -72035,10 +71777,7 @@ def tooncraft_check(plan):
                        tooncraft_coverage, plan)
 
 
-def tooncraft_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(tooncraft_check,
-                        tooncraft_text, plan)
+tooncraft_report = _gate_report_fn("tooncraft", "job")
 
 
 tooncraft_text = _gate_text_fn("tooncraft", tooncraft_check)
@@ -73041,10 +72780,7 @@ def subdub_check(plan):
                        subdub_coverage, plan)
 
 
-def subdub_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(subdub_check,
-                        subdub_text, plan)
+subdub_report = _gate_report_fn("subdub", "job")
 
 
 subdub_text = _gate_text_fn("subdub", subdub_check)
@@ -74054,10 +73790,7 @@ def bisub_check(plan):
                        bisub_coverage, plan)
 
 
-def bisub_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(bisub_check,
-                        bisub_text, plan)
+bisub_report = _gate_report_fn("bisub", "job")
 
 
 bisub_text = _gate_text_fn("bisub", bisub_check)
@@ -74885,10 +74618,7 @@ def narrsync_check(plan):
                        narrsync_coverage, plan)
 
 
-def narrsync_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(narrsync_check,
-                        narrsync_text, plan)
+narrsync_report = _gate_report_fn("narrsync", "job")
 
 
 narrsync_text = _gate_text_fn("narrsync", narrsync_check)
@@ -75755,10 +75485,7 @@ def voiceprof_check(plan):
                        voiceprof_coverage, plan)
 
 
-def voiceprof_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(voiceprof_check, voiceprof_text,
-                        plan)
+voiceprof_report = _gate_report_fn("voiceprof", "job")
 
 
 voiceprof_text = _gate_text_fn("voiceprof", voiceprof_check)
@@ -76704,10 +76431,7 @@ def wordsync_check(plan):
                        wordsync_coverage, plan)
 
 
-def wordsync_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(wordsync_check, wordsync_text,
-                        plan)
+wordsync_report = _gate_report_fn("wordsync", "job")
 
 
 wordsync_text = _gate_text_fn("wordsync", wordsync_check)
@@ -77776,10 +77500,7 @@ def vecavatar_check(plan):
                        vecavatar_coverage, plan)
 
 
-def vecavatar_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(vecavatar_check, vecavatar_text,
-                        plan)
+vecavatar_report = _gate_report_fn("vecavatar", "job")
 
 
 vecavatar_text = _gate_text_fn("vecavatar", vecavatar_check)
@@ -78581,10 +78302,7 @@ def framecap_check(plan):
                        framecap_coverage, plan)
 
 
-def framecap_report(plan):
-    """Gate result + per-code counts for one job."""
-    return _gate_report(framecap_check, framecap_text,
-                        plan)
+framecap_report = _gate_report_fn("framecap", "job")
 
 
 framecap_text = _gate_text_fn("framecap", framecap_check)
@@ -79518,10 +79236,7 @@ def layerforge_check(plan):
                        layerforge_coverage, plan)
 
 
-def layerforge_report(plan):
-    """Gate result + per-code counts for one stack."""
-    return _gate_report(layerforge_check, layerforge_text,
-                        plan)
+layerforge_report = _gate_report_fn("layerforge", "stack")
 
 
 layerforge_text = _gate_text_fn("layerforge", layerforge_check)
@@ -80368,10 +80083,7 @@ def pixvec_check(plan):
                        pixvec_coverage, plan)
 
 
-def pixvec_report(plan):
-    """Gate result + per-code counts for one stack."""
-    return _gate_report(pixvec_check, pixvec_text,
-                        plan)
+pixvec_report = _gate_report_fn("pixvec", "stack")
 
 
 pixvec_text = _gate_text_fn("pixvec", pixvec_check)
@@ -81062,10 +80774,7 @@ def cinedeck_check(plan):
                        cinedeck_coverage, plan)
 
 
-def cinedeck_report(plan):
-    """Gate result + per-code counts for one deck."""
-    return _gate_report(cinedeck_check, cinedeck_text,
-                        plan)
+cinedeck_report = _gate_report_fn("cinedeck", "deck")
 
 
 cinedeck_text = _gate_text_fn("cinedeck", cinedeck_check)
@@ -81933,10 +81642,7 @@ def gridforge_check(plan):
                        gridforge_coverage, plan)
 
 
-def gridforge_report(plan):
-    """Gate result + per-code counts for one sprite set."""
-    return _gate_report(gridforge_check, gridforge_text,
-                        plan)
+gridforge_report = _gate_report_fn("gridforge", "sprite set")
 
 
 gridforge_text = _gate_text_fn("gridforge", gridforge_check)
@@ -82716,10 +82422,7 @@ def pincel_check(plan):
                        pincel_coverage, plan)
 
 
-def pincel_report(plan):
-    """Gate result + per-code counts for one schedule."""
-    return _gate_report(pincel_check, pincel_text,
-                        plan)
+pincel_report = _gate_report_fn("pincel", "schedule")
 
 
 pincel_text = _gate_text_fn("pincel", pincel_check)
@@ -83645,10 +83348,7 @@ def storycanvas_check(plan):
                        storycanvas_coverage, plan)
 
 
-def storycanvas_report(plan):
-    """Gate result + per-code counts for one canvas."""
-    return _gate_report(storycanvas_check,
-                        storycanvas_text, plan)
+storycanvas_report = _gate_report_fn("storycanvas", "canvas")
 
 
 storycanvas_text = _gate_text_fn("storycanvas", storycanvas_check)
@@ -84618,10 +84318,7 @@ def spookygroup_check(plan):
                        spookygroup_coverage, plan)
 
 
-def spookygroup_report(plan):
-    """Gate result + per-code counts for one rig."""
-    return _gate_report(spookygroup_check,
-                        spookygroup_text, plan)
+spookygroup_report = _gate_report_fn("spookygroup", "rig")
 
 
 spookygroup_text = _gate_text_fn("spookygroup", spookygroup_check)
@@ -85492,10 +85189,7 @@ def onianvil_check(plan):
                        onianvil_coverage, plan)
 
 
-def onianvil_report(plan):
-    """Gate result + per-code counts for one import."""
-    return _gate_report(onianvil_check,
-                        onianvil_text, plan)
+onianvil_report = _gate_report_fn("onianvil", "import")
 
 
 onianvil_text = _gate_text_fn("onianvil", onianvil_check)
@@ -86637,10 +86331,7 @@ def lensblock_check(plan):
                        lensblock_coverage, plan)
 
 
-def lensblock_report(plan):
-    """Gate result + per-code counts for one previs."""
-    return _gate_report(lensblock_check,
-                        lensblock_text, plan)
+lensblock_report = _gate_report_fn("lensblock", "previs")
 
 
 lensblock_text = _gate_text_fn("lensblock", lensblock_check)
@@ -87998,10 +87689,7 @@ def blockout_check(plan):
                        blockout_coverage, plan)
 
 
-def blockout_report(plan):
-    """Gate result + per-code counts for one blocking."""
-    return _gate_report(blockout_check,
-                        blockout_text, plan)
+blockout_report = _gate_report_fn("blockout", "blocking")
 
 
 blockout_text = _gate_text_fn("blockout", blockout_check)
@@ -89157,10 +88845,7 @@ def bonedry_check(plan):
                        bonedry_coverage, plan)
 
 
-def bonedry_report(plan):
-    """Gate result + per-code counts for one rig."""
-    return _gate_report(bonedry_check,
-                        bonedry_text, plan)
+bonedry_report = _gate_report_fn("bonedry", "rig")
 
 
 bonedry_text = _gate_text_fn("bonedry", bonedry_check)
@@ -90001,10 +89686,7 @@ def claudepxl_check(plan):
                        claudepxl_coverage, plan)
 
 
-def claudepxl_report(plan):
-    """Gate result + per-code counts for one program."""
-    return _gate_report(claudepxl_check,
-                        claudepxl_text, plan)
+claudepxl_report = _gate_report_fn("claudepxl", "program")
 
 
 claudepxl_text = _gate_text_fn("claudepxl", claudepxl_check)
@@ -91143,10 +90825,7 @@ def blockingroom_check(plan):
                        blockingroom_coverage, plan)
 
 
-def blockingroom_report(plan):
-    """Gate result + per-code counts for one room."""
-    return _gate_report(blockingroom_check,
-                        blockingroom_text, plan)
+blockingroom_report = _gate_report_fn("blockingroom", "room")
 
 
 blockingroom_text = _gate_text_fn("blockingroom", blockingroom_check)
@@ -92521,10 +92200,7 @@ def camdirector_check(plan):
                        camdirector_coverage, plan)
 
 
-def camdirector_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(camdirector_check,
-                        camdirector_text, plan)
+camdirector_report = _gate_report_fn("camdirector", "piece")
 
 
 camdirector_text = _gate_text_fn("camdirector", camdirector_check)
@@ -93528,10 +93204,7 @@ def foleychamber_check(plan):
                        foleychamber_coverage, plan)
 
 
-def foleychamber_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(foleychamber_check,
-                        foleychamber_text, plan)
+foleychamber_report = _gate_report_fn("foleychamber", "piece")
 
 
 foleychamber_text = _gate_text_fn("foleychamber", foleychamber_check)
@@ -94582,10 +94255,7 @@ def stripboard_check(plan):
                        stripboard_coverage, plan)
 
 
-def stripboard_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(stripboard_check,
-                        stripboard_text, plan)
+stripboard_report = _gate_report_fn("stripboard", "piece")
 
 
 stripboard_text = _gate_text_fn("stripboard", stripboard_check)
@@ -95517,10 +95187,7 @@ def reelcue_check(plan):
                        reelcue_coverage, plan)
 
 
-def reelcue_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(reelcue_check,
-                        reelcue_text, plan)
+reelcue_report = _gate_report_fn("reelcue", "piece")
 
 
 reelcue_text = _gate_text_fn("reelcue", reelcue_check)
@@ -96467,10 +96134,7 @@ def eventsfx_check(plan):
                        eventsfx_coverage, plan)
 
 
-def eventsfx_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(eventsfx_check,
-                        eventsfx_text, plan)
+eventsfx_report = _gate_report_fn("eventsfx", "piece")
 
 
 eventsfx_text = _gate_text_fn("eventsfx", eventsfx_check)
@@ -97354,10 +97018,7 @@ def motionenergy_check(plan):
                        motionenergy_coverage, plan)
 
 
-def motionenergy_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(motionenergy_check,
-                        motionenergy_text, plan)
+motionenergy_report = _gate_report_fn("motionenergy", "piece")
 
 
 motionenergy_text = _gate_text_fn("motionenergy", motionenergy_check)
@@ -98243,10 +97904,7 @@ def gitboard_check(plan):
                        gitboard_coverage, plan)
 
 
-def gitboard_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(gitboard_check,
-                        gitboard_text, plan)
+gitboard_report = _gate_report_fn("gitboard", "piece")
 
 
 gitboard_text = _gate_text_fn("gitboard", gitboard_check)
@@ -99150,10 +98808,7 @@ def xsheet_check(plan):
                        xsheet_coverage, plan)
 
 
-def xsheet_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(xsheet_check,
-                        xsheet_text, plan)
+xsheet_report = _gate_report_fn("xsheet", "piece")
 
 
 xsheet_text = _gate_text_fn("xsheet", xsheet_check)
@@ -100032,10 +99687,7 @@ def moviebarcode_check(plan):
                        moviebarcode_coverage, plan)
 
 
-def moviebarcode_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(moviebarcode_check,
-                        moviebarcode_text, plan)
+moviebarcode_report = _gate_report_fn("moviebarcode", "piece")
 
 
 moviebarcode_text = _gate_text_fn("moviebarcode", moviebarcode_check)
@@ -101024,10 +100676,7 @@ def shootcal_check(plan):
                        shootcal_coverage, plan)
 
 
-def shootcal_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(shootcal_check,
-                        shootcal_text, plan)
+shootcal_report = _gate_report_fn("shootcal", "piece")
 
 
 shootcal_text = _gate_text_fn("shootcal", shootcal_check)
@@ -102170,10 +101819,7 @@ def scriptbreak_check(plan):
                        scriptbreak_coverage, plan)
 
 
-def scriptbreak_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(scriptbreak_check,
-                        scriptbreak_text, plan)
+scriptbreak_report = _gate_report_fn("scriptbreak", "piece")
 
 
 scriptbreak_text = _gate_text_fn("scriptbreak", scriptbreak_check)
@@ -103433,10 +103079,7 @@ def slatelog_check(plan):
                        slatelog_coverage, plan)
 
 
-def slatelog_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(slatelog_check,
-                        slatelog_text, plan)
+slatelog_report = _gate_report_fn("slatelog", "piece")
 
 
 slatelog_text = _gate_text_fn("slatelog", slatelog_check)
@@ -104496,10 +104139,7 @@ def contmem_check(plan):
                        contmem_coverage, plan)
 
 
-def contmem_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(contmem_check,
-                        contmem_text, plan)
+contmem_report = _gate_report_fn("contmem", "piece")
 
 
 contmem_text = _gate_text_fn("contmem", contmem_check)
@@ -105452,10 +105092,7 @@ def stepbill_check(plan):
                        stepbill_coverage, plan)
 
 
-def stepbill_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(stepbill_check,
-                        stepbill_text, plan)
+stepbill_report = _gate_report_fn("stepbill", "piece")
 
 
 stepbill_text = _gate_text_fn("stepbill", stepbill_check)
@@ -106360,10 +105997,7 @@ def revdeck_check(plan):
                        revdeck_coverage, plan)
 
 
-def revdeck_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(revdeck_check,
-                        revdeck_text, plan)
+revdeck_report = _gate_report_fn("revdeck", "piece")
 
 
 revdeck_text = _gate_text_fn("revdeck", revdeck_check)
@@ -107428,10 +107062,7 @@ def boardclock_check(plan):
                        boardclock_coverage, plan)
 
 
-def boardclock_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(boardclock_check,
-                        boardclock_text, plan)
+boardclock_report = _gate_report_fn("boardclock", "piece")
 
 
 boardclock_text = _gate_text_fn("boardclock", boardclock_check)
@@ -108586,10 +108217,7 @@ def axisline_check(plan):
                        axisline_coverage, plan)
 
 
-def axisline_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(axisline_check,
-                        axisline_text, plan)
+axisline_report = _gate_report_fn("axisline", "piece")
 
 
 axisline_text = _gate_text_fn("axisline", axisline_check)
@@ -109724,10 +109352,7 @@ def boardtable_check(plan):
                        boardtable_coverage, plan)
 
 
-def boardtable_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(boardtable_check,
-                        boardtable_text, plan)
+boardtable_report = _gate_report_fn("boardtable", "piece")
 
 
 boardtable_text = _gate_text_fn("boardtable", boardtable_check)
@@ -110772,10 +110397,7 @@ def assetgrid_check(plan):
                        assetgrid_coverage, plan)
 
 
-def assetgrid_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(assetgrid_check,
-                        assetgrid_text, plan)
+assetgrid_report = _gate_report_fn("assetgrid", "piece")
 
 
 assetgrid_text = _gate_text_fn("assetgrid", assetgrid_check)
@@ -111802,10 +111424,7 @@ def beatweave_check(plan):
                        beatweave_coverage, plan)
 
 
-def beatweave_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(beatweave_check,
-                        beatweave_text, plan)
+beatweave_report = _gate_report_fn("beatweave", "piece")
 
 
 beatweave_text = _gate_text_fn("beatweave", beatweave_check)
@@ -112888,10 +112507,7 @@ def flabridge_check(plan):
                        flabridge_coverage, plan)
 
 
-def flabridge_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(flabridge_check,
-                        flabridge_text, plan)
+flabridge_report = _gate_report_fn("flabridge", "piece")
 
 
 flabridge_text = _gate_text_fn("flabridge", flabridge_check)
@@ -114019,10 +113635,7 @@ def codeframe_check(plan):
                        codeframe_coverage, plan)
 
 
-def codeframe_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(codeframe_check,
-                        codeframe_text, plan)
+codeframe_report = _gate_report_fn("codeframe", "piece")
 
 
 codeframe_text = _gate_text_fn("codeframe", codeframe_check)
@@ -115163,10 +114776,7 @@ def frameeval_check(plan):
                        frameeval_coverage, plan)
 
 
-def frameeval_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(frameeval_check,
-                        frameeval_text, plan)
+frameeval_report = _gate_report_fn("frameeval", "piece")
 
 
 frameeval_text = _gate_text_fn("frameeval", frameeval_check)
@@ -116660,10 +116270,7 @@ def rigbridge_check(plan):
                        rigbridge_coverage, plan)
 
 
-def rigbridge_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(rigbridge_check,
-                        rigbridge_text, plan)
+rigbridge_report = _gate_report_fn("rigbridge", "piece")
 
 
 rigbridge_text = _gate_text_fn("rigbridge", rigbridge_check)
@@ -117657,9 +117264,7 @@ def toontime_check(plan):
                        toontime_coverage, plan)
 
 
-def toontime_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(toontime_check, toontime_text, plan)
+toontime_report = _gate_report_fn("toontime", "piece")
 
 
 toontime_text = _gate_text_fn("toontime", toontime_check)
@@ -118655,9 +118260,7 @@ def scrubqa_check(plan):
                        scrubqa_coverage, plan)
 
 
-def scrubqa_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(scrubqa_check, scrubqa_text, plan)
+scrubqa_report = _gate_report_fn("scrubqa", "piece")
 
 
 scrubqa_text = _gate_text_fn("scrubqa", scrubqa_check)
@@ -119627,9 +119230,7 @@ def liveface_check(plan):
                        liveface_coverage, plan)
 
 
-def liveface_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(liveface_check, liveface_text, plan)
+liveface_report = _gate_report_fn("liveface", "piece")
 
 
 liveface_text = _gate_text_fn("liveface", liveface_check)
@@ -120687,10 +120288,7 @@ def keeplist_check(plan):
                        keeplist_coverage, plan)
 
 
-def keeplist_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(keeplist_check, keeplist_text,
-                        plan)
+keeplist_report = _gate_report_fn("keeplist", "piece")
 
 
 keeplist_text = _gate_text_fn("keeplist", keeplist_check)
@@ -121756,10 +121354,7 @@ def actlock_check(plan):
                        actlock_coverage, plan)
 
 
-def actlock_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(actlock_check, actlock_text,
-                        plan)
+actlock_report = _gate_report_fn("actlock", "piece")
 
 
 actlock_text = _gate_text_fn("actlock", actlock_check)
@@ -122928,10 +122523,7 @@ def isostory_check(plan):
                        isostory_coverage, plan)
 
 
-def isostory_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(isostory_check, isostory_text,
-                        plan)
+isostory_report = _gate_report_fn("isostory", "piece")
 
 
 isostory_text = _gate_text_fn("isostory", isostory_check)
@@ -123794,10 +123386,7 @@ def mathtrack_check(plan):
                        mathtrack_coverage, plan)
 
 
-def mathtrack_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(mathtrack_check, mathtrack_text,
-                        plan)
+mathtrack_report = _gate_report_fn("mathtrack", "piece")
 
 
 mathtrack_text = _gate_text_fn("mathtrack", mathtrack_check)
@@ -124730,10 +124319,7 @@ def beatgrid_check(plan):
                        beatgrid_coverage, plan)
 
 
-def beatgrid_report(plan):
-    """Gate result + per-code counts for one piece."""
-    return _gate_report(beatgrid_check, beatgrid_text,
-                        plan)
+beatgrid_report = _gate_report_fn("beatgrid", "piece")
 
 
 beatgrid_text = _gate_text_fn("beatgrid", beatgrid_check)
@@ -125693,10 +125279,7 @@ def threegate_check(plan):
                        threegate_coverage, plan)
 
 
-def threegate_report(plan):
-    """Gate result + per-code counts for one film."""
-    return _gate_report(threegate_check, threegate_text,
-                        plan)
+threegate_report = _gate_report_fn("threegate", "film")
 
 
 threegate_text = _gate_text_fn("threegate", threegate_check)
@@ -126597,10 +126180,7 @@ def tackdiff_check(plan):
                        tackdiff_coverage, plan)
 
 
-def tackdiff_report(plan):
-    """Gate result + per-code counts for one film."""
-    return _gate_report(tackdiff_check, tackdiff_text,
-                        plan)
+tackdiff_report = _gate_report_fn("tackdiff", "film")
 
 
 tackdiff_text = _gate_text_fn("tackdiff", tackdiff_check)
@@ -127666,10 +127246,7 @@ def cutlist_check(plan):
                        cutlist_coverage, plan)
 
 
-def cutlist_report(plan):
-    """Gate result + per-code counts for one film."""
-    return _gate_report(cutlist_check, cutlist_text,
-                        plan)
+cutlist_report = _gate_report_fn("cutlist", "film")
 
 
 cutlist_text = _gate_text_fn("cutlist", cutlist_check)
@@ -128646,10 +128223,7 @@ def bestcut_check(plan):
                        bestcut_coverage, plan)
 
 
-def bestcut_report(plan):
-    """Gate result + per-code counts for one film."""
-    return _gate_report(bestcut_check, bestcut_text,
-                        plan)
+bestcut_report = _gate_report_fn("bestcut", "film")
 
 
 bestcut_text = _gate_text_fn("bestcut", bestcut_check)
@@ -129720,10 +129294,7 @@ def editrun_check(plan):
                        editrun_coverage, plan)
 
 
-def editrun_report(plan):
-    """Gate result + per-code counts for one film."""
-    return _gate_report(editrun_check, editrun_text,
-                        plan)
+editrun_report = _gate_report_fn("editrun", "film")
 
 
 editrun_text = _gate_text_fn("editrun", editrun_check)
@@ -130846,10 +130417,7 @@ def stagetime_check(plan):
                        stagetime_coverage, plan)
 
 
-def stagetime_report(plan):
-    """Gate result + per-code counts for one film."""
-    return _gate_report(stagetime_check, stagetime_text,
-                        plan)
+stagetime_report = _gate_report_fn("stagetime", "film")
 
 
 stagetime_text = _gate_text_fn("stagetime", stagetime_check)
@@ -132055,10 +131623,7 @@ def talkhead_check(plan):
                        talkhead_coverage, plan)
 
 
-def talkhead_report(plan):
-    """Gate result + per-code counts for one film."""
-    return _gate_report(talkhead_check, talkhead_text,
-                        plan)
+talkhead_report = _gate_report_fn("talkhead", "film")
 
 
 talkhead_text = _gate_text_fn("talkhead", talkhead_check)
@@ -133398,10 +132963,7 @@ def mockedit_check(plan):
                        mockedit_coverage, plan)
 
 
-def mockedit_report(plan):
-    """Gate result + per-code counts for one film."""
-    return _gate_report(mockedit_check, mockedit_text,
-                        plan)
+mockedit_report = _gate_report_fn("mockedit", "film")
 
 
 mockedit_text = _gate_text_fn("mockedit", mockedit_check)
@@ -134314,10 +133876,7 @@ def adplan_check(plan):
                        adplan_coverage, plan)
 
 
-def adplan_report(plan):
-    """Gate result + per-code counts for one film."""
-    return _gate_report(adplan_check, adplan_text,
-                        plan)
+adplan_report = _gate_report_fn("adplan", "film")
 
 
 adplan_text = _gate_text_fn("adplan", adplan_check)
@@ -135220,10 +134779,7 @@ def htmltl_check(plan):
                        htmltl_coverage, plan)
 
 
-def htmltl_report(plan):
-    """Gate result + per-code counts for one film."""
-    return _gate_report(htmltl_check, htmltl_text,
-                        plan)
+htmltl_report = _gate_report_fn("htmltl", "film")
 
 
 htmltl_text = _gate_text_fn("htmltl", htmltl_check)
@@ -136385,10 +135941,7 @@ def motionpack_check(plan):
                        motionpack_coverage, plan)
 
 
-def motionpack_report(plan):
-    """Gate result + per-code counts for one film."""
-    return _gate_report(motionpack_check,
-                        motionpack_text, plan)
+motionpack_report = _gate_report_fn("motionpack", "film")
 
 
 motionpack_text = _gate_text_fn("motionpack", motionpack_check)
@@ -137496,10 +137049,7 @@ def truedoc_check(plan):
                        truedoc_coverage, plan)
 
 
-def truedoc_report(plan):
-    """Gate result + per-code counts for one film."""
-    return _gate_report(truedoc_check,
-                        truedoc_text, plan)
+truedoc_report = _gate_report_fn("truedoc", "film")
 
 
 truedoc_text = _gate_text_fn("truedoc", truedoc_check)
@@ -138013,9 +137563,7 @@ def coedit_check(plan):
     return _gate_check("coedit", "a", _coedit_evaluate, coedit_coverage, plan)
 
 
-def coedit_report(plan):
-    """Gate result + per-code counts for one film."""
-    return _gate_report(coedit_check, coedit_text, plan)
+coedit_report = _gate_report_fn("coedit", "film")
 
 
 coedit_text = _gate_text_fn("coedit", coedit_check)
@@ -138606,9 +138154,7 @@ def txedit_check(plan):
     return _gate_check("txedit", "a", _txedit_evaluate, txedit_coverage, plan)
 
 
-def txedit_report(plan):
-    """Gate result + per-code counts for one film."""
-    return _gate_report(txedit_check, txedit_text, plan)
+txedit_report = _gate_report_fn("txedit", "film")
 
 
 txedit_text = _gate_text_fn("txedit", txedit_check)
@@ -139256,9 +138802,7 @@ def leasecut_check(plan):
     return _gate_check("leasecut", "a", _leasecut_evaluate, leasecut_coverage, plan)
 
 
-def leasecut_report(plan):
-    """Gate result + per-code counts for one film."""
-    return _gate_report(leasecut_check, leasecut_text, plan)
+leasecut_report = _gate_report_fn("leasecut", "film")
 
 
 leasecut_text = _gate_text_fn("leasecut", leasecut_check)

@@ -36646,9 +36646,9 @@ def main():
         OUT_DIR, "film_feedback_sheet.png")
     fb_sheet_img.save(fb_sheet_path)
     print("feedback sheet:", fb_sheet_path)
-    # 113. Audit run 72: 79 duplicated gate *_report bodies
-    # collapsed into _gate_report; prove one implementation,
-    # zero dead/duplicates, and a real report still exact.
+    # 113. Audit runs 72/192: duplicated gate *_report bodies
+    # collapsed into _gate_report/_gate_report_fn; prove one
+    # implementation, zero dead/duplicates, real report exact.
     _fc_src = open(os.path.join(
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
@@ -36662,7 +36662,8 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 185
+    assert _fc_src.count("return _gate_report(") == 1
+    assert _fc_src.count(' = _gate_report_fn("') == 185
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -36671,7 +36672,7 @@ def main():
         OUT_DIR, "film_gate_report_audit_report.json")
     with open(gr_audit_path, "w", encoding="utf-8") as fh:
         json.dump({
-            "delegates": 80,
+            "delegates": 185,
             "by_code_implementations": 1,
             "lines_before": 50724,
             "lines_after": _fc_src.count("\n"),
