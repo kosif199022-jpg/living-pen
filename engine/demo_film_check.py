@@ -1664,6 +1664,19 @@ from film_check import (
     tackdiff_report,
     tackdiff_text,
     TACKDIFF_GUARANTEES,
+    cutlist_compile,
+    cutlist_at,
+    cutlist_png_bytes,
+    cutlist_svg_text,
+    cutlist_chapters_text,
+    cutlist_manifest_text,
+    cutlist_export_json_text,
+    cutlist_export_csv_text,
+    cutlist_plan,
+    cutlist_check,
+    cutlist_report,
+    cutlist_text,
+    CUTLIST_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -27261,6 +27274,158 @@ def _draw_tackdiff_sheet(good):
     return img
 
 
+def _cutlist_sources_demo():
+    return [
+        {"id": "src1", "label": "Harbour take",
+         "duration_s": 20, "hash": "a1b2c3",
+         "untouched": True},
+        {"id": "src2", "label": "Gate take",
+         "duration_s": 16, "hash": "d4e5f6",
+         "untouched": True}]
+
+
+def _cutlist_segments_demo():
+    return [
+        {"id": "s1", "label": "Boat leaves",
+         "source": "src1", "in_s": 2, "out_s": 6,
+         "order": 1, "start_s": 0},
+        {"id": "s2", "label": "Tide close-up",
+         "source": "src1", "in_s": 9, "out_s": 12,
+         "order": 2, "start_s": 4},
+        {"id": "s3", "label": "Gate opens",
+         "source": "src2", "in_s": 3, "out_s": 8,
+         "order": 3, "start_s": 7}]
+
+
+def _cutlist_previous_demo():
+    rows = _cutlist_segments_demo()
+    rows[1] = dict(rows[1], out_s=11.5)
+    rows[2] = dict(rows[2], start_s=6.5)
+    return rows
+
+
+def _cutlist_removed_demo():
+    return [
+        {"id": "r1", "label": "Um before tide",
+         "source": "src1", "kind": "filler",
+         "in_s": 6, "out_s": 7.5},
+        {"id": "r2", "label": "Long pause",
+         "source": "src1", "kind": "dead_air",
+         "in_s": 7.5, "out_s": 9},
+        {"id": "r3", "label": "False start",
+         "source": "src2", "kind": "false_start",
+         "in_s": 0, "out_s": 3},
+        {"id": "r4", "label": "Retake of gate",
+         "source": "src2", "kind": "retake",
+         "in_s": 8, "out_s": 11}]
+
+
+def _cutlist_framing_demo():
+    return [
+        {"segment_id": "s1", "mode": "wide",
+         "aspect": "16:9"},
+        {"segment_id": "s2", "mode": "punch_in",
+         "aspect": "16:9"},
+        {"segment_id": "s3", "mode": "face_track",
+         "aspect": "16:9"}]
+
+
+def _cutlist_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "a paper boat outruns the tide"},
+            {"start_s": 6, "end_s": 12,
+             "text": "the harbour gate opens home"}]
+
+
+def _cutlist_probes_demo():
+    return [{"t_s": 1, "expect_segment": "s1",
+             "expect_source_t": 3},
+            {"t_s": 5, "expect_segment": "s2",
+             "expect_source_t": 10},
+            {"t_s": 8.5, "expect_segment": "s3",
+             "expect_source_t": 4.5}]
+
+
+def _cutlist_kwargs_demo(bundle):
+    return {"duration_s": bundle["duration_s"],
+            "fps": bundle["fps"],
+            "removed": bundle["removed"],
+            "previous_segments":
+                bundle["previous_segments"],
+            "render_claim": bundle["render_claim"],
+            "workflow": bundle["workflow"],
+            "framing": bundle["framing"],
+            "probes": bundle["probes"],
+            "captions": bundle["captions"]}
+
+
+def _cutlist_bundle(**over):
+    bundle = {"board": {"name": "cutlist-demo"},
+              "licence": "contract-only",
+              "title": "cutlist-demo",
+              "sources": _cutlist_sources_demo(),
+              "segments": _cutlist_segments_demo(),
+              "duration_s": 12.0, "fps": 30,
+              "removed": _cutlist_removed_demo(),
+              "previous_segments":
+                  _cutlist_previous_demo(),
+              "render_claim": {
+                  "mode": "incremental",
+                  "ranges": [[4, 7]],
+                  "render_seconds": 3},
+              "workflow": "talking_head",
+              "framing": _cutlist_framing_demo(),
+              "probes": _cutlist_probes_demo(),
+              "captions": _cutlist_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = cutlist_compile(
+            bundle["title"], bundle["sources"],
+            bundle["segments"],
+            **_cutlist_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_cutlist():
+    return {"plan": cutlist_plan(_cutlist_bundle())}
+
+
+def bad_cutlist():
+    return {"plan": cutlist_plan(
+        _cutlist_bundle(licence="MIT", captions=[]))}
+
+
+def warn_cutlist():
+    segments = _cutlist_segments_demo()
+    segments[-1]["label"] = ""
+    return {"plan": cutlist_plan(
+        _cutlist_bundle(segments=segments))}
+
+
+def _draw_cutlist_sheet(good):
+    """Cutlist sheet + guarantees."""
+    import io
+    bundle = _cutlist_bundle()
+    strip = Image.open(io.BytesIO(
+        cutlist_png_bytes(
+            "cutlist-demo", _cutlist_sources_demo(),
+            _cutlist_segments_demo(),
+            **_cutlist_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in CUTLIST_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -34614,7 +34779,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 172
+    assert _fc_src.count("return _gate_report(") == 173
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -34874,7 +35039,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 163
+    assert _gt_src.count("return _gate_text(") == 164
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -35162,7 +35327,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 151
+    assert _gp_src.count("return _gate_plan(") == 152
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -35564,7 +35729,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 151
+    assert _gc_src.count("return _gate_check(") == 152
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -35976,8 +36141,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 169
-    assert _ga_src.count("errors_first=True") == 105
+    assert _ga_src.count("return _gate_apply_accepted(") == 170
+    assert _ga_src.count("errors_first=True") == 106
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -36428,7 +36593,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 151
+    assert _ge_src.count("return _gate_evaluate(") == 152
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -36891,7 +37056,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 171
+    assert _gcov_src.count("return _gate_coverage(") == 172
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -36960,7 +37125,8 @@ def main():
                             "mathtrack_coverage",
                             "beatgrid_coverage",
                             "threegate_coverage",
-                            "tackdiff_coverage")
+                            "tackdiff_coverage",
+                            "cutlist_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -37457,8 +37623,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 104
-    assert _gfn_src.count("return _gate_normalise(") == 95
+        "add = _gate_finding_adder_declared(findings)") == 105
+    assert _gfn_src.count("return _gate_normalise(") == 96
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -38440,7 +38606,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 169
+        "return _gate_apply_accepted(") == 170
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -43845,6 +44011,134 @@ def main():
         OUT_DIR, "film_tackdiff_sheet.png")
     td_sheet_img.save(td_sheet_path)
     print("tackdiff sheet:", td_sheet_path)
+    # 216. Cutlist non-destructive cut-list contract
+    # gate (Forward-Future/scarlet, MIT, ~1.9k stars;
+    # agents edit a cut list and source footage stays
+    # untouched, renderer touches only the seconds that
+    # changed, fillers/dead air/retakes/false starts
+    # classified, framing and captions, talking-head /
+    # podcast / short workflows; house pattern contract
+    # only, host outside, no code or text copied).
+    cl_good = good_cutlist()
+    cl_bad = bad_cutlist()
+    cl_warn = warn_cutlist()
+    for label, bundle in (("good", cl_good),
+                          ("bad", cl_bad),
+                          ("warn", cl_warn)):
+        print("cutlist", label,
+              cutlist_text(
+                  bundle["plan"]).splitlines()[0])
+    assert cutlist_check(cl_good["plan"])["ok"]
+    assert cutlist_check(
+        cl_good["plan"])["warnings"] == 0
+    assert cutlist_check(cl_bad["plan"])["errors"] == 2
+    assert cutlist_check(cl_warn["plan"])["ok"]
+    assert cutlist_check(
+        cl_warn["plan"])["warnings"] == 1
+    cl_rendered = cl_good["plan"]["rendered"]
+    assert cl_rendered["stats"]["sources"] == 2
+    assert cl_rendered["stats"]["segments"] == 3
+    assert cl_rendered["output_duration_s"] == 12.0
+    assert cl_rendered["stats"]["source_total_s"] == 36.0
+    assert cl_rendered["stats"][
+        "compression_ratio"] == round(12 / 36, 6)
+    assert cl_rendered["frames"] == 360
+    assert cl_rendered["stats"]["removed_by_kind"] == {
+        "filler": 1.5, "dead_air": 1.5, "retake": 3.0,
+        "false_start": 3.0, "other": 0.0}
+    assert cl_rendered["stats"]["removed_total_s"] == 9.0
+    assert cl_rendered["changed_ranges"] == [[4.0, 7.0]]
+    assert cl_rendered["render_seconds"] == 3.0
+    assert cl_rendered["stats"]["changed_share"] == 0.25
+    assert cl_rendered["workflow"] == "talking_head"
+    assert cl_rendered["stats"]["ship_ready"]
+    assert cl_rendered["stats"][
+        "caption_coverage"] == 1.0
+    cl_bundle = _cutlist_bundle()
+    cl_at = cutlist_at(
+        "cutlist-demo", _cutlist_sources_demo(),
+        _cutlist_segments_demo(), 5.0,
+        **_cutlist_kwargs_demo(cl_bundle))
+    assert cl_at["segment"] == "s2"
+    assert cl_at["source"] == "src1"
+    assert cl_at["source_t"] == 10.0
+    assert cl_at["removed_before"] == "dead_air"
+    assert cl_at["removed_after"] is None
+    assert cl_at["caption"]["word"] == "tide"
+    cl_again = cutlist_at(
+        "cutlist-demo", _cutlist_sources_demo(),
+        _cutlist_segments_demo(), 5.0,
+        **_cutlist_kwargs_demo(cl_bundle))
+    assert cl_again["sha256"] == cl_at["sha256"]
+    cl_reports = {
+        "good": cutlist_report(cl_good["plan"]),
+        "bad": cutlist_report(cl_bad["plan"]),
+        "warn": cutlist_report(cl_warn["plan"]),
+        "at_5": cl_at}
+    cl_report_path = os.path.join(
+        OUT_DIR, "film_cutlist_report.json")
+    with open(cl_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(cl_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("cutlist report:", cl_report_path)
+    cl_demo_path = os.path.join(
+        OUT_DIR, "film_cutlist_demo.json")
+    with open(cl_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(cl_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("cutlist demo:", cl_demo_path)
+    cl_svg_path = os.path.join(
+        OUT_DIR, "film_cutlist_sheet.svg")
+    with open(cl_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(cutlist_svg_text(
+            "cutlist-demo", _cutlist_sources_demo(),
+            _cutlist_segments_demo(),
+            **_cutlist_kwargs_demo(cl_bundle)))
+    print("cutlist svg:", cl_svg_path)
+    cl_chapters_path = os.path.join(
+        OUT_DIR, "film_cutlist_chapters.txt")
+    with open(cl_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(cutlist_chapters_text(
+            "cutlist-demo", _cutlist_sources_demo(),
+            _cutlist_segments_demo(),
+            **_cutlist_kwargs_demo(cl_bundle)))
+    print("cutlist chapters:", cl_chapters_path)
+    cl_manifest_path = os.path.join(
+        OUT_DIR, "film_cutlist_manifest.txt")
+    with open(cl_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(cutlist_manifest_text(
+            "cutlist-demo", _cutlist_sources_demo(),
+            _cutlist_segments_demo(),
+            **_cutlist_kwargs_demo(cl_bundle)))
+    print("cutlist manifest:", cl_manifest_path)
+    cl_export_path = os.path.join(
+        OUT_DIR, "film_cutlist_export.json")
+    with open(cl_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(cutlist_export_json_text(
+            "cutlist-demo", _cutlist_sources_demo(),
+            _cutlist_segments_demo(),
+            **_cutlist_kwargs_demo(cl_bundle)))
+    print("cutlist export:", cl_export_path)
+    cl_csv_path = os.path.join(
+        OUT_DIR, "film_cutlist_export.csv")
+    with open(cl_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(cutlist_export_csv_text(
+            "cutlist-demo", _cutlist_sources_demo(),
+            _cutlist_segments_demo(),
+            **_cutlist_kwargs_demo(cl_bundle)))
+    print("cutlist export csv:", cl_csv_path)
+    cl_sheet_img = _draw_cutlist_sheet(cl_good)
+    cl_sheet_path = os.path.join(
+        OUT_DIR, "film_cutlist_sheet.png")
+    cl_sheet_img.save(cl_sheet_path)
+    print("cutlist sheet:", cl_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -44297,7 +44591,11 @@ def main():
                  td_report_path, td_demo_path,
                  td_svg_path, td_chapters_path,
                  td_manifest_path, td_export_path,
-                 td_csv_path, td_sheet_path):
+                 td_csv_path, td_sheet_path,
+                 cl_report_path, cl_demo_path,
+                 cl_svg_path, cl_chapters_path,
+                 cl_manifest_path, cl_export_path,
+                 cl_csv_path, cl_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
