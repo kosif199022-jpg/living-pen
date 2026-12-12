@@ -1,0 +1,264 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "talkhead_ready": true,
+    "complete": true,
+    "talkhead_verified": true,
+    "facts": {
+      "words": 40,
+      "kept_words": 40,
+      "segments": 3,
+      "output_duration_s": 16.0,
+      "compression": 0.8,
+      "caption_coverage": 0.96875,
+      "probes_passed": 2,
+      "ship_ready": true,
+      "sha256": "0b1dc795744ecd51024bb06b4e7b639f0018c11eb714ba49fb7764c720eda663"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "source",
+        "transcript",
+        "cuts",
+        "reframe",
+        "captions",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "source",
+          "status": "covered",
+          "note": "local-only untouched take"
+        },
+        {
+          "stage": "transcript",
+          "status": "covered",
+          "note": "timed words, confidence"
+        },
+        {
+          "stage": "cuts",
+          "status": "covered",
+          "note": "removals, kept segments, probes"
+        },
+        {
+          "stage": "reframe",
+          "status": "covered",
+          "note": "9:16 crop, face, safe margins"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "chunks from kept words"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "loudness, mp4 export, totals"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "talkhead: 0 error(s), 0 warning(s), talkhead_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "talkhead-licence",
+        "severity": "error",
+        "message": "licence 'Apache-2.0' is not contract-only (wrg32786/aigent-talking-head, Apache-2.0 per listing, local talking-head reel contract; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "talkhead-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the output",
+        "hint": "caption at least half the output",
+        "guarantee": "captions"
+      }
+    ],
+    "waived": [],
+    "talkhead_ready": false,
+    "complete": true,
+    "talkhead_verified": true,
+    "facts": {
+      "words": 40,
+      "kept_words": 40,
+      "segments": 3,
+      "output_duration_s": 16.0,
+      "compression": 0.8,
+      "caption_coverage": 0.0,
+      "probes_passed": 2,
+      "ship_ready": false,
+      "sha256": "3cde7c977b0b872f656cd2ab4e4b5d46788f5f9c825fc66e5e001f2c84d039aa"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "source",
+        "transcript",
+        "cuts",
+        "reframe",
+        "captions",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "source",
+          "status": "covered",
+          "note": "local-only untouched take"
+        },
+        {
+          "stage": "transcript",
+          "status": "covered",
+          "note": "timed words, confidence"
+        },
+        {
+          "stage": "cuts",
+          "status": "covered",
+          "note": "removals, kept segments, probes"
+        },
+        {
+          "stage": "reframe",
+          "status": "covered",
+          "note": "9:16 crop, face, safe margins"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "chunks from kept words"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "loudness, mp4 export, totals"
+        }
+      ]
+    },
+    "by_code": {
+      "talkhead-licence": 1,
+      "talkhead-caption-coverage": 1
+    },
+    "text": "talkhead: 2 error(s), 0 warning(s), talkhead_ready=False — BLOCKED\n[talkhead-licence] licence 'Apache-2.0' is not contract-only (wrg32786/aigent-talking-head, Apache-2.0 per listing, local talking-head reel contract; house pattern contract-only, host outside, no code or text copied)\n[talkhead-caption-coverage] captions cover only 0% of the output"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "talkhead-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled source/segment/removal []",
+        "hint": "label the source and every segment",
+        "guarantee": "source"
+      }
+    ],
+    "waived": [],
+    "talkhead_ready": true,
+    "complete": true,
+    "talkhead_verified": true,
+    "facts": {
+      "words": 40,
+      "kept_words": 40,
+      "segments": 3,
+      "output_duration_s": 16.0,
+      "compression": 0.8,
+      "caption_coverage": 0.96875,
+      "probes_passed": 2,
+      "ship_ready": true,
+      "sha256": "e851005647239ca0f73caa41a7b03127101a1ecfdc6f6c9e1c17ff2ebcbb9604"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "source",
+        "transcript",
+        "cuts",
+        "reframe",
+        "captions",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "source",
+          "status": "covered",
+          "note": "local-only untouched take"
+        },
+        {
+          "stage": "transcript",
+          "status": "covered",
+          "note": "timed words, confidence"
+        },
+        {
+          "stage": "cuts",
+          "status": "covered",
+          "note": "removals, kept segments, probes"
+        },
+        {
+          "stage": "reframe",
+          "status": "covered",
+          "note": "9:16 crop, face, safe margins"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "chunks from kept words"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "loudness, mp4 export, totals"
+        }
+      ]
+    },
+    "by_code": {
+      "talkhead-unlabelled": 1
+    },
+    "text": "talkhead: 0 error(s), 1 warning(s), talkhead_ready=True — SHIPS\n[talkhead-unlabelled] unlabelled source/segment/removal []"
+  },
+  "at_1s": {
+    "t_s": 1.0,
+    "frame": 30,
+    "segment": "k1",
+    "source_t_s": 1.5,
+    "word": "wakes",
+    "caption": "the harbour wakes before",
+    "crop": {
+      "x": 656.0,
+      "y": 0.0,
+      "w": 608.0,
+      "h": 1080.0
+    },
+    "sha256": "67e616ec2895cccda51df5b38fac12e2dc79213d4f04e6c9f3366f51aeacb1e3"
+  }
+}

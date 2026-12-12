@@ -1,0 +1,4 @@
+talkhead talkhead-demo
+source take1 1920x1080 local-only True untouched True duration 20.0s output 16.0s compression 0.80 frames 480
+words 40 kept 40 removals 4 removed 4.0s segments 3 captions 10 chunks 97% crop 608x1080 aspect 0.563 loudness -14.2/-14.0 LUFS exports e1:mp4,e2:srt
+ship_ready True sha256 0b1dc795744ecd51024bb06b4e7b639f0018c11eb714ba49fb7764c720eda663
