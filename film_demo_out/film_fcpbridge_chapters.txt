@@ -1,0 +1,5 @@
+# fcpbridge chapters: fcpbridge-demo
+0.000 open video 0/1 s Harbour opening
+3.000 bell dialogue 3/1 s Bell rings
+7.000 log music 7/1 s Log check
+10.000 tide titles 10/1 s Tide title

@@ -1,0 +1,10 @@
+fcpbridge manifest: fcpbridge-demo
+clips: 4 writes: 4 quotes: 2 filmstrip: 4 exports: 2
+quoted: 6.50 actual: 5.75 cap: 5.0 head: eeeeeeeeeeeeeeee
+sha256: bc2331b610288833a0f33e315e570d1f9fe6ce8360004d6ababc1e7d24bd3abf
+write 1 trim expected aaaaaaaa resulting bbbbbbbb undoable True
+write 2 split expected bbbbbbbb resulting cccccccc undoable True
+write 3 marker expected cccccccc resulting dddddddd undoable True
+write 4 role expected dddddddd resulting eeeeeeee undoable True
+export mp4 e-mp4
+export fcpxml e-fcpxml

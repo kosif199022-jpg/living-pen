@@ -1,0 +1,233 @@
+{
+  "title": "fcpbridge-demo",
+  "clips": [
+    {
+      "id": "open",
+      "role": "video",
+      "start": "0/1 s",
+      "duration": "3/1 s",
+      "start_s": 0.0,
+      "end_s": 3.0,
+      "label": "Harbour opening"
+    },
+    {
+      "id": "bell",
+      "role": "dialogue",
+      "start": "3/1 s",
+      "duration": "4/1 s",
+      "start_s": 3.0,
+      "end_s": 7.0,
+      "label": "Bell rings"
+    },
+    {
+      "id": "log",
+      "role": "music",
+      "start": "7/1 s",
+      "duration": "3/1 s",
+      "start_s": 7.0,
+      "end_s": 10.0,
+      "label": "Log check"
+    },
+    {
+      "id": "tide",
+      "role": "titles",
+      "start": "10/1 s",
+      "duration": "2/1 s",
+      "start_s": 10.0,
+      "end_s": 12.0,
+      "label": "Tide title"
+    }
+  ],
+  "source": {
+    "path": "/sandbox/film/project.fcpxml",
+    "sandbox_root": "/sandbox/film",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "fcpxml_version": "1.11",
+    "parser": "defusedxml",
+    "private_api": false
+  },
+  "writes": [
+    {
+      "seq": 1,
+      "op": "trim",
+      "path": "/sandbox/film/project.fcpxml",
+      "expected_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resulting_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "undoable": true
+    },
+    {
+      "seq": 2,
+      "op": "split",
+      "path": "/sandbox/film/project.fcpxml",
+      "expected_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "resulting_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "undoable": true
+    },
+    {
+      "seq": 3,
+      "op": "marker",
+      "path": "/sandbox/film/project.fcpxml",
+      "expected_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "resulting_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "undoable": true
+    },
+    {
+      "seq": 4,
+      "op": "role",
+      "path": "/sandbox/film/project.fcpxml",
+      "expected_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "resulting_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "undoable": true
+    }
+  ],
+  "quotes": [
+    {
+      "id": "q1",
+      "quoted_cost": 2.5,
+      "actual_cost": 2.0,
+      "confirmed": true,
+      "used": true
+    },
+    {
+      "id": "q2",
+      "quoted_cost": 4.0,
+      "actual_cost": 3.75,
+      "confirmed": true,
+      "used": true
+    }
+  ],
+  "review": {
+    "filmstrip_frames": [
+      0.5,
+      3.5,
+      7.5,
+      11.0
+    ],
+    "verdict": "pass",
+    "reviewer": "human-1"
+  },
+  "exports": [
+    {
+      "kind": "mp4",
+      "hash": "e-mp4",
+      "fps": 24
+    },
+    {
+      "kind": "fcpxml",
+      "hash": "e-fcpxml",
+      "fps": null
+    }
+  ],
+  "verification": {
+    "verified": true,
+    "frames": 288,
+    "hash": "e-mp4"
+  },
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 3.0,
+      "text": "The harbour wakes"
+    },
+    {
+      "start_s": 3.0,
+      "end_s": 6.0,
+      "text": "The bell rings twice"
+    },
+    {
+      "start_s": 6.0,
+      "end_s": 9.0,
+      "text": "We check the log"
+    },
+    {
+      "start_s": 9.0,
+      "end_s": 12.0,
+      "text": "The tide turned early"
+    }
+  ],
+  "probes": [
+    {
+      "t_s": 1.5,
+      "expect_clip": "open",
+      "expect_role": "video",
+      "clip": "open",
+      "role": "video",
+      "passed": true
+    },
+    {
+      "t_s": 6.5,
+      "expect_clip": "bell",
+      "expect_role": "dialogue",
+      "clip": "bell",
+      "role": "dialogue",
+      "passed": true
+    },
+    {
+      "t_s": 11.0,
+      "expect_clip": "tide",
+      "expect_role": "titles",
+      "clip": "tide",
+      "role": "titles",
+      "passed": true
+    }
+  ],
+  "duration_s": 12.0,
+  "fps": 24.0,
+  "frames": 288,
+  "stats": {
+    "clips": 4,
+    "roles": [
+      "dialogue",
+      "music",
+      "titles",
+      "video"
+    ],
+    "writes": 4,
+    "writes_by_op": {
+      "trim": 1,
+      "split": 1,
+      "marker": 1,
+      "role": 1
+    },
+    "head_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "quotes": 2,
+    "quoted_total": 6.5,
+    "actual_total": 5.75,
+    "per_call_cap": 5.0,
+    "filmstrip_frames": 4,
+    "exports": 2,
+    "caption_coverage": 1.0,
+    "caption_chunks": 4,
+    "duration_s": 12.0,
+    "bad_clips": [],
+    "duplicate_clips": [],
+    "bad_rational": [],
+    "unaligned": [],
+    "tiling": [],
+    "bad_duration": [],
+    "bad_source": [],
+    "bad_writes": [],
+    "bad_seq": [],
+    "bad_chain": [],
+    "not_undoable": [],
+    "unsandboxed_writes": [],
+    "bad_quotes": [],
+    "over_cap": [],
+    "unconfirmed": [],
+    "over_actual": [],
+    "bad_review": [],
+    "unreviewed_deliver": false,
+    "bad_exports": [],
+    "missing_mp4": false,
+    "missing_fcpxml": false,
+    "bad_verification": [],
+    "big_chunks": [],
+    "fast_captions": [],
+    "timeline_outside": [],
+    "probe_unknown": [],
+    "probe_mismatches": [],
+    "unlabelled": [],
+    "ship_ready": true
+  },
+  "sha256": "bc2331b610288833a0f33e315e570d1f9fe6ce8360004d6ababc1e7d24bd3abf"
+}
