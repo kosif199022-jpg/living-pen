@@ -4475,3 +4475,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **2576/2576** (was 2547, 29 new; gate delegate counts +1 each, top_level_defs 2766->2786, film_check.py 130,299 lines, line budget 130000->131000, deadcode chars 5,304,530, budget 5.3M->5.4M, dead 0/dup 0). py_compile clean all three trees; demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Bestcut highlight-selection contract gate (dev-10min run 178, 2026-12-12 ~05:00 +03)
+
+- **Slice:** FerventOrange/cutpoint (MIT, 10 stars) queued lead — done contract-only as `bestcut`: untouched hashed recording (gameplay/action_cam/sport/talk/360), local-only analysis (hosted model blocks), candidate moments with audio/visual/speech signals and a computed weighted score (declared mismatch blocks), computed ranking score-then-earliest, selection proven top-of-ranking within max_clips/min_score (skipped higher without a named override blocks), chronological assembly to target, no cut strictly inside a protected dialogue/event span, 360 yaw/pitch/fov and vertical 9:16 reframe declarations, probes {t_s,expect_clip}, caption coverage/speed; host/analysis/rendering outside, no code or text copied, claimed non-contract licence blocks. Sweep also verified OrellBuehler/kerf is PolyForm Noncommercial — record-only, not taken.
+- **Proof:** `film_bestcut_report.json` sha256 `94991419…` + demo `9157aa18…` + svg `4949c3c2…` + chapters `5bd04877…` + manifest `b9e34d07…` + export json `4f78de69…` + csv `f31454cd…` + sheet `75098e5a…` (visually checked; narrow-bar labels lightened after first render).
+- **Tests:** check_v2 **2602/2602** (was 2576, 26 new; gate delegate counts +1 each, top_level_defs 2786->2806, film_check.py 131,294 lines, line budget 131000->132000, deadcode chars under 5.4M budget, dead 0/dup 0). py_compile clean all three trees; demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
