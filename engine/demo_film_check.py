@@ -1755,6 +1755,19 @@ from film_check import (
     adplan_report,
     adplan_text,
     ADPLAN_GUARANTEES,
+    htmltl_compile,
+    htmltl_at,
+    htmltl_png_bytes,
+    htmltl_svg_text,
+    htmltl_chapters_text,
+    htmltl_manifest_text,
+    htmltl_export_json_text,
+    htmltl_export_csv_text,
+    htmltl_plan,
+    htmltl_check,
+    htmltl_report,
+    htmltl_text,
+    HTMLTL_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -28406,6 +28419,138 @@ def _draw_adplan_sheet(good):
     return img
 
 
+def _htmltl_page_demo():
+    return {"file": "index.html", "hash": "page1",
+            "width": 1080, "height": 1920,
+            "deterministic": True}
+
+
+def _htmltl_scenes_demo():
+    return [
+        {"id": "s1", "label": "Open", "start_s": 0,
+         "end_s": 4, "copy": "The harbour wakes"},
+        {"id": "s2", "label": "Drift", "start_s": 4,
+         "end_s": 8, "copy": "Boats drift out"},
+        {"id": "s3", "label": "Light", "start_s": 8,
+         "end_s": 12, "copy": "Light on water"}]
+
+
+def _htmltl_kwargs_demo(bundle):
+    return {"duration_s": bundle["duration_s"],
+            "fps": bundle["fps"],
+            "elements": bundle["elements"],
+            "assets": bundle["assets"],
+            "captions": bundle["captions"],
+            "exports": bundle["exports"],
+            "probes": bundle["probes"]}
+
+
+def _htmltl_bundle(**over):
+    bundle = {"board": {"name": "htmltl-demo"},
+              "licence": "contract-only",
+              "title": "htmltl-demo",
+              "page": _htmltl_page_demo(),
+              "scenes": _htmltl_scenes_demo(),
+              "duration_s": 12.0, "fps": 30,
+              "elements": [
+                  {"id": "bg", "label": "Backdrop",
+                   "scene": "s1", "kind": "image",
+                   "start_s": 0, "end_s": 4, "z": 0,
+                   "animation": "scale",
+                   "easing": "linear"},
+                  {"id": "title", "label": "Title",
+                   "scene": "s1", "kind": "text",
+                   "start_s": 0.5, "end_s": 3.5,
+                   "z": 2, "animation": "fade",
+                   "easing": "ease_out"},
+                  {"id": "card", "label": "Card",
+                   "scene": "s2", "kind": "shape",
+                   "start_s": 4, "end_s": 8, "z": 1,
+                   "animation": "slide",
+                   "easing": "ease_in_out"},
+                  {"id": "outro", "label": "Outro",
+                   "scene": "s3", "kind": "text",
+                   "start_s": 8.5, "end_s": 11.5,
+                   "z": 2, "animation": "fade",
+                   "easing": "ease_in"}],
+              "assets": [
+                  {"id": "font1", "label": "Amiri",
+                   "kind": "font",
+                   "src": "fonts/amiri.woff2",
+                   "hash": "f1"},
+                  {"id": "img1", "label": "Harbour",
+                   "kind": "image",
+                   "src": "img/harbour.png",
+                   "hash": "i1"}],
+              "captions": [
+                  {"start_s": i * 2, "end_s": i * 2 + 2,
+                   "text": t}
+                  for i, t in enumerate([
+                      "The harbour wakes",
+                      "Boats drift out",
+                      "Light on water",
+                      "Morning tide rises",
+                      "Sails catch wind",
+                      "Day begins now"])],
+              "exports": [
+                  {"id": "e1", "label": "Reel",
+                   "kind": "mp4", "fps": 30,
+                   "width": 1080, "height": 1920},
+                  {"id": "e2", "label": "Subs",
+                   "kind": "srt", "fps": 30}],
+              "probes": [
+                  {"t_s": 1.0, "expect_scene": "s1",
+                   "expect_element": "title"},
+                  {"t_s": 6.0, "expect_scene": "s2",
+                   "expect_element": "card"}],
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = htmltl_compile(
+            bundle["title"], bundle["page"],
+            bundle["scenes"],
+            **_htmltl_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_htmltl():
+    return {"plan": htmltl_plan(_htmltl_bundle())}
+
+
+def bad_htmltl():
+    return {"plan": htmltl_plan(
+        _htmltl_bundle(licence="MIT", captions=[]))}
+
+
+def warn_htmltl():
+    scenes = _htmltl_scenes_demo()
+    scenes[0]["label"] = ""
+    return {"plan": htmltl_plan(
+        _htmltl_bundle(scenes=scenes))}
+
+
+def _draw_htmltl_sheet(good):
+    """Htmltl sheet + guarantees."""
+    import io
+    bundle = _htmltl_bundle()
+    strip = Image.open(io.BytesIO(
+        htmltl_png_bytes(
+            "htmltl-demo", _htmltl_page_demo(),
+            _htmltl_scenes_demo(),
+            **_htmltl_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in HTMLTL_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -35760,7 +35905,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 179
+    assert _fc_src.count("return _gate_report(") == 180
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -36020,7 +36165,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 170
+    assert _gt_src.count("return _gate_text(") == 171
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -36308,7 +36453,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 158
+    assert _gp_src.count("return _gate_plan(") == 159
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -36710,7 +36855,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 158
+    assert _gc_src.count("return _gate_check(") == 159
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -37122,8 +37267,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 176
-    assert _ga_src.count("errors_first=True") == 112
+    assert _ga_src.count("return _gate_apply_accepted(") == 177
+    assert _ga_src.count("errors_first=True") == 113
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -37574,7 +37719,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 158
+    assert _ge_src.count("return _gate_evaluate(") == 159
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -38037,7 +38182,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 178
+    assert _gcov_src.count("return _gate_coverage(") == 179
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -38113,7 +38258,8 @@ def main():
                             "stagetime_coverage",
                             "talkhead_coverage",
                             "mockedit_coverage",
-                            "adplan_coverage")
+                            "adplan_coverage",
+                            "htmltl_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -38610,8 +38756,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 111
-    assert _gfn_src.count("return _gate_normalise(") == 102
+        "add = _gate_finding_adder_declared(findings)") == 112
+    assert _gfn_src.count("return _gate_normalise(") == 103
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -39593,7 +39739,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 176
+        "return _gate_apply_accepted(") == 177
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -45845,6 +45991,119 @@ def main():
         OUT_DIR, "film_adplan_sheet.png")
     ap_sheet_img.save(ap_sheet_path)
     print("adplan sheet:", ap_sheet_path)
+    # 223. Htmltl HTML-timeline contract gate
+    # (clawnify/OpenMotion, MIT; video as HTML on
+    # a timeline rendered to MP4; house pattern
+    # contract only, host outside, no code or text
+    # copied).
+    ht_good = good_htmltl()
+    ht_bad = bad_htmltl()
+    ht_warn = warn_htmltl()
+    for label, bundle in (("good", ht_good),
+                          ("bad", ht_bad),
+                          ("warn", ht_warn)):
+        print("htmltl", label,
+              htmltl_text(
+                  bundle["plan"]).splitlines()[0])
+    assert htmltl_check(ht_good["plan"])["ok"]
+    assert htmltl_check(
+        ht_good["plan"])["warnings"] == 0
+    assert htmltl_check(ht_bad["plan"])["errors"] == 2
+    assert htmltl_check(ht_warn["plan"])["ok"]
+    assert htmltl_check(
+        ht_warn["plan"])["warnings"] == 1
+    ht_rendered = ht_good["plan"]["rendered"]
+    assert ht_rendered["stats"]["scenes"] == 3
+    assert ht_rendered["stats"]["elements"] == 4
+    assert ht_rendered["stats"]["assets"] == 2
+    assert ht_rendered["frames"] == 360
+    assert ht_rendered["stats"]["ship_ready"]
+    assert ht_rendered["stats"][
+        "caption_coverage"] == 1.0
+    ht_bundle = _htmltl_bundle()
+    ht_at = htmltl_at(
+        "htmltl-demo", _htmltl_page_demo(),
+        _htmltl_scenes_demo(), 1.0,
+        **_htmltl_kwargs_demo(ht_bundle))
+    assert ht_at["frame"] == 30
+    assert ht_at["scene"] == "s1"
+    assert [r["id"] for r in ht_at["elements"]] == [
+        "bg", "title"]
+    assert ht_at["caption"] == "The harbour wakes"
+    ht_again = htmltl_at(
+        "htmltl-demo", _htmltl_page_demo(),
+        _htmltl_scenes_demo(), 1.0,
+        **_htmltl_kwargs_demo(ht_bundle))
+    assert ht_again["sha256"] == ht_at["sha256"]
+    ht_reports = {
+        "good": htmltl_report(ht_good["plan"]),
+        "bad": htmltl_report(ht_bad["plan"]),
+        "warn": htmltl_report(ht_warn["plan"]),
+        "at_1s": ht_at}
+    ht_report_path = os.path.join(
+        OUT_DIR, "film_htmltl_report.json")
+    with open(ht_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(ht_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("htmltl report:", ht_report_path)
+    ht_demo_path = os.path.join(
+        OUT_DIR, "film_htmltl_demo.json")
+    with open(ht_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(ht_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("htmltl demo:", ht_demo_path)
+    ht_svg_path = os.path.join(
+        OUT_DIR, "film_htmltl_sheet.svg")
+    with open(ht_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(htmltl_svg_text(
+            "htmltl-demo", _htmltl_page_demo(),
+            _htmltl_scenes_demo(),
+            **_htmltl_kwargs_demo(ht_bundle)))
+    print("htmltl svg:", ht_svg_path)
+    ht_chapters_path = os.path.join(
+        OUT_DIR, "film_htmltl_chapters.txt")
+    with open(ht_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(htmltl_chapters_text(
+            "htmltl-demo", _htmltl_page_demo(),
+            _htmltl_scenes_demo(),
+            **_htmltl_kwargs_demo(ht_bundle)))
+    print("htmltl chapters:", ht_chapters_path)
+    ht_manifest_path = os.path.join(
+        OUT_DIR, "film_htmltl_manifest.txt")
+    with open(ht_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(htmltl_manifest_text(
+            "htmltl-demo", _htmltl_page_demo(),
+            _htmltl_scenes_demo(),
+            **_htmltl_kwargs_demo(ht_bundle)))
+    print("htmltl manifest:", ht_manifest_path)
+    ht_export_path = os.path.join(
+        OUT_DIR, "film_htmltl_export.json")
+    with open(ht_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(htmltl_export_json_text(
+            "htmltl-demo", _htmltl_page_demo(),
+            _htmltl_scenes_demo(),
+            **_htmltl_kwargs_demo(ht_bundle)))
+    print("htmltl export:", ht_export_path)
+    ht_csv_path = os.path.join(
+        OUT_DIR, "film_htmltl_export.csv")
+    with open(ht_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(htmltl_export_csv_text(
+            "htmltl-demo", _htmltl_page_demo(),
+            _htmltl_scenes_demo(),
+            **_htmltl_kwargs_demo(ht_bundle)))
+    print("htmltl export csv:", ht_csv_path)
+    ht_sheet_img = _draw_htmltl_sheet(ht_good)
+    ht_sheet_path = os.path.join(
+        OUT_DIR, "film_htmltl_sheet.png")
+    ht_sheet_img.save(ht_sheet_path)
+    print("htmltl sheet:", ht_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -46317,7 +46576,11 @@ def main():
                  cl_report_path, cl_demo_path,
                  cl_svg_path, cl_chapters_path,
                  cl_manifest_path, cl_export_path,
-                 cl_csv_path, cl_sheet_path):
+                 cl_csv_path, cl_sheet_path,
+                 ht_report_path, ht_demo_path,
+                 ht_svg_path, ht_chapters_path,
+                 ht_manifest_path, ht_export_path,
+                 ht_csv_path, ht_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
