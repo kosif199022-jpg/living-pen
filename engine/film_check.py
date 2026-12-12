@@ -5485,6 +5485,18 @@ def _gate_num_finite(value, what):
     return out
 
 
+def _gate_num_finite_named(value, what):
+    """A finite JSON number as a float, raising ValueError naming
+    *what* ("%s must be a finite number") for bool/str/None/NaN/inf.
+    Audit run 180: the 77 identical per-gate ``_<gate>_num`` copies
+    are aliases of this one helper; call sites keep their names."""
+    out = _gate_num_strict(value)
+    if out is None or out != out or out in (
+            float("inf"), float("-inf")):
+        raise ValueError("%s must be a finite number" % what)
+    return out
+
+
 def _gate_is_num(value):
     """True only for a real JSON number (bool excluded)."""
     return isinstance(value, (int, float)) \
@@ -46190,12 +46202,7 @@ ALGOSTORY_MAX_STEPS = 512
 ALGOSTORY_MAX_CHARS_PER_S = 18.0
 
 
-def _algostory_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_algostory_num = _gate_num_finite_named
 
 
 def _algostory_inversions(state):
@@ -46626,12 +46633,7 @@ LIVEBOARD_MAX_OPS = 512
 LIVEBOARD_MAX_PARTICIPANTS = 32
 
 
-def _liveboard_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_liveboard_num = _gate_num_finite_named
 
 
 def _liveboard_element(raw, what):
@@ -47124,12 +47126,7 @@ VERTFILM_MAX_CUES = 256
 VERTFILM_MAX_DURATION = 180.0
 
 
-def _vertfilm_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_vertfilm_num = _gate_num_finite_named
 
 
 def _vertfilm_shape(raw, what):
@@ -47715,12 +47712,7 @@ DEMOSTUDIO_WPS = 2.5
 DEMOSTUDIO_WPS_MAX = 3.2
 
 
-def _demostudio_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_demostudio_num = _gate_num_finite_named
 
 
 def _demostudio_nodes(raw, sid, width, height):
@@ -48342,12 +48334,7 @@ ANIMATIC_WPS = 2.5
 ANIMATIC_WPS_MAX = 3.2
 
 
-def _animatic_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_animatic_num = _gate_num_finite_named
 
 
 def _animatic_camera(raw, pid):
@@ -48971,12 +48958,7 @@ AIDEMO_WPS = 2.5
 AIDEMO_WPS_MAX = 3.2
 
 
-def _aidemo_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_aidemo_num = _gate_num_finite_named
 
 
 def _aidemo_target(raw, sid):
@@ -49604,12 +49586,7 @@ DEMOREEL_MAX_SEGMENTS = 128
 DEMOREEL_MAX_DURATION = 1800.0
 
 
-def _demoreel_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_demoreel_num = _gate_num_finite_named
 
 
 def _demoreel_zoom(raw, sid):
@@ -50246,12 +50223,7 @@ AUTOKAST_MAX_FRAMES = 10800
 AUTOKAST_KINDS = ("move", "click", "key", "scroll")
 
 
-def _autokast_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_autokast_num = _gate_num_finite_named
 
 
 def autokast_compile(title, events, width=1280,
@@ -50891,12 +50863,7 @@ OPENSCREEN_MAX_CLIPS = 64
 OPENSCREEN_MAX_FRAMES = 10800
 
 
-def _openscreen_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_openscreen_num = _gate_num_finite_named
 
 
 def _openscreen_zoom_state(clip, local_t):
@@ -51806,12 +51773,7 @@ RECORDLY_CORNERS = ("top-left", "top-right",
                     "bottom-left", "bottom-right")
 
 
-def _recordly_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_recordly_num = _gate_num_finite_named
 
 
 def _recordly_overlap(a, b):
@@ -52708,12 +52670,7 @@ FOCUSZONE_MAX_FRAMES = 10800
 FOCUSZONE_ZONES = ("focus", "wide")
 
 
-def _focuszone_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_focuszone_num = _gate_num_finite_named
 
 
 def _focuszone_overlap(a, b):
@@ -53564,12 +53521,7 @@ SPRINGCAM_MAX_FRAMES = 10800
 SPRINGCAM_KINDS = ("click", "key", "move")
 
 
-def _springcam_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_springcam_num = _gate_num_finite_named
 
 
 def springcam_compile(title, events, duration_s,
@@ -54397,12 +54349,7 @@ TRACKLAY_Z = {"video": 0, "zoom": 1, "mask": 2,
               "caption": 5, "audio": -1, "keys": 6}
 
 
-def _tracklay_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_tracklay_num = _gate_num_finite_named
 
 
 def tracklay_compile(title, tracks, fps=30,
@@ -55144,12 +55091,7 @@ CARETZOOM_KINDS = ("click", "type", "caret", "move",
                    "key")
 
 
-def _caretzoom_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_caretzoom_num = _gate_num_finite_named
 
 
 def caretzoom_compile(title, events, duration_s,
@@ -55888,12 +55830,7 @@ ELEMZOOM_MAX_ELEMENTS = 2048
 ELEMZOOM_MAX_CLICKS = 2048
 
 
-def _elemzoom_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_elemzoom_num = _gate_num_finite_named
 
 
 def elemzoom_compile(title, elements, clicks, duration_s,
@@ -56719,12 +56656,7 @@ SETTLEZOOM_MAX_EVENTS = 4096
 SETTLEZOOM_KINDS = ("move", "click", "key")
 
 
-def _settlezoom_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_settlezoom_num = _gate_num_finite_named
 
 
 def settlezoom_compile(title, events, duration_s,
@@ -57647,12 +57579,7 @@ CLICKBLOCK_KINDS = ("move", "click", "key")
 CLICKBLOCK_SOURCES = ("auto", "manual")
 
 
-def _clickblock_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_clickblock_num = _gate_num_finite_named
 
 
 def clickblock_compile(title, events, blocks, duration_s,
@@ -58676,12 +58603,7 @@ SPRINGSEG_STATUSES = ("completed", "failed")
 SPRINGSEG_MAX_SEGMENTS = 4096
 
 
-def _springseg_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_springseg_num = _gate_num_finite_named
 
 
 def springseg_compile(title, segments, duration_s,
@@ -59439,12 +59361,7 @@ ACTIVEREGION_STATUSES = ("completed", "failed")
 ACTIVEREGION_MAX_SAMPLES = 8192
 
 
-def _activeregion_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_activeregion_num = _gate_num_finite_named
 
 
 def activeregion_compile(title, samples, duration_s,
@@ -60181,12 +60098,7 @@ EDGESETTLE_MAX_EVENTS = 16384
 EDGESETTLE_KINDS = ("move", "click", "key")
 
 
-def _edgesettle_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_edgesettle_num = _gate_num_finite_named
 
 
 def edgesettle_compile(title, events, duration_s,
@@ -60965,12 +60877,7 @@ A11YTARGET_MAX_INTENTS = 16384
 A11YTARGET_ACTIONS = ("click", "type", "hover")
 
 
-def _a11ytarget_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_a11ytarget_num = _gate_num_finite_named
 
 
 def a11ytarget_compile(title, elements, intents,
@@ -61821,12 +61728,7 @@ CAMKEY_EASINGS = ("linear", "smoothstep", "ease-in",
                   "cubic-bezier")
 
 
-def _camkey_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_camkey_num = _gate_num_finite_named
 
 
 def _camkey_ease(name, u, bezier=None):
@@ -62641,12 +62543,7 @@ LOOKSPRING_MAX_EVENTS = 65536
 LOOKSPRING_KINDS = ("move", "click", "key")
 
 
-def _lookspring_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_lookspring_num = _gate_num_finite_named
 
 
 def lookspring_compile(title, events, duration_s,
@@ -63387,12 +63284,7 @@ CLICKCLUSTER_MAX_EVENTS = 65536
 CLICKCLUSTER_KINDS = ("move", "click", "key", "scroll")
 
 
-def _clickcluster_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_clickcluster_num = _gate_num_finite_named
 
 
 def clickcluster_compile(title, events, duration_s,
@@ -64396,12 +64288,7 @@ SUGGESTZOOM_DECISIONS = ("suggested", "accepted",
                          "rejected", "edited")
 
 
-def _suggestzoom_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_suggestzoom_num = _gate_num_finite_named
 
 
 def suggestzoom_compile(title, events, duration_s,
@@ -65422,12 +65309,7 @@ WINFOLLOW_STATUSES = ("completed", "failed")
 WINFOLLOW_MAX_WINDOWS = 65536
 
 
-def _winfollow_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_winfollow_num = _gate_num_finite_named
 
 
 def winfollow_compile(title, windows, duration_s, fps=30,
@@ -66214,12 +66096,7 @@ SILENCECUT_STATUSES = ("completed", "failed")
 SILENCECUT_MAX_INTERVALS = 65536
 
 
-def _silencecut_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_silencecut_num = _gate_num_finite_named
 
 
 def silencecut_compile(title, intervals, duration_s,
@@ -67134,13 +67011,7 @@ _TALKINGCUT_FILLER = frozenset((
     "umm", "er", "ah", "eh"))
 
 
-def _talkingcut_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number"
-                         % what)
-    return out
+_talkingcut_num = _gate_num_finite_named
 
 
 def _talkingcut_norm_text(text):
@@ -68126,13 +67997,7 @@ UNDOSTACK_KINDS = ("cut", "skip", "trim", "split",
 UNDOSTACK_ACTIONS = ("apply", "undo", "redo")
 
 
-def _undostack_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number"
-                         % what)
-    return out
+_undostack_num = _gate_num_finite_named
 
 
 def undostack_compile(title, ops, duration_s, fps=30,
@@ -69117,13 +68982,7 @@ CURSORLOOP_EASINGS = ("linear", "ease_in", "ease_out",
                       "ease_in_out")
 
 
-def _cursorloop_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number"
-                         % what)
-    return out
+_cursorloop_num = _gate_num_finite_named
 
 
 def _cursorloop_ease(name, u):
@@ -69933,12 +69792,7 @@ TEXTZOOM_STATUSES = ("completed", "failed")
 TEXTZOOM_MAX_BLOCKS = 65536
 
 
-def _textzoom_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_textzoom_num = _gate_num_finite_named
 
 
 def textzoom_compile(title, blocks, duration_s, fps=30,
@@ -70698,12 +70552,7 @@ _INKSTUDIO_FORMATS = ("gif", "apng", "webm", "mp4",
                       "pngseq")
 
 
-def _inkstudio_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_inkstudio_num = _gate_num_finite_named
 
 
 def inkstudio_compile(title, cels, duration_s, fps=12,
@@ -71502,12 +71351,7 @@ TOONCRAFT_STATUSES = ("completed", "failed")
 TOONCRAFT_MAX_BONES = 65536
 
 
-def _tooncraft_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_tooncraft_num = _gate_num_finite_named
 
 
 def tooncraft_compile(title, symbols, bones, poses,
@@ -72391,12 +72235,7 @@ SUBDUB_DECISIONS = ("approve", "edit", "reject",
 SUBDUB_MAX_ITEMS = 65536
 
 
-def _subdub_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_subdub_num = _gate_num_finite_named
 
 
 def _subdub_wrap(text, max_chars):
@@ -73392,12 +73231,7 @@ BISUB_STATUSES = ("completed", "failed")
 BISUB_MAX_ITEMS = 65536
 
 
-def _bisub_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_bisub_num = _gate_num_finite_named
 
 
 def _bisub_numbers(text):
@@ -74413,13 +74247,7 @@ NARRSYNC_STATUSES = ("completed", "failed")
 NARRSYNC_MAX_ITEMS = 65536
 
 
-def _narrsync_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError(
-            "%s must be a finite number" % what)
-    return out
+_narrsync_num = _gate_num_finite_named
 
 
 def narrsync_compile(title, lines, scenes,
@@ -75249,12 +75077,7 @@ VOICEPROF_STATUSES = ("completed", "failed")
 VOICEPROF_MAX_ITEMS = 65536
 
 
-def _voiceprof_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_voiceprof_num = _gate_num_finite_named
 
 
 def voiceprof_compile(title, profiles, lines, duration_s,
@@ -76124,12 +75947,7 @@ WORDSYNC_STATUSES = ("completed", "failed")
 WORDSYNC_MAX_ITEMS = 65536
 
 
-def _wordsync_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_wordsync_num = _gate_num_finite_named
 
 
 def wordsync_compile(title, script, heard, duration_s,
@@ -77084,12 +76902,7 @@ VECAVATAR_MAX_ITEMS = 65536
 VECAVATAR_EASES = ("linear", "smooth", "in", "out")
 
 
-def _vecavatar_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_vecavatar_num = _gate_num_finite_named
 
 
 def vecavatar_compile(title, rig, cues, duration_s,
@@ -78166,12 +77979,7 @@ FRAMECAP_BYTES_PER_PIXEL = {"png": 1.2, "jpeg": 0.18,
                             "webp": 0.12, "bmp": 3.0}
 
 
-def _framecap_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_framecap_num = _gate_num_finite_named
 
 
 def framecap_compile(title, jobs, duration_s,
@@ -78983,12 +78791,7 @@ LAYERFORGE_REQUIRED = ("body", "face", "eye_left",
                        "eye_right", "mouth", "hair_front")
 
 
-def _layerforge_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_layerforge_num = _gate_num_finite_named
 
 
 def layerforge_compile(title, layers, canvas, duration_s,
@@ -79920,12 +79723,7 @@ PIXVEC_STATUSES = ("completed", "failed")
 PIXVEC_MAX_ITEMS = 65536
 
 
-def _pixvec_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_pixvec_num = _gate_num_finite_named
 
 
 def pixvec_compile(title, layers, palette, duration_s,
@@ -80780,12 +80578,7 @@ CINEDECK_MAX_ITEMS = 65536
 CINEDECK_BEAT_KINDS = ("hook", "scene", "recap", "close")
 
 
-def _cinedeck_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_cinedeck_num = _gate_num_finite_named
 
 
 def cinedeck_compile(title, lessons, duration_s,
@@ -81478,12 +81271,7 @@ GRIDFORGE_MAX_ITEMS = 65536
 GRIDFORGE_SNAP_MODES = ("majority", "centre")
 
 
-def _gridforge_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_gridforge_num = _gate_num_finite_named
 
 
 def gridforge_compile(title, sprites, duration_s,
@@ -82356,12 +82144,7 @@ PINCEL_MAX_ITEMS = 65536
 PINCEL_MODES = ("forward", "reverse", "pingpong")
 
 
-def _pincel_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_pincel_num = _gate_num_finite_named
 
 
 def pincel_compile(title, frames, tags, duration_s,
@@ -83147,12 +82930,7 @@ STORYCANVAS_EDGE_KINDS = ("flow", "branch", "merge",
                           "reference")
 
 
-def _storycanvas_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_storycanvas_num = _gate_num_finite_named
 
 
 def storycanvas_compile(title, nodes, edges, duration_s,
@@ -84098,12 +83876,7 @@ SPOOKYGROUP_LARGE_AMPLITUDE = {"sway": 30.0, "bob": 80.0,
                                "pulse": 0.35}
 
 
-def _spookygroup_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_spookygroup_num = _gate_num_finite_named
 
 
 def spookygroup_compile(title, parts, groups, duration_s,
@@ -85061,12 +84834,7 @@ ONIANVIL_BYTES_PER_PIXEL = 4
 ONIANVIL_HIGH_DUPLICATE = 0.5
 
 
-def _onianvil_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_onianvil_num = _gate_num_finite_named
 
 
 def onianvil_compile(title, frames, duration_s,
@@ -85948,12 +85716,7 @@ LENSBLOCK_TIGHT = 0.8
 LENSBLOCK_SMALL_DEG = 2.0
 
 
-def _lensblock_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_lensblock_num = _gate_num_finite_named
 
 
 def lensblock_compile(title, objects, cameras, nodes,
@@ -87108,12 +86871,7 @@ BLOCKOUT_AXIS_NEAR = 0.1
 BLOCKOUT_EYELINE_CENTRE = 0.2
 
 
-def _blockout_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_blockout_num = _gate_num_finite_named
 
 
 def blockout_compile(title, pieces, actors, marks,
@@ -88474,12 +88232,7 @@ BONEDRY_SLIDE_MPS = 0.08
 BONEDRY_IK_TOL = 0.05
 
 
-def _bonedry_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_bonedry_num = _gate_num_finite_named
 
 
 def bonedry_compile(title, bones, chains, clips,
@@ -89638,12 +89391,7 @@ CLAUDEPXL_OPS = ("fill", "clear", "rect", "circle",
 CLAUDEPXL_OVERDRAW_WARN = 0.35
 
 
-def _claudepxl_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_claudepxl_num = _gate_num_finite_named
 
 
 def _claudepxl_int(value, what):
@@ -90493,12 +90241,7 @@ BLOCKINGROOM_TIGHT_WARN = 0.9
 BLOCKINGROOM_SMALL_WARN = 0.1
 
 
-def _blockingroom_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_blockingroom_num = _gate_num_finite_named
 
 
 def blockingroom_compile(title, actors, cameras, shots,
@@ -91652,12 +91395,7 @@ CAMDIRECTOR_MARGIN_WARN = 0.02
 CAMDIRECTOR_SMALL_WARN = 0.1
 
 
-def _camdirector_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_camdirector_num = _gate_num_finite_named
 
 
 def camdirector_compile(title, stage, masks, shots,
@@ -93033,12 +92771,7 @@ FOLEYCHAMBER_QUIET_WARN = 0.05
 FOLEYCHAMBER_ECHO_TAPS = 3
 
 
-def _foleychamber_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_foleychamber_num = _gate_num_finite_named
 
 
 def foleychamber_compile(title, sources, cues,
@@ -94047,12 +93780,7 @@ STRIPBOARD_HOLD_WARN = 1
 STRIPBOARD_MOVE_WARN = 3
 
 
-def _stripboard_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_stripboard_num = _gate_num_finite_named
 
 
 def stripboard_compile(title, scenes, days, strips,
@@ -95113,12 +94841,7 @@ REELCUE_LONG_CUE_S = 20.0
 REELCUE_FAST_TEMPO_BPM = 180.0
 
 
-def _reelcue_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_reelcue_num = _gate_num_finite_named
 
 
 def reelcue_compile(title, cues, duration_s, fps=24,
@@ -96055,12 +95778,7 @@ EVENTSFX_LONG_SOUND_S = 10.0
 EVENTSFX_DEFAULT_MAX_VOICES = 8
 
 
-def _eventsfx_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_eventsfx_num = _gate_num_finite_named
 
 
 def eventsfx_compile(title, sounds, events, duration_s,
@@ -97010,12 +96728,7 @@ MOTIONENERGY_DEFAULT_STILLS = 12
 MOTIONENERGY_ONION_OFFSETS = (-2, -1, 0, 1, 2)
 
 
-def _motionenergy_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_motionenergy_num = _gate_num_finite_named
 
 
 def motionenergy_compile(title, elements, duration_s,
@@ -97905,12 +97618,7 @@ GITBOARD_MIN_SCORE = 0.5
 GITBOARD_MIN_CONTINUITY = 0.5
 
 
-def _gitboard_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_gitboard_num = _gate_num_finite_named
 
 
 def gitboard_compile(title, shots, takes, duration_s,
@@ -98807,12 +98515,7 @@ XSHEET_MAX_ITEMS = 65536
 XSHEET_MAX_HOLD = 48
 
 
-def _xsheet_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_xsheet_num = _gate_num_finite_named
 
 
 def xsheet_compile(title, layers, segments, duration_s,
@@ -99722,12 +99425,7 @@ MOVIEBARCODE_LOW_SATURATION = 0.12
 MOVIEBARCODE_STRIP_WIDTH = 1000
 
 
-def _moviebarcode_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_moviebarcode_num = _gate_num_finite_named
 
 
 def moviebarcode_compile(title, samples, duration_s,
@@ -100611,12 +100309,7 @@ SHOOTCAL_MILESTONES = ("general_call", "lunch",
                        "snack", "wrap", "basecamp")
 
 
-def _shootcal_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_shootcal_num = _gate_num_finite_named
 
 
 def shootcal_compile(title, days, scenes, cast,
@@ -101622,12 +101315,7 @@ SCRIPTBREAK_DAY_NIGHT = ("DAY", "NIGHT", "DAWN",
                          "AFTERNOON", "EVENING")
 
 
-def _scriptbreak_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_scriptbreak_num = _gate_num_finite_named
 
 
 def scriptbreak_compile(title, scenes, characters,
@@ -102773,12 +102461,7 @@ SLATELOG_RATINGS = ("circle", "keep", "hold", "ng")
 SLATELOG_USABLE = ("circle", "keep")
 
 
-def _slatelog_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_slatelog_num = _gate_num_finite_named
 
 
 def slatelog_compile(title, lines, setups, takes,
@@ -104037,12 +103720,7 @@ CONTMEM_MAX_ITEMS = 65536
 CONTMEM_SOURCES = ("reference", "correction")
 
 
-def _contmem_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_contmem_num = _gate_num_finite_named
 
 
 def contmem_compile(title, references, rules, shots,
@@ -105107,12 +104785,7 @@ STEPBILL_STEP_STATUSES = ("completed", "failed",
 STEPBILL_TRACK_KINDS = ("video", "audio", "caption")
 
 
-def _stepbill_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_stepbill_num = _gate_num_finite_named
 
 
 def stepbill_compile(title, stages, steps, tracks,
@@ -106077,12 +105750,7 @@ REVDECK_VERDICT_ALIASES = {
     "changes-requested": "changes"}
 
 
-def _revdeck_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number" % what)
-    return out
+_revdeck_num = _gate_num_finite_named
 
 
 def revdeck_compile(title, cards, decisions,
@@ -106992,13 +106660,7 @@ BOARDCLOCK_RENDER_STATUSES = ("rendered", "stills",
                              "pending", "failed")
 
 
-def _boardclock_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number"
-                         % what)
-    return out
+_boardclock_num = _gate_num_finite_named
 
 
 def boardclock_compile(title, shots, labels,
@@ -108079,13 +107741,7 @@ AXISLINE_ON_AXIS_M = 0.05
 AXISLINE_NEAR_AXIS_M = 0.5
 
 
-def _axisline_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number"
-                         % what)
-    return out
+_axisline_num = _gate_num_finite_named
 
 
 def axisline_compile(title, subjects, axes, shots,
@@ -109255,13 +108911,7 @@ BOARDTABLE_DIALOGUE_WARN_WPS = 3.0
 BOARDTABLE_DIALOGUE_BLOCK_WPS = 4.5
 
 
-def _boardtable_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number"
-                         % what)
-    return out
+_boardtable_num = _gate_num_finite_named
 
 
 def boardtable_compile(title, rows, covers, exports,
@@ -110395,13 +110045,7 @@ ASSETGRID_REVIEW_ALIASES = {
     "approve": "approved"}
 
 
-def _assetgrid_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number"
-                         % what)
-    return out
+_assetgrid_num = _gate_num_finite_named
 
 
 def assetgrid_compile(title, assets, versions,
@@ -111463,13 +111107,7 @@ BEATWEAVE_SEVERITY_ALIASES = {
     "critical": "high"}
 
 
-def _beatweave_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number"
-                         % what)
-    return out
+_beatweave_num = _gate_num_finite_named
 
 
 def beatweave_compile(title, beats, checks,
@@ -112510,13 +112148,7 @@ FLABRIDGE_SEVERITY_ALIASES = {
     "critical": "high"}
 
 
-def _flabridge_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number"
-                         % what)
-    return out
+_flabridge_num = _gate_num_finite_named
 
 
 def flabridge_compile(title, items, duration_s,
@@ -113608,13 +113240,7 @@ CODEFRAME_SEVERITY_ALIASES = {
     "critical": "high"}
 
 
-def _codeframe_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number"
-                         % what)
-    return out
+_codeframe_num = _gate_num_finite_named
 
 
 def codeframe_compile(title, scenes, duration_s,
@@ -114743,13 +114369,7 @@ FRAMEEVAL_EASINGS = ("linear", "ease_in",
                      "hold")
 
 
-def _frameeval_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number"
-                         % what)
-    return out
+_frameeval_num = _gate_num_finite_named
 
 
 def _frameeval_state(rows, frame):
@@ -115887,13 +115507,7 @@ RIGBRIDGE_FORMATS = ("spine_json", "spine_binary",
                      "png_seq")
 
 
-def _rigbridge_num(value, what):
-    out = _gate_num_strict(value)
-    if out is None or out != out or out in (
-            float("inf"), float("-inf")):
-        raise ValueError("%s must be a finite number"
-                         % what)
-    return out
+_rigbridge_num = _gate_num_finite_named
 
 
 def _rigbridge_state(bones, slots, skins,

@@ -19683,7 +19683,7 @@ def test_gate_report_single_implementation():
     src = open(fc.__file__, encoding="utf-8").read()
     assert src.count("return _gate_report(") == 175
     assert src.count('by_code[f["code"]]') == 1
-    assert src.count("\n") < 133000  # vertfilm gate growth
+    assert src.count("\n") < 132500  # vertfilm gate growth
 
 
 def test_gate_report_deadcode_clean():
@@ -20721,7 +20721,7 @@ def test_gate_text_single_implementation():
     src = open(fc.__file__, encoding="utf-8").read()
     assert src.count("return _gate_text(") == 166
     assert src.count('result[kind + "_ready"]') == 1
-    assert src.count("\n") < 133000  # demostudio gate growth
+    assert src.count("\n") < 132500  # demostudio gate growth
 
 
 def test_gate_text_deadcode_clean():
@@ -21822,7 +21822,7 @@ def test_gate_plan_single_implementation():
     src = open(fc.__file__, encoding="utf-8").read()
     assert src.count("return _gate_plan(") == 154
     assert src.count('kind + "_ready":') == 2
-    assert src.count("\n") < 133000
+    assert src.count("\n") < 132500
 
 
 def test_gate_plan_deadcode_clean():
@@ -21832,7 +21832,7 @@ def test_gate_plan_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 2826
+    assert audit["top_level_defs"] == 2750
 
 
 
@@ -23507,7 +23507,7 @@ def test_gate_check_single_implementation():
     src = open(fc.__file__, encoding="utf-8").read()
     assert src.count("return _gate_check(") == 154
     assert src.count('kind + "_verified":') == 2
-    assert src.count("\n") < 133000
+    assert src.count("\n") < 132500
 
 
 def test_gate_check_deadcode_clean():
@@ -23517,7 +23517,7 @@ def test_gate_check_deadcode_clean():
         module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 2826
+    assert audit["top_level_defs"] == 2750
 
 
 # --- run 93: idle-speedup + spring-camera gate -------------------
@@ -27283,8 +27283,8 @@ def test_gate_apply_accepted_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 2826
-    assert src.count("\n") == 132384
+    assert audit["top_level_defs"] == 2750
+    assert src.count("\n") == 131998
 
 
 def test_gate_evaluate_delegate_counts():
@@ -27342,8 +27342,8 @@ def test_gate_evaluate_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 2826
-    assert src.count("\n") == 132384
+    assert audit["top_level_defs"] == 2750
+    assert src.count("\n") == 131998
 
 
 def test_gate_coverage_delegate_counts():
@@ -27476,8 +27476,8 @@ def test_gate_coverage_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 2826
-    assert src.count("\n") == 132384
+    assert audit["top_level_defs"] == 2750
+    assert src.count("\n") == 131998
 
 
 from film_check import (suggestzoom_compile,
@@ -30854,8 +30854,8 @@ def test_gate_findings_normalise_audit_clean():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 2826
-    assert src.count("\n") == 132384
+    assert audit["top_level_defs"] == 2750
+    assert src.count("\n") == 131998
 
 
 def test_gate_apply_accepted_legacy_delegate_counts():
@@ -47756,7 +47756,7 @@ def test_gate_bundle_findings_single_implementation():
     # wording now lives once in the helper plus the 15
     # genuinely-variant blocks (extra bundle keys/imports).
     assert src.count("must be a dict with a plan") == 16
-    assert src.count("\n") < 133000
+    assert src.count("\n") < 132500
 
 
 def test_gate_bundle_findings_exact():
@@ -49528,8 +49528,8 @@ def test_audit174_check_report_forwarding_collapsed():
     audit = fc.dead_code_audit(src, module="film_check")
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
-    assert audit["top_level_defs"] == 2826
-    assert src.count("\n") == 132384
+    assert audit["top_level_defs"] == 2750
+    assert src.count("\n") == 131998
 
 
 
@@ -51483,3 +51483,56 @@ def test_editrun_wired_check_report():
     assert not report["passed"]
     assert any(f["rule"] == "editrun"
                for f in report["findings"])
+
+
+def test_audit180_num_aliases_are_canonical():
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    aliases = [line.split(" = ")[0] for line in src.splitlines()
+               if line.endswith(" = _gate_num_finite_named")]
+    assert len(aliases) == 77
+    for name in aliases:
+        assert getattr(fc, name) is fc._gate_num_finite_named
+
+
+def test_audit180_num_error_wording_preserved():
+    import film_check as fc
+    for fn in (fc._algostory_num, fc._rigbridge_num,
+               fc._gate_num_finite_named):
+        assert fn(3, "width") == 3.0
+        assert fn(2.5, "width") == 2.5
+        for bad in (True, "3", None, float("nan"),
+                    float("inf"), float("-inf")):
+            try:
+                fn(bad, "width")
+            except ValueError as exc:
+                assert str(exc) == \
+                    "width must be a finite number"
+            else:
+                raise AssertionError("must raise")
+
+
+def test_audit180_no_duplicate_num_bodies_remain():
+    import ast
+    import film_check as fc
+    src = open(fc.__file__, encoding="utf-8").read()
+    # One raise site left (plus the docstring mention).
+    assert src.count('raise ValueError("%s must be a finite '
+                     'number" % what)') == 1
+    tree = ast.parse(src)
+    bodies = {}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) \
+                and node.name.endswith("_num"):
+            key = "\n".join(ast.dump(b) for b in node.body)
+            bodies.setdefault(key, []).append(node.name)
+    dupes = {k: v for k, v in bodies.items() if len(v) > 1}
+    # Only the pre-existing non-identical flavours may repeat:
+    # the 4 _readback-style and 2 _poseguide-style helpers were
+    # not part of this slice.
+    assert sorted(len(v) for v in dupes.values()) == [2, 4]
+    audit = fc.dead_code_audit(src, module="film_check")
+    assert audit["dead_count"] == 0
+    assert audit["duplicate_count"] == 0
+    assert audit["top_level_defs"] == 2750
+    assert src.count("\n") == 131998
