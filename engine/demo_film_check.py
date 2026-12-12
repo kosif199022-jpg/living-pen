@@ -1638,6 +1638,19 @@ from film_check import (
     beatgrid_report,
     beatgrid_text,
     BEATGRID_GUARANTEES,
+    threegate_compile,
+    threegate_at,
+    threegate_png_bytes,
+    threegate_svg_text,
+    threegate_chapters_text,
+    threegate_manifest_text,
+    threegate_export_json_text,
+    threegate_export_csv_text,
+    threegate_plan,
+    threegate_check,
+    threegate_report,
+    threegate_text,
+    THREEGATE_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -26943,6 +26956,163 @@ def _draw_beatgrid_sheet(good):
     return img
 
 
+
+def _threegate_cards_demo():
+    return [
+        {"id": "c1", "label": "Harbour dawn",
+         "hook": "the harbour wakes in one breath",
+         "idea": "dawn over paper boats",
+         "look": "ink wash", "frame": True,
+         "picked": False},
+        {"id": "c2", "label": "Paper harbour",
+         "hook": "a paper boat outruns the tide",
+         "idea": "one boat, three gates, home",
+         "look": "cut paper", "frame": True,
+         "picked": True},
+        {"id": "c3", "label": "Night harbour",
+         "hook": "lamps count the returning boats",
+         "idea": "night tally of boats",
+         "look": "chalkboard", "frame": True,
+         "picked": False}]
+
+
+def _threegate_shots_demo():
+    return [
+        {"id": "s1", "label": "Launch", "start_s": 0,
+         "end_s": 3, "keyframe": True,
+         "takeaway": "the boat leaves"},
+        {"id": "s2", "label": "Tide", "start_s": 3,
+         "end_s": 6, "keyframe": True,
+         "takeaway": "the tide pushes back"},
+        {"id": "s3", "label": "Gate", "start_s": 6,
+         "end_s": 9, "keyframe": True,
+         "takeaway": "the harbour gate opens"},
+        {"id": "s4", "label": "Home", "start_s": 9,
+         "end_s": 12, "keyframe": True,
+         "takeaway": "the boat is home"}]
+
+
+def _threegate_cues_demo():
+    return [
+        {"id": "v1", "label": "Voice launch",
+         "kind": "voice", "start_s": 0, "end_s": 3},
+        {"id": "b1", "label": "Beat tide", "kind": "beat",
+         "start_s": 3, "end_s": 6},
+        {"id": "v2", "label": "Voice gate",
+         "kind": "voice", "start_s": 6, "end_s": 9},
+        {"id": "m1", "label": "Music home",
+         "kind": "music", "start_s": 9, "end_s": 12}]
+
+
+def _threegate_checks_demo():
+    return [{"id": "k%02d" % (i + 1),
+             "label": "check %d" % (i + 1),
+             "scene": "s%d" % (i % 4 + 1),
+             "status": "pass", "fix": ""}
+            for i in range(20)]
+
+
+def _threegate_review_demo():
+    axes = ("idea", "look", "hook", "sound", "pace",
+            "clarity", "craft", "ending")
+    scores = (8, 7, 8, 9, 7, 8, 7, 8)
+    return [{"axis": a, "score": s}
+            for a, s in zip(axes, scores)]
+
+
+def _threegate_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "a paper boat outruns the tide"},
+            {"start_s": 6, "end_s": 12,
+             "text": "the harbour gate opens home"}]
+
+
+def _threegate_probes_demo():
+    return [{"t_s": 1.5, "expect_shot": "s1"},
+            {"t_s": 4.5, "expect_shot": "s2"},
+            {"t_s": 7.5, "expect_shot": "s3"}]
+
+
+def _threegate_kwargs_demo(bundle):
+    return {"fps": bundle["fps"], "cues": bundle["cues"],
+            "sound_first": bundle["sound_first"],
+            "heavy_3d": bundle["heavy_3d"],
+            "paid_service": bundle["paid_service"],
+            "gate2_approved": bundle["gate2_approved"],
+            "checks": bundle["checks"],
+            "review": bundle["review"],
+            "draft": bundle["draft"],
+            "probes": bundle["probes"],
+            "captions": bundle["captions"]}
+
+
+def _threegate_bundle(**over):
+    bundle = {"board": {"name": "threegate-demo"},
+              "licence": "contract-only",
+              "title": "threegate-demo",
+              "cards": _threegate_cards_demo(),
+              "shots": _threegate_shots_demo(),
+              "duration_s": 12.0, "fps": 30,
+              "cues": _threegate_cues_demo(),
+              "sound_first": True, "heavy_3d": False,
+              "paid_service": False,
+              "gate2_approved": False,
+              "checks": _threegate_checks_demo(),
+              "review": _threegate_review_demo(),
+              "draft": {"contact_sheet": True,
+                        "least_liked": "tide shot drags",
+                        "versions": []},
+              "probes": _threegate_probes_demo(),
+              "captions": _threegate_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = threegate_compile(
+            bundle["title"], bundle["cards"],
+            bundle["shots"], bundle["duration_s"],
+            **_threegate_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_threegate():
+    return {"plan": threegate_plan(_threegate_bundle())}
+
+
+def bad_threegate():
+    return {"plan": threegate_plan(
+        _threegate_bundle(licence="MIT", captions=[]))}
+
+
+def warn_threegate():
+    checks = _threegate_checks_demo()
+    checks[-1]["label"] = ""
+    return {"plan": threegate_plan(
+        _threegate_bundle(checks=checks))}
+
+
+def _draw_threegate_sheet(good):
+    """Threegate sheet + guarantees."""
+    import io
+    bundle = _threegate_bundle()
+    strip = Image.open(io.BytesIO(
+        threegate_png_bytes(
+            "threegate-demo", _threegate_cards_demo(),
+            _threegate_shots_demo(), 12.0,
+            **_threegate_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in THREEGATE_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -34296,7 +34466,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 170
+    assert _fc_src.count("return _gate_report(") == 171
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -34556,7 +34726,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 161
+    assert _gt_src.count("return _gate_text(") == 162
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -34844,7 +35014,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 149
+    assert _gp_src.count("return _gate_plan(") == 150
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -35246,7 +35416,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 149
+    assert _gc_src.count("return _gate_check(") == 150
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -35658,8 +35828,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 167
-    assert _ga_src.count("errors_first=True") == 103
+    assert _ga_src.count("return _gate_apply_accepted(") == 168
+    assert _ga_src.count("errors_first=True") == 104
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -36110,7 +36280,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 149
+    assert _ge_src.count("return _gate_evaluate(") == 150
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -36573,7 +36743,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 169
+    assert _gcov_src.count("return _gate_coverage(") == 170
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -36640,7 +36810,8 @@ def main():
                             "actlock_coverage",
                             "isostory_coverage",
                             "mathtrack_coverage",
-                            "beatgrid_coverage")
+                            "beatgrid_coverage",
+                            "threegate_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -37137,8 +37308,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 102
-    assert _gfn_src.count("return _gate_normalise(") == 93
+        "add = _gate_finding_adder_declared(findings)") == 103
+    assert _gfn_src.count("return _gate_normalise(") == 94
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -38120,7 +38291,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 167
+        "return _gate_apply_accepted(") == 168
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -43263,6 +43434,134 @@ def main():
         OUT_DIR, "film_beatgrid_sheet.png")
     btg_sheet_img.save(btg_sheet_path)
     print("beatgrid sheet:", btg_sheet_path)
+    # 214. Threegate director-gates contract gate
+    # (ZLHad/OpenVideoHarness, MIT verified at study,
+    # 56 stars; three human gates -- concept cards with
+    # one pick, storyboard gate past 90 s / heavy 3D /
+    # paid, first-draft gate -- sound first with timed
+    # cues, 20-point self-check with named fixes, 8-axis
+    # fresh-context review; house pattern contract only,
+    # host outside, no code or text copied).
+    tg_good = good_threegate()
+    tg_bad = bad_threegate()
+    tg_warn = warn_threegate()
+    for label, bundle in (("good", tg_good),
+                          ("bad", tg_bad),
+                          ("warn", tg_warn)):
+        print("threegate", label,
+              threegate_text(
+                  bundle["plan"]).splitlines()[0])
+    assert threegate_check(tg_good["plan"])["ok"]
+    assert threegate_check(
+        tg_good["plan"])["warnings"] == 0
+    assert threegate_check(tg_bad["plan"])["errors"] == 2
+    assert threegate_check(tg_warn["plan"])["ok"]
+    assert threegate_check(
+        tg_warn["plan"])["warnings"] == 1
+    tg_rendered = tg_good["plan"]["rendered"]
+    assert tg_rendered["stats"]["shots"] == 4
+    assert tg_rendered["stats"]["cards"] == 3
+    assert tg_rendered["picked_card"] == "c2"
+    assert tg_rendered["frames"] == 360
+    assert tg_rendered["stats"]["checks_passed"] == 20
+    assert tg_rendered["stats"]["coverage"] == 1.0
+    assert tg_rendered["stats"]["max_hang_s"] == 0.0
+    assert tg_rendered["stats"]["review_mean"] == 7.75
+    assert tg_rendered["stats"]["ship_ready"]
+    assert tg_rendered["stats"][
+        "caption_coverage"] == 1.0
+    tg_bundle = _threegate_bundle()
+    tg_at = threegate_at(
+        "threegate-demo", _threegate_cards_demo(),
+            _threegate_shots_demo(),
+        12.0, 7.5,
+        **_threegate_kwargs_demo(tg_bundle))
+    assert tg_at["shot_id"] == "s3"
+    assert tg_at["takeaway"] == "the harbour gate opens"
+    assert tg_at["cues"] == ["v2"]
+    assert tg_at["picked_card"] == "c2"
+    assert tg_at["review_mean"] == 7.75
+    assert tg_at["caption"]["word"] == "harbour"
+    tg_again = threegate_at(
+        "threegate-demo", _threegate_cards_demo(),
+            _threegate_shots_demo(),
+        12.0, 7.5,
+        **_threegate_kwargs_demo(tg_bundle))
+    assert tg_again["sha256"] == tg_at["sha256"]
+    tg_reports = {
+        "good": threegate_report(tg_good["plan"]),
+        "bad": threegate_report(tg_bad["plan"]),
+        "warn": threegate_report(tg_warn["plan"]),
+        "at_7_5": tg_at}
+    tg_report_path = os.path.join(
+        OUT_DIR, "film_threegate_report.json")
+    with open(tg_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(tg_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("threegate report:", tg_report_path)
+    tg_demo_path = os.path.join(
+        OUT_DIR, "film_threegate_demo.json")
+    with open(tg_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(tg_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("threegate demo:", tg_demo_path)
+    tg_svg_path = os.path.join(
+        OUT_DIR, "film_threegate_sheet.svg")
+    with open(tg_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(threegate_svg_text(
+            "threegate-demo", _threegate_cards_demo(),
+            _threegate_shots_demo(),
+            12.0,
+            **_threegate_kwargs_demo(tg_bundle)))
+    print("threegate svg:", tg_svg_path)
+    tg_chapters_path = os.path.join(
+        OUT_DIR, "film_threegate_chapters.txt")
+    with open(tg_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(threegate_chapters_text(
+            "threegate-demo", _threegate_cards_demo(),
+            _threegate_shots_demo(),
+            12.0,
+            **_threegate_kwargs_demo(tg_bundle)))
+    print("threegate chapters:", tg_chapters_path)
+    tg_manifest_path = os.path.join(
+        OUT_DIR, "film_threegate_manifest.txt")
+    with open(tg_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(threegate_manifest_text(
+            "threegate-demo", _threegate_cards_demo(),
+            _threegate_shots_demo(),
+            12.0,
+            **_threegate_kwargs_demo(tg_bundle)))
+    print("threegate manifest:", tg_manifest_path)
+    tg_export_path = os.path.join(
+        OUT_DIR, "film_threegate_export.json")
+    with open(tg_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(threegate_export_json_text(
+            "threegate-demo", _threegate_cards_demo(),
+            _threegate_shots_demo(),
+            12.0,
+            **_threegate_kwargs_demo(tg_bundle)))
+    print("threegate export:", tg_export_path)
+    tg_csv_path = os.path.join(
+        OUT_DIR, "film_threegate_export.csv")
+    with open(tg_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(threegate_export_csv_text(
+            "threegate-demo", _threegate_cards_demo(),
+            _threegate_shots_demo(),
+            12.0,
+            **_threegate_kwargs_demo(tg_bundle)))
+    print("threegate export csv:", tg_csv_path)
+    tg_sheet_img = _draw_threegate_sheet(tg_good)
+    tg_sheet_path = os.path.join(
+        OUT_DIR, "film_threegate_sheet.png")
+    tg_sheet_img.save(tg_sheet_path)
+    print("threegate sheet:", tg_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -43707,7 +44006,11 @@ def main():
                  btg_report_path, btg_demo_path,
                  btg_svg_path, btg_chapters_path,
                  btg_manifest_path, btg_export_path,
-                 btg_csv_path, btg_sheet_path):
+                 btg_csv_path, btg_sheet_path,
+                 tg_report_path, tg_demo_path,
+                 tg_svg_path, tg_chapters_path,
+                 tg_manifest_path, tg_export_path,
+                 tg_csv_path, tg_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
