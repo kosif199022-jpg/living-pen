@@ -1933,6 +1933,11 @@ from film_check import (
     springseq_export_csv_text, springseq_plan, springseq_check,
     springseq_report, springseq_text, springseq_coverage,
     springseq_spring_value, SPRINGSEQ_GUARANTEES,
+    barcut_compile, barcut_at, barcut_png_bytes, barcut_svg_text,
+    barcut_chapters_text, barcut_manifest_text,
+    barcut_export_json_text, barcut_export_csv_text, barcut_plan,
+    barcut_check, barcut_report, barcut_text, barcut_coverage,
+    BARCUT_GUARANTEES, BARCUT_STAGES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -30343,6 +30348,105 @@ def _draw_springseq_sheet(good):
     return img
 
 
+def _barcut_kwargs_demo(bundle):
+    return {k: bundle[k] for k in ("audio", "exports", "probes")}
+
+
+def _barcut_args_demo(bundle):
+    return (bundle["title"], bundle["facts"], bundle["script"],
+            bundle["alignment"], bundle["scenes"], bundle["music"],
+            bundle["pipeline"], bundle["edition"])
+
+
+def _barcut_bundle(**over):
+    words = ["The", "tide", "log", "writes", "itself", "Panels",
+             "reveal", "the", "day", "The", "dial", "shows",
+             "the", "tide", "Start", "free", "today", "now"]
+    alignment = [{"word": w, "start_s": i * 0.5,
+                  "end_s": i * 0.5 + 0.4, "confidence": 0.95}
+                 for i, w in enumerate(words)]
+    bundle = {
+        "board": {"name": "barcut-demo"},
+        "licence": "contract-only",
+        "title": "barcut-demo",
+        "facts": [{"id": "f1", "source": "release notes",
+                   "verified": True},
+                  {"id": "f2", "source": "tide table",
+                   "verified": True}],
+        "script": [{"text": "The tide log writes itself",
+                    "fact_ids": ["f1"]},
+                   {"text": "Panels reveal the day",
+                    "fact_ids": ["f2"]}],
+        "alignment": alignment,
+        "scenes": [
+            {"id": "hook", "start_s": 0, "end_s": 4,
+             "label": "Hook", "reveals_s": [0.0, 2.0]},
+            {"id": "explain", "start_s": 4, "end_s": 8,
+             "label": "Explain", "reveals_s": [4.0, 6.0]},
+            {"id": "close", "start_s": 8, "end_s": 12,
+             "label": "Close", "reveals_s": [8.0]}],
+        "music": {"bpm": 120, "beats_per_bar": 4, "duck_db": 5,
+                  "licence": "own", "splice_bars": [0, 3]},
+        "pipeline": [{"stage": s, "sha256": "%064x" % (i + 1),
+                      **({"clean": True} if s == "lint" else {})}
+                     for i, s in enumerate(BARCUT_STAGES)],
+        "edition": {"style": "glass", "project_id": "bc-glass",
+                    "restyle_of": "bc-comic",
+                    "font_licence": "SIL OFL", "width": 1920,
+                    "height": 1080, "fps": 30, "duration_s": 12},
+        "audio": {"measured_lufs": -14.2, "true_peak_dbtp": -1.5},
+        "exports": [{"kind": "master", "sha256": "d" * 64,
+                     "width": 1920, "height": 1080},
+                    {"kind": "social", "sha256": "e" * 64,
+                     "width": 1080, "height": 1080}],
+        "probes": [{"t_s": 1.0, "expect_scene": "hook"},
+                   {"t_s": 9.0, "expect_scene": "close"}],
+        "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = barcut_compile(
+            *_barcut_args_demo(bundle),
+            **_barcut_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_barcut():
+    return {"plan": barcut_plan(_barcut_bundle())}
+
+
+def bad_barcut():
+    return {"plan": barcut_plan(_barcut_bundle(
+        licence="MIT",
+        script=[{"text": "Uncited claim", "fact_ids": []}]))}
+
+
+def warn_barcut():
+    bundle = _barcut_bundle()
+    bundle["alignment"][0]["confidence"] = 0.5
+    bundle["rendered"] = barcut_compile(
+        *_barcut_args_demo(bundle), **_barcut_kwargs_demo(bundle))
+    return {"plan": barcut_plan(bundle)}
+
+
+def _draw_barcut_sheet(good):
+    import io
+    bundle = _barcut_bundle()
+    strip = Image.open(io.BytesIO(barcut_png_bytes(
+        *_barcut_args_demo(bundle), **_barcut_kwargs_demo(bundle))))
+    img = Image.new("RGB", (strip.width, strip.height + 240),
+                    (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in BARCUT_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -40066,7 +40170,8 @@ def main():
                             "soundcut_coverage",
                             "showreel_coverage",
                             "samplecut_coverage",
-                            "springseq_coverage")
+                            "springseq_coverage",
+                            "barcut_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -48793,6 +48898,67 @@ def main():
     _draw_springseq_sheet(sp_good).save(sp_sheet_path)
     sp_paths.append(sp_sheet_path)
     print("springseq sheet:", sp_sheet_path)
+    # 236) Barcut beat-cut gate (motion-video-skill model):
+    # fact-cited script, forced alignment, cuts on beats,
+    # bar-spliced music, ordered hashed pipeline stages.
+    bc_good, bc_bad, bc_warn = (good_barcut(), bad_barcut(),
+                                warn_barcut())
+    for label, item in (("good", bc_good), ("bad", bc_bad),
+                        ("warn", bc_warn)):
+        print("barcut", label,
+              barcut_text(item["plan"]).splitlines()[0])
+    assert barcut_check(bc_good["plan"])["ok"]
+    assert barcut_check(bc_good["plan"])["barcut_ready"]
+    assert not barcut_check(bc_bad["plan"])["ok"]
+    assert barcut_check(bc_bad["plan"])["errors"] == 2
+    assert barcut_check(bc_warn["plan"])["ok"]
+    assert barcut_check(bc_warn["plan"])["warnings"] == 1
+    bc_rendered = _barcut_bundle()["rendered"]
+    assert bc_rendered["stats"]["scenes"] == 3
+    assert bc_rendered["stats"]["bars"] == 6
+    assert bc_rendered["stats"]["splice_times_s"] == [0.0, 6.0]
+    assert bc_rendered["stats"]["stages"] == 13
+    assert bc_rendered["stats"]["ship_ready"]
+    bc_bundle = _barcut_bundle()
+    bc_at = barcut_at(*_barcut_args_demo(bc_bundle), 1.0,
+                      **_barcut_kwargs_demo(bc_bundle))
+    assert bc_at["scene"] == "hook" and bc_at["word"] == "log"
+    assert bc_at["beat_index"] == 2 and bc_at["bar_index"] == 0
+    assert bc_at["ducked"] and bc_at["duck_db"] == 5
+    bc_again = barcut_at(*_barcut_args_demo(bc_bundle), 1.0,
+                         **_barcut_kwargs_demo(bc_bundle))
+    assert bc_again["sha256"] == bc_at["sha256"]
+    bc_reports = {"good": barcut_report(bc_good["plan"]),
+                  "bad": barcut_report(bc_bad["plan"]),
+                  "warn": barcut_report(bc_warn["plan"]),
+                  "at_1s": bc_at}
+    bc_paths = []
+    for name, payload in (("film_barcut_report.json", bc_reports),
+                          ("film_barcut_demo.json", bc_rendered)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, ensure_ascii=False)
+        bc_paths.append(path)
+        print("barcut", name, path)
+    for name, fn in (("film_barcut_sheet.svg", barcut_svg_text),
+                     ("film_barcut_chapters.txt",
+                      barcut_chapters_text),
+                     ("film_barcut_manifest.txt",
+                      barcut_manifest_text),
+                     ("film_barcut_export.json",
+                      barcut_export_json_text),
+                     ("film_barcut_export.csv",
+                      barcut_export_csv_text)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(fn(*_barcut_args_demo(bc_bundle),
+                        **_barcut_kwargs_demo(bc_bundle)))
+        bc_paths.append(path)
+        print("barcut", name, path)
+    bc_sheet_path = os.path.join(OUT_DIR, "film_barcut_sheet.png")
+    _draw_barcut_sheet(bc_good).save(bc_sheet_path)
+    bc_paths.append(bc_sheet_path)
+    print("barcut sheet:", bc_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -49279,7 +49445,7 @@ def main():
                  tdc_manifest_path, tdc_export_path,
                  tdc_csv_path, tdc_sheet_path,
                  *mv_paths, *sc_paths, *sr_paths, *sm_paths,
-                 *sp_paths):
+                 *sp_paths, *bc_paths):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")

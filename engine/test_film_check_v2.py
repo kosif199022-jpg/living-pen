@@ -27284,7 +27284,7 @@ def test_gate_apply_accepted_audit_clean():
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
     assert audit["top_level_defs"] == 2567
-    assert src.count("\n") == 144859
+    assert src.count("\n") == 144869
 
 
 def test_gate_evaluate_delegate_counts():
@@ -27343,7 +27343,7 @@ def test_gate_evaluate_audit_clean():
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
     assert audit["top_level_defs"] == 2567
-    assert src.count("\n") == 144859
+    assert src.count("\n") == 144869
 
 
 def test_gate_coverage_delegate_counts():
@@ -27444,7 +27444,8 @@ def test_gate_coverage_battery_identical():
                             "soundcut_coverage",
                             "showreel_coverage",
                             "samplecut_coverage",
-                            "springseq_coverage")
+                            "springseq_coverage",
+                            "barcut_coverage")
         and not n.startswith("_")
         and callable(getattr(fc, n)))
     assert len(names) == 108
@@ -27494,7 +27495,7 @@ def test_gate_coverage_audit_clean():
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
     assert audit["top_level_defs"] == 2567
-    assert src.count("\n") == 144859
+    assert src.count("\n") == 144869
 
 
 from film_check import (suggestzoom_compile,
@@ -30920,7 +30921,7 @@ def test_gate_findings_normalise_audit_clean():
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
     assert audit["top_level_defs"] == 2567
-    assert src.count("\n") == 144859
+    assert src.count("\n") == 144869
 
 
 def test_gate_apply_accepted_legacy_delegate_counts():
@@ -49553,7 +49554,7 @@ def test_audit174_check_report_signature_mirrors_storyboard():
     board_sig = inspect.signature(fc.check_storyboard)
     assert list(report_sig.parameters) == \
         list(board_sig.parameters)
-    assert len(report_sig.parameters) == 232
+    assert len(report_sig.parameters) == 233
     assert report_sig.return_annotation is dict
     for name, param in board_sig.parameters.items():
         assert report_sig.parameters[name].default == \
@@ -49571,7 +49572,7 @@ def test_audit174_check_report_binding_errors_exact():
          "argument 'shot_tests'"),
         (lambda: check_report(_rel_board(),
                               *([None] * 400)),
-         "check_report() takes from 1 to 232 positional "
+         "check_report() takes from 1 to 233 positional "
          "arguments but 401 were given"),
     ]
     for call, message in cases:
@@ -49594,7 +49595,7 @@ def test_audit174_check_report_forwarding_collapsed():
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
     assert audit["top_level_defs"] == 2567
-    assert src.count("\n") == 144859
+    assert src.count("\n") == 144869
 
 
 
@@ -51600,7 +51601,7 @@ def test_audit180_no_duplicate_num_bodies_remain():
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
     assert audit["top_level_defs"] == 2567
-    assert src.count("\n") == 144859
+    assert src.count("\n") == 144869
 
 
 
@@ -53649,7 +53650,7 @@ def test_audit186_no_duplicate_text_bodies_remain():
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
     assert audit["top_level_defs"] == 2567
-    assert src.count("\n") == 144859
+    assert src.count("\n") == 144869
 
 from film_check import (motionpack_compile,
                         motionpack_at,
@@ -55086,7 +55087,7 @@ def test_audit192_no_duplicate_report_bodies_remain():
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
     assert audit["top_level_defs"] == 2567
-    assert src.count("\n") == 144859
+    assert src.count("\n") == 144869
 
 
 from film_check import (fcpbridge_compile, fcpbridge_at,
@@ -56771,7 +56772,7 @@ def test_audit198_no_duplicate_check_bodies_remain():
     assert audit["dead_count"] == 0
     assert audit["duplicate_count"] == 0
     assert audit["top_level_defs"] == 2567
-    assert src.count("\n") == 144859
+    assert src.count("\n") == 144869
 
 
 from film_check import (springseq_compile, springseq_at,
@@ -56973,3 +56974,184 @@ def test_springseq_wired_check_report():
     report = check_report(_rel_board(), springseq={"plan": bad})
     assert not report["passed"]
     assert any(f["rule"] == "springseq" for f in report["findings"])
+
+
+from film_check import (barcut_compile, barcut_at, barcut_png_bytes,
+                        barcut_svg_text, barcut_chapters_text,
+                        barcut_manifest_text, barcut_export_json_text,
+                        barcut_export_csv_text, barcut_plan,
+                        barcut_check, barcut_report, barcut_text,
+                        barcut_coverage, barcut_bar_s)
+from demo_film_check import (_barcut_bundle, _barcut_args_demo,
+                             _barcut_kwargs_demo)
+
+
+def _barcut_codes_t(plan):
+    return {f["code"] for f in barcut_check(plan)["findings"]}
+
+
+def _barcut_recompile_t(bundle):
+    bundle["rendered"] = barcut_compile(
+        *_barcut_args_demo(bundle), **_barcut_kwargs_demo(bundle))
+    return bundle
+
+
+def test_barcut_good_ships():
+    plan = barcut_plan(_barcut_bundle())
+    result = barcut_check(plan)
+    assert result["ok"] and result["barcut_ready"]
+    assert result["errors"] == 0 and result["warnings"] == 0
+
+
+def test_barcut_compile_totals():
+    bundle = _barcut_bundle()
+    req = barcut_compile(*_barcut_args_demo(bundle),
+                         **_barcut_kwargs_demo(bundle))
+    assert req["stats"]["scenes"] == 3
+    assert req["stats"]["bars"] == 6
+    assert req["stats"]["splice_times_s"] == [0.0, 6.0]
+    assert req["stats"]["stages"] == 13
+    assert req["stats"]["ship_ready"]
+
+
+def test_barcut_bar_seconds_computed():
+    assert barcut_bar_s(120, 4) == 2.0
+    assert barcut_bar_s(90, 3) == 2.0
+
+
+def test_barcut_at_deterministic():
+    bundle = _barcut_bundle()
+    state = barcut_at(*_barcut_args_demo(bundle), 1.0,
+                      **_barcut_kwargs_demo(bundle))
+    assert state["scene"] == "hook" and state["word"] == "log"
+    assert state["beat_index"] == 2 and state["ducked"]
+    assert state["sha256"] == barcut_at(
+        *_barcut_args_demo(bundle), 1.0,
+        **_barcut_kwargs_demo(bundle))["sha256"]
+
+
+def test_barcut_at_outside_refused():
+    bundle = _barcut_bundle()
+    try:
+        barcut_at(*_barcut_args_demo(bundle), 99,
+                  **_barcut_kwargs_demo(bundle))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("outside t_s accepted")
+
+
+def test_barcut_licence_blocks():
+    plan = barcut_plan(_barcut_bundle(licence="MIT"))
+    assert "barcut-licence" in _barcut_codes_t(plan)
+    assert not barcut_check(plan)["ok"]
+
+
+def test_barcut_uncited_line_blocks():
+    plan = barcut_plan(_barcut_bundle(
+        script=[{"text": "Claim", "fact_ids": []}]))
+    assert "barcut-uncited-line" in _barcut_codes_t(plan)
+
+
+def test_barcut_off_beat_cut_blocks():
+    bundle = _barcut_bundle()
+    bundle["scenes"][1]["start_s"] = 4.2
+    bundle["scenes"][0]["end_s"] = 4.2
+    plan = barcut_plan(_barcut_recompile_t(bundle))
+    assert "barcut-off-beat-cut" in _barcut_codes_t(plan)
+
+
+def test_barcut_off_word_reveal_blocks():
+    bundle = _barcut_bundle()
+    bundle["scenes"][0]["reveals_s"] = [0.25]
+    plan = barcut_plan(_barcut_recompile_t(bundle))
+    assert "barcut-off-word-reveal" in _barcut_codes_t(plan)
+
+
+def test_barcut_bad_splice_blocks():
+    bundle = _barcut_bundle()
+    bundle["music"]["splice_bars"] = [0, 2.5]
+    plan = barcut_plan(_barcut_recompile_t(bundle))
+    assert "barcut-bad-splice" in _barcut_codes_t(plan)
+
+
+def test_barcut_duck_range_blocks():
+    bundle = _barcut_bundle()
+    bundle["music"]["duck_db"] = 2
+    plan = barcut_plan(_barcut_recompile_t(bundle))
+    assert "barcut-bad-music" in _barcut_codes_t(plan)
+
+
+def test_barcut_pipeline_order_blocks():
+    bundle = _barcut_bundle()
+    bundle["pipeline"] = list(reversed(bundle["pipeline"]))
+    plan = barcut_plan(_barcut_recompile_t(bundle))
+    assert "barcut-bad-pipeline" in _barcut_codes_t(plan)
+
+
+def test_barcut_restyle_same_project_blocks():
+    bundle = _barcut_bundle()
+    bundle["edition"]["restyle_of"] = "bc-glass"
+    plan = barcut_plan(_barcut_recompile_t(bundle))
+    assert "barcut-bad-edition" in _barcut_codes_t(plan)
+
+
+def test_barcut_low_confidence_warns():
+    bundle = _barcut_bundle()
+    bundle["alignment"][0]["confidence"] = 0.5
+    plan = barcut_plan(_barcut_recompile_t(bundle))
+    result = barcut_check(plan)
+    assert result["ok"] and result["warnings"] == 1
+    assert "barcut-low-confidence" in _barcut_codes_t(plan)
+
+
+def test_barcut_missing_social_blocks():
+    bundle = _barcut_bundle()
+    bundle["exports"] = bundle["exports"][:1]
+    plan = barcut_plan(_barcut_recompile_t(bundle))
+    assert "barcut-missing-export" in _barcut_codes_t(plan)
+
+
+def test_barcut_probe_mismatch_blocks():
+    plan = barcut_plan(_barcut_bundle(
+        probes=[{"t_s": 1.0, "expect_scene": "close"}]))
+    assert "barcut-probe-mismatch" in _barcut_codes_t(plan)
+
+
+def test_barcut_rendered_mismatch_blocks():
+    bundle = _barcut_bundle()
+    bundle["rendered"] = {"stale": True}
+    plan = barcut_plan(bundle)
+    assert "barcut-rendered-mismatch" in _barcut_codes_t(plan)
+    assert not barcut_check(plan)["barcut_ready"]
+
+
+def test_barcut_exports_render():
+    bundle = _barcut_bundle()
+    args, kw = _barcut_args_demo(bundle), _barcut_kwargs_demo(bundle)
+    assert barcut_png_bytes(*args, **kw)[:8] == b"\x89PNG\r\n\x1a\n"
+    assert "<svg" in barcut_svg_text(*args, **kw)
+    assert "hook" in barcut_chapters_text(*args, **kw)
+    assert "sha256" in barcut_manifest_text(*args, **kw)
+    assert "barcut-demo" in barcut_export_json_text(*args, **kw)
+    assert barcut_export_csv_text(*args, **kw).startswith(
+        "scene,start_s")
+
+
+def test_barcut_coverage_and_text():
+    cov = barcut_coverage()
+    assert cov["total"] == 8 and cov["enforced"] == 8
+    text = barcut_text(barcut_plan(_barcut_bundle()))
+    assert "SHIPS" in text.splitlines()[0]
+    assert barcut_report(barcut_plan(_barcut_bundle()))["by_code"] \
+        == {}
+
+
+def test_barcut_wired_check_report():
+    plan = barcut_plan(_barcut_bundle())
+    report = check_report(_rel_board(), barcut={"plan": plan})
+    assert report["passed"] and report["errors"] == 0
+    bad = barcut_plan(_barcut_bundle(licence="MIT"))
+    report = check_report(_rel_board(), barcut={"plan": bad})
+    assert not report["passed"]
+    assert any(f["rule"] == "barcut" for f in report["findings"])

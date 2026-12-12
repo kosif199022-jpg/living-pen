@@ -167,6 +167,15 @@ import numpy as np
 # the QA check and the renderer can never drift apart again.
 from film_typography import (SAFE_BOX_W, SAFE_BOX_H, caption_safe_box,
                              live_lyrics_check)
+# barcut lives in its own module (run 201): film_check is at its
+# line budget, so new gates land beside it and wire in here.
+from film_barcut import (BARCUT_GUARANTEES, BARCUT_STAGES,
+                         barcut_at, barcut_bar_s, barcut_chapters_text,
+                         barcut_check, barcut_compile, barcut_coverage,
+                         barcut_export_csv_text, barcut_export_json_text,
+                         barcut_manifest_text, barcut_plan,
+                         barcut_png_bytes, barcut_report, barcut_svg_text,
+                         barcut_text)
 
 __all__ = [
     "Finding",
@@ -143029,7 +143038,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      soundcut=None,
                      showreel=None,
                      samplecut=None,
-                     springseq=None):
+                     springseq=None, barcut=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -144085,6 +144094,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
         ("showreel", showreel, showreel_check),
         ("samplecut", samplecut, samplecut_check),
         ("springseq", springseq, springseq_check),
+        ("barcut", barcut, barcut_check),
     ))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
