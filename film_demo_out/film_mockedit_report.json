@@ -1,0 +1,269 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "mockedit_ready": true,
+    "complete": true,
+    "mockedit_verified": true,
+    "facts": {
+      "words": 40,
+      "kept_words": 40,
+      "applied_cuts": 4,
+      "tool_calls": 6,
+      "output_duration_s": 16.0,
+      "compression": 0.8,
+      "caption_coverage": 0.96875,
+      "probes_passed": 2,
+      "ship_ready": true,
+      "sha256": "122915fdf9d84c2dd6ca6ef095b085a3199e4622a405913be337261d1b8f2add"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "source",
+        "session",
+        "cuts",
+        "framing",
+        "captions",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "source",
+          "status": "covered",
+          "note": "local-only untouched take"
+        },
+        {
+          "stage": "session",
+          "status": "covered",
+          "note": "MCP calls, args hashes, undoable"
+        },
+        {
+          "stage": "cuts",
+          "status": "covered",
+          "note": "word-boundary approved cuts, probes"
+        },
+        {
+          "stage": "framing",
+          "status": "covered",
+          "note": "speaker keyframes, 9:16 crop"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "styled chunks from kept words"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "loudness, mp4 export, totals"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "mockedit: 0 error(s), 0 warning(s), mockedit_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "mockedit-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (NirjharBhattacharjee/mockingbird, MIT per README, local agent-edit session contract; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "mockedit-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the output",
+        "hint": "caption at least half the output",
+        "guarantee": "captions"
+      }
+    ],
+    "waived": [],
+    "mockedit_ready": false,
+    "complete": true,
+    "mockedit_verified": true,
+    "facts": {
+      "words": 40,
+      "kept_words": 40,
+      "applied_cuts": 4,
+      "tool_calls": 6,
+      "output_duration_s": 16.0,
+      "compression": 0.8,
+      "caption_coverage": 0.0,
+      "probes_passed": 2,
+      "ship_ready": false,
+      "sha256": "ec832edeb392f15bab60a8923c10c7bce74fc80279b24468abff0a4d40b00077"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "source",
+        "session",
+        "cuts",
+        "framing",
+        "captions",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "source",
+          "status": "covered",
+          "note": "local-only untouched take"
+        },
+        {
+          "stage": "session",
+          "status": "covered",
+          "note": "MCP calls, args hashes, undoable"
+        },
+        {
+          "stage": "cuts",
+          "status": "covered",
+          "note": "word-boundary approved cuts, probes"
+        },
+        {
+          "stage": "framing",
+          "status": "covered",
+          "note": "speaker keyframes, 9:16 crop"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "styled chunks from kept words"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "loudness, mp4 export, totals"
+        }
+      ]
+    },
+    "by_code": {
+      "mockedit-licence": 1,
+      "mockedit-caption-coverage": 1
+    },
+    "text": "mockedit: 2 error(s), 0 warning(s), mockedit_ready=False — BLOCKED\n[mockedit-licence] licence 'MIT' is not contract-only (NirjharBhattacharjee/mockingbird, MIT per README, local agent-edit session contract; house pattern contract-only, host outside, no code or text copied)\n[mockedit-caption-coverage] captions cover only 0% of the output"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "mockedit-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled source/cut/call []",
+        "hint": "label the source and every row",
+        "guarantee": "source"
+      }
+    ],
+    "waived": [],
+    "mockedit_ready": true,
+    "complete": true,
+    "mockedit_verified": true,
+    "facts": {
+      "words": 40,
+      "kept_words": 40,
+      "applied_cuts": 4,
+      "tool_calls": 6,
+      "output_duration_s": 16.0,
+      "compression": 0.8,
+      "caption_coverage": 0.96875,
+      "probes_passed": 2,
+      "ship_ready": true,
+      "sha256": "8e9d8d9888628368c794cf09f06c3741e603889c3021ad13fa546e7b16d673c5"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "source",
+        "session",
+        "cuts",
+        "framing",
+        "captions",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "storyboard, contract-only licence"
+        },
+        {
+          "stage": "source",
+          "status": "covered",
+          "note": "local-only untouched take"
+        },
+        {
+          "stage": "session",
+          "status": "covered",
+          "note": "MCP calls, args hashes, undoable"
+        },
+        {
+          "stage": "cuts",
+          "status": "covered",
+          "note": "word-boundary approved cuts, probes"
+        },
+        {
+          "stage": "framing",
+          "status": "covered",
+          "note": "speaker keyframes, 9:16 crop"
+        },
+        {
+          "stage": "captions",
+          "status": "covered",
+          "note": "styled chunks from kept words"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "loudness, mp4 export, totals"
+        }
+      ]
+    },
+    "by_code": {
+      "mockedit-unlabelled": 1
+    },
+    "text": "mockedit: 0 error(s), 1 warning(s), mockedit_ready=True — SHIPS\n[mockedit-unlabelled] unlabelled source/cut/call []"
+  },
+  "at_1s": {
+    "t_s": 1.0,
+    "frame": 30,
+    "segment": "keep-1",
+    "source_t_s": 1.5,
+    "word": "wakes",
+    "caption": "the harbour wakes before",
+    "crop": {
+      "x": 609.333333,
+      "y": 0.0,
+      "w": 608.0,
+      "h": 1080.0
+    },
+    "applied_cuts": 4,
+    "tool_calls": 6,
+    "sha256": "04aff44d5a35b6456d2e8495b281e235cfb4e52238e120ebbfb87f225e8b6a6c"
+  }
+}

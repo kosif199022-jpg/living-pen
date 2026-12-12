@@ -1,0 +1,4 @@
+mockedit mockedit-demo
+source take1 1920x1080 local-only True untouched True duration 20.0s output 16.0s compression 0.80 frames 480
+words 40 kept 40 proposals 5 applied 4 rejected 1 pending 0 removed 4.0s tool calls 6 destructive 2 keyframes 3 captions 10 chunks 97% style Amiri 64px bottom loudness -14.2/-14.0 LUFS exports e1:mp4,e2:srt
+ship_ready True sha256 122915fdf9d84c2dd6ca6ef095b085a3199e4622a405913be337261d1b8f2add

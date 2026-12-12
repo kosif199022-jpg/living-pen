@@ -1,0 +1,11 @@
+00:00 keep-1 source 0.5-6.5s
+00:06 keep-2 source 8.0-14.0s
+00:12 keep-3 source 15.5-19.5s
+00:00 caption the harbour wakes before
+00:01 caption dawn and the boats
+00:03 caption head home over calm
+00:04 caption water while gulls circle
+00:06 caption above the quiet pier
+00:08 caption and nets dry in
+00:09 caption early light today we
+00:11 caption sail the harbour wakes

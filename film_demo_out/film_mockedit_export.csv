@@ -1,0 +1,7 @@
+seq,tool,args_hash,result,destructive,undoable
+1,transcribe,a1,ok,False,True
+2,propose_cuts,a2,ok,False,True
+3,apply_cuts,a3,ok,True,True
+4,frame_speaker,a4,ok,False,True
+5,caption_words,a5,ok,False,True
+6,export_mp4,a6,ok,True,True
