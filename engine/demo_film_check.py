@@ -1690,6 +1690,19 @@ from film_check import (
     bestcut_report,
     bestcut_text,
     BESTCUT_GUARANTEES,
+    editrun_compile,
+    editrun_at,
+    editrun_png_bytes,
+    editrun_svg_text,
+    editrun_chapters_text,
+    editrun_manifest_text,
+    editrun_export_json_text,
+    editrun_export_csv_text,
+    editrun_plan,
+    editrun_check,
+    editrun_report,
+    editrun_text,
+    EDITRUN_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -27574,6 +27587,165 @@ def _draw_bestcut_sheet(good):
 
 
 
+def _editrun_intake_demo():
+    return {"route": "talking-head",
+            "recipe": "harbour-short",
+            "fields": [
+                {"field": "goal", "label": "Goal",
+                 "required": True, "asked_count": 1,
+                 "answered": True, "settled": True},
+                {"field": "format", "label": "Format",
+                 "required": True, "asked_count": 1,
+                 "answered": True, "settled": True},
+                {"field": "length", "label": "Length",
+                 "required": True, "asked_count": 1,
+                 "answered": True, "settled": True},
+                {"field": "music", "label": "Music",
+                 "required": False, "asked_count": 1,
+                 "answered": True, "settled": True}]}
+
+
+def _editrun_stages_demo():
+    rows = [
+        ("s1", "Survey footage", "survey"),
+        ("s2", "Draft plan", "plan"),
+        ("s3", "First draft", "draft"),
+        ("s4", "Survey audit", "audit"),
+        ("s5", "User gate check", "other"),
+        ("s6", "Apply one edit", "apply"),
+        ("s7", "Captions", "caption"),
+        ("s8", "Titles", "other"),
+        ("s9", "Duck music", "mix"),
+        ("s10", "Colour pass", "colour"),
+        ("s11", "Critic audit", "audit"),
+        ("s12", "Final QA", "other"),
+        ("s13", "Export final", "export")]
+    return [{"id": sid, "label": label, "kind": kind,
+             "status": "done", "required": True,
+             "evidence": {"label": label + " proof",
+                          "hash": "ev%02d" % (i + 1)}}
+            for i, (sid, label, kind) in enumerate(rows)]
+
+
+def _editrun_plan_demo():
+    return {"id": "plan1", "cut_count": 18,
+            "checked_before_apply": True,
+            "check_errors": 0, "applied": True,
+            "applied_as_one_edit": True,
+            "undoable": True,
+            "includes": {"captions": True,
+                         "titles": True,
+                         "ducking": True},
+            "batched_calls": 3,
+            "individual_calls": 42}
+
+
+def _editrun_audits_demo():
+    return [
+        {"id": "a1", "label": "Footage survey",
+         "kind": "survey", "verdict": "pass",
+         "findings": [
+             {"id": "f1", "severity": "minor",
+              "resolved": True, "label": "room tone"}]},
+        {"id": "a2", "label": "Draft critic",
+         "kind": "critic", "verdict": "pass",
+         "findings": []}]
+
+
+def _editrun_gates_demo():
+    return [
+        {"id": "g1", "label": "Approve plan",
+         "before_stage": "s6", "status": "approved"},
+        {"id": "g2", "label": "Approve export",
+         "before_stage": "s13", "status": "approved"}]
+
+
+def _editrun_captions_demo():
+    return [{"start_s": 0, "end_s": 30,
+             "text": "the harbour wakes before dawn"},
+            {"start_s": 30, "end_s": 60,
+             "text": "and the boats head home"}]
+
+
+def _editrun_probes_demo():
+    return [{"stage_id": "s6",
+             "expect_status": "done"},
+            {"stage_id": "s13",
+             "expect_status": "done"}]
+
+
+def _editrun_kwargs_demo(bundle):
+    return {"duration_s": bundle["duration_s"],
+            "fps": bundle["fps"],
+            "plan": bundle["plan"],
+            "audits": bundle["audits"],
+            "user_gates": bundle["user_gates"],
+            "probes": bundle["probes"],
+            "captions": bundle["captions"]}
+
+
+def _editrun_bundle(**over):
+    bundle = {"board": {"name": "editrun-demo"},
+              "licence": "contract-only",
+              "title": "editrun-demo",
+              "intake": _editrun_intake_demo(),
+              "stages": _editrun_stages_demo(),
+              "duration_s": 60.0, "fps": 30,
+              "plan": _editrun_plan_demo(),
+              "audits": _editrun_audits_demo(),
+              "user_gates": _editrun_gates_demo(),
+              "probes": _editrun_probes_demo(),
+              "captions": _editrun_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = editrun_compile(
+            bundle["title"], bundle["intake"],
+            bundle["stages"],
+            **_editrun_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_editrun():
+    return {"plan": editrun_plan(_editrun_bundle())}
+
+
+def bad_editrun():
+    return {"plan": editrun_plan(
+        _editrun_bundle(licence="MIT", captions=[]))}
+
+
+def warn_editrun():
+    stages = _editrun_stages_demo()
+    stages[-1]["label"] = ""
+    return {"plan": editrun_plan(
+        _editrun_bundle(stages=stages))}
+
+
+def _draw_editrun_sheet(good):
+    """Editrun sheet + guarantees."""
+    import io
+    bundle = _editrun_bundle()
+    strip = Image.open(io.BytesIO(
+        editrun_png_bytes(
+            "editrun-demo", _editrun_intake_demo(),
+            _editrun_stages_demo(),
+            **_editrun_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in EDITRUN_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -34927,7 +35099,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 174
+    assert _fc_src.count("return _gate_report(") == 175
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -35187,7 +35359,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 165
+    assert _gt_src.count("return _gate_text(") == 166
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -35475,7 +35647,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 153
+    assert _gp_src.count("return _gate_plan(") == 154
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -35877,7 +36049,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 153
+    assert _gc_src.count("return _gate_check(") == 154
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -36289,8 +36461,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 171
-    assert _ga_src.count("errors_first=True") == 107
+    assert _ga_src.count("return _gate_apply_accepted(") == 172
+    assert _ga_src.count("errors_first=True") == 108
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -36741,7 +36913,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 153
+    assert _ge_src.count("return _gate_evaluate(") == 154
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -37204,7 +37376,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 173
+    assert _gcov_src.count("return _gate_coverage(") == 174
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -37275,7 +37447,8 @@ def main():
                             "threegate_coverage",
                             "tackdiff_coverage",
                             "cutlist_coverage",
-                            "bestcut_coverage")
+                            "bestcut_coverage",
+                            "editrun_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -37772,8 +37945,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 106
-    assert _gfn_src.count("return _gate_normalise(") == 97
+        "add = _gate_finding_adder_declared(findings)") == 107
+    assert _gfn_src.count("return _gate_normalise(") == 98
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -38755,7 +38928,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 171
+        "return _gate_apply_accepted(") == 172
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -44413,6 +44586,125 @@ def main():
         OUT_DIR, "film_bestcut_sheet.png")
     bc_sheet_img.save(bc_sheet_path)
     print("bestcut sheet:", bc_sheet_path)
+    # 218. Editrun staged edit-run contract gate
+    # (dongnguyenvie/bashcut-agent-kit, MIT, 6 stars;
+    # editing skills drive an editor: ask-once intake,
+    # footage survey and draft critic audits, plan
+    # checked without editing then applied as one
+    # undoable edit with captions/titles/ducking,
+    # evidence-backed staged checklist, user workflow
+    # gates; house pattern contract only, host
+    # outside, no code or text copied).
+    er_good = good_editrun()
+    er_bad = bad_editrun()
+    er_warn = warn_editrun()
+    for label, bundle in (("good", er_good),
+                          ("bad", er_bad),
+                          ("warn", er_warn)):
+        print("editrun", label,
+              editrun_text(
+                  bundle["plan"]).splitlines()[0])
+    assert editrun_check(er_good["plan"])["ok"]
+    assert editrun_check(
+        er_good["plan"])["warnings"] == 0
+    assert editrun_check(er_bad["plan"])["errors"] == 2
+    assert editrun_check(er_warn["plan"])["ok"]
+    assert editrun_check(
+        er_warn["plan"])["warnings"] == 1
+    er_rendered = er_good["plan"]["rendered"]
+    assert er_rendered["stats"]["stages"] == 13
+    assert er_rendered["stats"]["stages_done"] == 13
+    assert er_rendered["stats"]["checklist_pct"] == 100.0
+    assert er_rendered["stats"]["plan_cuts"] == 18
+    assert er_rendered["stats"]["call_saving"] == 39
+    assert er_rendered["frames"] == 1800
+    assert er_rendered["stats"]["ship_ready"]
+    assert er_rendered["stats"][
+        "caption_coverage"] == 1.0
+    er_bundle = _editrun_bundle()
+    er_at = editrun_at(
+        "editrun-demo", _editrun_intake_demo(),
+        _editrun_stages_demo(), 5,
+        **_editrun_kwargs_demo(er_bundle))
+    assert er_at["stage"] == "s6"
+    assert er_at["status"] == "done"
+    assert er_at["done_up_to"] == 6
+    assert er_at["checklist_pct_up_to"] == round(
+        600 / 13, 6)
+    er_again = editrun_at(
+        "editrun-demo", _editrun_intake_demo(),
+        _editrun_stages_demo(), "s6",
+        **_editrun_kwargs_demo(er_bundle))
+    assert er_again["sha256"] == er_at["sha256"]
+    er_reports = {
+        "good": editrun_report(er_good["plan"]),
+        "bad": editrun_report(er_bad["plan"]),
+        "warn": editrun_report(er_warn["plan"]),
+        "at_s6": er_at}
+    er_report_path = os.path.join(
+        OUT_DIR, "film_editrun_report.json")
+    with open(er_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(er_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("editrun report:", er_report_path)
+    er_demo_path = os.path.join(
+        OUT_DIR, "film_editrun_demo.json")
+    with open(er_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(er_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("editrun demo:", er_demo_path)
+    er_svg_path = os.path.join(
+        OUT_DIR, "film_editrun_sheet.svg")
+    with open(er_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(editrun_svg_text(
+            "editrun-demo", _editrun_intake_demo(),
+            _editrun_stages_demo(),
+            **_editrun_kwargs_demo(er_bundle)))
+    print("editrun svg:", er_svg_path)
+    er_chapters_path = os.path.join(
+        OUT_DIR, "film_editrun_chapters.txt")
+    with open(er_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(editrun_chapters_text(
+            "editrun-demo", _editrun_intake_demo(),
+            _editrun_stages_demo(),
+            **_editrun_kwargs_demo(er_bundle)))
+    print("editrun chapters:", er_chapters_path)
+    er_manifest_path = os.path.join(
+        OUT_DIR, "film_editrun_manifest.txt")
+    with open(er_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(editrun_manifest_text(
+            "editrun-demo", _editrun_intake_demo(),
+            _editrun_stages_demo(),
+            **_editrun_kwargs_demo(er_bundle)))
+    print("editrun manifest:", er_manifest_path)
+    er_export_path = os.path.join(
+        OUT_DIR, "film_editrun_export.json")
+    with open(er_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(editrun_export_json_text(
+            "editrun-demo", _editrun_intake_demo(),
+            _editrun_stages_demo(),
+            **_editrun_kwargs_demo(er_bundle)))
+    print("editrun export:", er_export_path)
+    er_csv_path = os.path.join(
+        OUT_DIR, "film_editrun_export.csv")
+    with open(er_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(editrun_export_csv_text(
+            "editrun-demo", _editrun_intake_demo(),
+            _editrun_stages_demo(),
+            **_editrun_kwargs_demo(er_bundle)))
+    print("editrun export csv:", er_csv_path)
+    er_sheet_img = _draw_editrun_sheet(er_good)
+    er_sheet_path = os.path.join(
+        OUT_DIR, "film_editrun_sheet.png")
+    er_sheet_img.save(er_sheet_path)
+    print("editrun sheet:", er_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -44802,6 +45094,10 @@ def main():
                  bc_svg_path, bc_chapters_path,
                  bc_manifest_path, bc_export_path,
                  bc_csv_path, bc_sheet_path,
+                 er_report_path, er_demo_path,
+                 er_svg_path, er_chapters_path,
+                 er_manifest_path, er_export_path,
+                 er_csv_path, er_sheet_path,
                  bt_report_path, bt_demo_path,
                  bt_svg_path, bt_chapters_path,
                  bt_manifest_path, bt_export_path,
