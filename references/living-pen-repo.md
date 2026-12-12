@@ -4601,3 +4601,12 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Sync:** 3 engine + 22 proof byte-identical build==skill==program; SKILL.md 395→396 lines, api-inventory 411→412 lines.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+### Dev-10min run 192 — 2026-12-12 ~09:45 +03 — (a) engine audit/refactor + (g) sweep
+- **Slice (every-6th audit):** all 185 templated gate `*_report` wrappers in `film_check.py` (81 three-line + 104 wrapped four-line; AST-verified identical shape — docstring + `return _gate_report(<gate>_check, <gate>_text, plan)`) collapsed into one `_gate_report_fn(kind, noun)` factory beside `_gate_report`; each gate keeps name/docstring via a one-line binding, call sites unchanged. Check/text resolve by name at call time, exactly as the wrappers resolved them — required, since every report was defined before its text function. Demo audit section 113 updated (delegates 80→185, one `return _gate_report(` left).
+- **Proof:** equivalence fingerprint (all 185 reports × empty/junk plans incl. exact error wording, names, qualnames, docstrings) byte-identical before/after sha256 `1ddf264d…`; gate-report audit proof `b222be74…` + 13 regenerated audit/deadcode proofs byte-identical build==skill==program.
+- **Tests:** check_v2 **2889** (was 2886, 3 new audit tests; top_level_defs 2782→2598; film_check.py 141,273→140,817 lines, budget <141500→<141000, chars 5,769,791→5,751,763, dead 0/dup 0), py_compile clean, demo exit 0.
+- **Sync:** 3 engine + 13 proof byte-identical build==skill==program; SKILL.md 396→397 lines, api-inventory 412→413 lines.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Sweep:** scarlet/davidtvrdon/THE-AI-VIDEO-EDITOR/OpenDirector/awesome_ai_video_creation all already logged — no fresh lead.
+- **Upload:** @@UPLOAD@@
