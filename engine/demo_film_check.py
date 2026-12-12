@@ -1782,6 +1782,20 @@ from film_check import (
     motionpack_text,
     motionpack_coverage,
     MOTIONPACK_GUARANTEES,
+    truedoc_compile,
+    truedoc_at,
+    truedoc_png_bytes,
+    truedoc_svg_text,
+    truedoc_chapters_text,
+    truedoc_manifest_text,
+    truedoc_export_json_text,
+    truedoc_export_csv_text,
+    truedoc_plan,
+    truedoc_check,
+    truedoc_report,
+    truedoc_text,
+    truedoc_coverage,
+    TRUEDOC_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -28747,6 +28761,169 @@ def _draw_motionpack_sheet(good):
     return img
 
 
+def _truedoc_sources_demo():
+    return [
+        {"id": "letter", "label": "Harbour letter",
+         "kind": "primary",
+         "locator": "archive/letter-1911",
+         "hash": "src-letter",
+         "rights": "public domain",
+         "credit": "City archive"},
+        {"id": "ledger", "label": "Tide ledger",
+         "kind": "archive",
+         "locator": "archive/tide-ledger",
+         "hash": "src-ledger",
+         "rights": "CC BY 4.0",
+         "credit": "Port museum"},
+        {"id": "gauge", "label": "Gauge data",
+         "kind": "data",
+         "locator": "data/tide-gauge.csv",
+         "hash": "src-gauge",
+         "rights": "CC0",
+         "credit": "Gauge service"}]
+
+
+def _truedoc_kwargs_demo(bundle):
+    return {"duration_s": bundle["duration_s"],
+            "fps": bundle["fps"],
+            "detail": bundle["detail"],
+            "beats": bundle["beats"],
+            "claims": bundle["claims"],
+            "credits": bundle["credits"],
+            "review": bundle["review"],
+            "exports": bundle["exports"],
+            "captions": bundle["captions"],
+            "probes": bundle["probes"]}
+
+
+def _truedoc_bundle(**over):
+    bundle = {
+        "board": {"name": "truedoc-demo"},
+        "licence": "contract-only",
+        "title": "truedoc-demo",
+        "question": "Why did the harbour bell ring?",
+        "sources": _truedoc_sources_demo(),
+        "duration_s": 12.0, "fps": 24,
+        "detail": {
+            "source_id": "letter",
+            "description": "dated margin note",
+            "start_s": 3, "end_s": 6,
+            "box": [0.1, 0.2, 0.5, 0.3]},
+        "beats": [
+            {"id": "open", "role": "question",
+             "start_s": 0, "end_s": 3,
+             "source_ids": ["letter"],
+             "narration": "Why did it ring?"},
+            {"id": "look", "role": "detail",
+             "start_s": 3, "end_s": 6,
+             "source_ids": ["letter"],
+             "narration": "Read the margin note."},
+            {"id": "proof", "role": "evidence",
+             "start_s": 6, "end_s": 9,
+             "source_ids": ["ledger", "gauge"],
+             "narration": "Ledger meets gauge."},
+            {"id": "answer", "role": "answer",
+             "start_s": 9, "end_s": 11,
+             "source_ids": ["ledger"],
+             "narration": "The tide turned early."},
+            {"id": "credits", "role": "credit",
+             "start_s": 11, "end_s": 12,
+             "source_ids": ["letter", "ledger",
+                            "gauge"],
+             "narration": "Sources credited."}],
+        "claims": [
+            {"id": "c1", "beat_id": "look",
+             "text": "Note dated that morning",
+             "source_ids": ["letter"]},
+            {"id": "c2", "beat_id": "proof",
+             "text": "Ledger matches gauge",
+             "source_ids": ["ledger", "gauge"]},
+            {"id": "c3", "beat_id": "answer",
+             "text": "Tide turned early",
+             "source_ids": ["ledger"]}],
+        "credits": ["letter", "ledger", "gauge"],
+        "review": {"frames": 288, "width": 1080,
+                   "height": 1920,
+                   "caption_cues": 4,
+                   "srt_hash": "srt1"},
+        "exports": [
+            {"id": "film", "kind": "mp4",
+             "hash": "e-mp4", "fps": 24,
+             "width": 1080, "height": 1920},
+            {"id": "pack", "kind": "zip",
+             "hash": "e-pack",
+             "contents": ["script", "sources",
+                          "captions"]}],
+        "captions": [
+            {"start_s": i * 3, "end_s": i * 3 + 3,
+             "text": t}
+            for i, t in enumerate([
+                "Why did it ring",
+                "Read the margin note",
+                "Ledger meets the gauge",
+                "The tide turned early"])],
+        "probes": [
+            {"t_s": 1.5, "expect_beat": "open",
+             "expect_source": "letter"},
+            {"t_s": 4.5, "expect_beat": "look",
+             "expect_source": "letter"}],
+        "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = truedoc_compile(
+            bundle["title"], bundle["question"],
+            bundle["sources"],
+            **_truedoc_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_truedoc():
+    return {"plan": truedoc_plan(
+        _truedoc_bundle())}
+
+
+def bad_truedoc():
+    review = {"frames": 288, "width": 1080,
+              "height": 1920, "caption_cues": 0,
+              "srt_hash": "srt1"}
+    return {"plan": truedoc_plan(
+        _truedoc_bundle(licence="MIT",
+                        captions=[],
+                        review=review))}
+
+
+def warn_truedoc():
+    sources = _truedoc_sources_demo()
+    sources[0]["label"] = ""
+    return {"plan": truedoc_plan(
+        _truedoc_bundle(sources=sources))}
+
+
+def _draw_truedoc_sheet(good):
+    """Truedoc sheet + guarantees."""
+    import io
+    bundle = _truedoc_bundle()
+    strip = Image.open(io.BytesIO(
+        truedoc_png_bytes(
+            "truedoc-demo", bundle["question"],
+            _truedoc_sources_demo(),
+            **_truedoc_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height),
+                    (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in TRUEDOC_GUARANTEES:
+        draw.text((40, y),
+                  "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -36100,7 +36277,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 181
+    assert _fc_src.count("return _gate_report(") == 182
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -36361,7 +36538,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
     assert _gt_src.count("return _gate_text(") == 1
-    assert _gt_src.count(' = _gate_text_fn("') == 172
+    assert _gt_src.count(' = _gate_text_fn("') == 173
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -36649,7 +36826,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 160
+    assert _gp_src.count("return _gate_plan(") == 161
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -37051,7 +37228,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 160
+    assert _gc_src.count("return _gate_check(") == 161
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -37463,8 +37640,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 178
-    assert _ga_src.count("errors_first=True") == 114
+    assert _ga_src.count("return _gate_apply_accepted(") == 179
+    assert _ga_src.count("errors_first=True") == 115
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -37915,7 +38092,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 160
+    assert _ge_src.count("return _gate_evaluate(") == 161
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -38378,7 +38555,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 180
+    assert _gcov_src.count("return _gate_coverage(") == 181
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -38456,7 +38633,8 @@ def main():
                             "mockedit_coverage",
                             "adplan_coverage",
                             "htmltl_coverage",
-                            "motionpack_coverage")
+                            "motionpack_coverage",
+                            "truedoc_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -38953,8 +39131,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 113
-    assert _gfn_src.count("return _gate_normalise(") == 104
+        "add = _gate_finding_adder_declared(findings)") == 114
+    assert _gfn_src.count("return _gate_normalise(") == 105
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -39936,7 +40114,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 178
+        "return _gate_apply_accepted(") == 179
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -46428,6 +46606,130 @@ def main():
         OUT_DIR, "film_motionpack_sheet.png")
     mp_sheet_img.save(mp_sheet_path)
     print("motionpack sheet:", mp_sheet_path)
+    # 225. Truedoc primary-source documentary
+    # contract gate (EH-bitcoin/true-story-video,
+    # MIT; opening question, inspectable detail,
+    # sourced claims, MP4 plus editable pack,
+    # export-vs-contract review; house pattern
+    # contract only, host/agent/FFmpeg outside,
+    # no code or text copied).
+    tdc_good = good_truedoc()
+    tdc_bad = bad_truedoc()
+    tdc_warn = warn_truedoc()
+    for label, bundle in (("good", tdc_good),
+                          ("bad", tdc_bad),
+                          ("warn", tdc_warn)):
+        print("truedoc", label,
+              truedoc_text(
+                  bundle["plan"]).splitlines()[0])
+    assert truedoc_check(tdc_good["plan"])["ok"]
+    assert truedoc_check(
+        tdc_good["plan"])["warnings"] == 0
+    assert truedoc_check(tdc_bad["plan"])[
+        "errors"] == 2
+    assert truedoc_check(tdc_warn["plan"])["ok"]
+    assert truedoc_check(
+        tdc_warn["plan"])["warnings"] == 1
+    tdc_rendered = tdc_good["plan"]["rendered"]
+    assert tdc_rendered["stats"]["sources"] == 3
+    assert tdc_rendered["stats"][
+        "primary_sources"] == 2
+    assert tdc_rendered["stats"]["beats"] == 5
+    assert tdc_rendered["stats"]["claims"] == 3
+    assert tdc_rendered["stats"][
+        "sourced_share"] == 1.0
+    assert tdc_rendered["frames"] == 288
+    assert tdc_rendered["stats"]["ship_ready"]
+    assert tdc_rendered["stats"][
+        "caption_coverage"] == 1.0
+    assert tdc_rendered["stats"][
+        "detail_window_s"] == 3.0
+    tdc_bundle = _truedoc_bundle()
+    tdc_at = truedoc_at(
+        "truedoc-demo", tdc_bundle["question"],
+        _truedoc_sources_demo(), 4.5,
+        **_truedoc_kwargs_demo(tdc_bundle))
+    assert tdc_at["frame"] == 108
+    assert tdc_at["beat"] == "look"
+    assert tdc_at["role"] == "detail"
+    assert tdc_at["sources"] == ["letter"]
+    assert tdc_at["detail_active"] is True
+    assert tdc_at["caption"] == \
+        "Read the margin note"
+    tdc_again = truedoc_at(
+        "truedoc-demo", tdc_bundle["question"],
+        _truedoc_sources_demo(), 4.5,
+        **_truedoc_kwargs_demo(tdc_bundle))
+    assert tdc_again["sha256"] == tdc_at["sha256"]
+    tdc_reports = {
+        "good": truedoc_report(tdc_good["plan"]),
+        "bad": truedoc_report(tdc_bad["plan"]),
+        "warn": truedoc_report(tdc_warn["plan"]),
+        "at_4_5s": tdc_at}
+    tdc_report_path = os.path.join(
+        OUT_DIR, "film_truedoc_report.json")
+    with open(tdc_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(tdc_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("truedoc report:", tdc_report_path)
+    tdc_demo_path = os.path.join(
+        OUT_DIR, "film_truedoc_demo.json")
+    with open(tdc_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(tdc_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("truedoc demo:", tdc_demo_path)
+    tdc_svg_path = os.path.join(
+        OUT_DIR, "film_truedoc_sheet.svg")
+    with open(tdc_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(truedoc_svg_text(
+            "truedoc-demo", tdc_bundle["question"],
+            _truedoc_sources_demo(),
+            **_truedoc_kwargs_demo(tdc_bundle)))
+    print("truedoc svg:", tdc_svg_path)
+    tdc_chapters_path = os.path.join(
+        OUT_DIR, "film_truedoc_chapters.txt")
+    with open(tdc_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(truedoc_chapters_text(
+            "truedoc-demo", tdc_bundle["question"],
+            _truedoc_sources_demo(),
+            **_truedoc_kwargs_demo(tdc_bundle)))
+    print("truedoc chapters:", tdc_chapters_path)
+    tdc_manifest_path = os.path.join(
+        OUT_DIR, "film_truedoc_manifest.txt")
+    with open(tdc_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(truedoc_manifest_text(
+            "truedoc-demo", tdc_bundle["question"],
+            _truedoc_sources_demo(),
+            **_truedoc_kwargs_demo(tdc_bundle)))
+    print("truedoc manifest:", tdc_manifest_path)
+    tdc_export_path = os.path.join(
+        OUT_DIR, "film_truedoc_export.json")
+    with open(tdc_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(truedoc_export_json_text(
+            "truedoc-demo", tdc_bundle["question"],
+            _truedoc_sources_demo(),
+            **_truedoc_kwargs_demo(tdc_bundle)))
+    print("truedoc export:", tdc_export_path)
+    tdc_csv_path = os.path.join(
+        OUT_DIR, "film_truedoc_export.csv")
+    with open(tdc_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(truedoc_export_csv_text(
+            "truedoc-demo", tdc_bundle["question"],
+            _truedoc_sources_demo(),
+            **_truedoc_kwargs_demo(tdc_bundle)))
+    print("truedoc export csv:", tdc_csv_path)
+    tdc_sheet_img = _draw_truedoc_sheet(tdc_good)
+    tdc_sheet_path = os.path.join(
+        OUT_DIR, "film_truedoc_sheet.png")
+    tdc_sheet_img.save(tdc_sheet_path)
+    print("truedoc sheet:", tdc_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -46904,7 +47206,15 @@ def main():
                  ht_report_path, ht_demo_path,
                  ht_svg_path, ht_chapters_path,
                  ht_manifest_path, ht_export_path,
-                 ht_csv_path, ht_sheet_path):
+                 ht_csv_path, ht_sheet_path,
+                 mp_report_path, mp_demo_path,
+                 mp_svg_path, mp_chapters_path,
+                 mp_manifest_path, mp_export_path,
+                 mp_csv_path, mp_sheet_path,
+                 tdc_report_path, tdc_demo_path,
+                 tdc_svg_path, tdc_chapters_path,
+                 tdc_manifest_path, tdc_export_path,
+                 tdc_csv_path, tdc_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
