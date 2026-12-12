@@ -1898,6 +1898,20 @@ from film_check import (
     soundcut_text,
     soundcut_coverage,
     SOUNDCUT_GUARANTEES,
+    showreel_compile,
+    showreel_at,
+    showreel_png_bytes,
+    showreel_svg_text,
+    showreel_chapters_text,
+    showreel_manifest_text,
+    showreel_export_json_text,
+    showreel_export_csv_text,
+    showreel_plan,
+    showreel_check,
+    showreel_report,
+    showreel_text,
+    showreel_coverage,
+    SHOWREEL_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -29927,6 +29941,124 @@ def _draw_soundcut_sheet(good):
     return img
 
 
+def _showreel_source_demo():
+    return {"id": "harbour-reel-page", "sha256": "a" * 64,
+            "local_only": True, "deterministic": True,
+            "uses_random": False, "uses_wall_clock": False,
+            "remote_fetch": False}
+
+
+def _showreel_scenes_demo():
+    return [{"id": "hook", "start_s": 0.0, "end_s": 3.0,
+             "label": "Hook", "copy": "The tide log writes itself"},
+            {"id": "reveal", "start_s": 3.0, "end_s": 6.0,
+             "label": "Reveal", "copy": "Panels reveal the day"},
+            {"id": "dial", "start_s": 6.0, "end_s": 9.0,
+             "label": "Dial", "copy": "The dial shows the tide"},
+            {"id": "close", "start_s": 9.0, "end_s": 12.0,
+             "label": "Close", "copy": "Start free today"}]
+
+
+def _showreel_capture_demo():
+    return {"viewport_width": 540, "viewport_height": 960,
+            "device_scale": 2, "frame_count": 288,
+            "frame_ranges": [{"start": 0, "end": 143},
+                             {"start": 144, "end": 287}],
+            "dropped_frames": 0, "duplicated_frames": 0,
+            "seek": "frame/fps"}
+
+
+def _showreel_kwargs_demo(bundle):
+    return {k: bundle[k] for k in ("checkpoints", "assets",
+                                   "exports", "verification",
+                                   "captions", "probes",
+                                   "duration_s", "fps")}
+
+
+def _showreel_bundle(**over):
+    bundle = {"board": {"name": "showreel-demo"},
+              "licence": "contract-only", "title": "showreel-demo",
+              "source": _showreel_source_demo(),
+              "scenes": _showreel_scenes_demo(),
+              "capture": _showreel_capture_demo(),
+              "checkpoints": [
+                  {"id": "cp-script", "kind": "script",
+                   "approved": True,
+                   "approved_before_capture": True},
+                  {"id": "cp-theme", "kind": "theme",
+                   "approved": True,
+                   "approved_before_capture": True},
+                  {"id": "cp-outline", "kind": "outline",
+                   "approved": True,
+                   "approved_before_capture": True}],
+              "assets": [
+                  {"id": "font-local", "sha256": "b" * 64,
+                   "local_only": True, "remote": False},
+                  {"id": "dial-local", "sha256": "c" * 64,
+                   "local_only": True, "remote": False}],
+              "exports": [{"kind": "mp4", "sha256": "e" * 64,
+                           "aspect": "9:16", "width": 1080,
+                           "height": 1920}],
+              "verification": {"verified": True, "frames": 288,
+                               "sha256": "e" * 64},
+              "captions": [
+                  {"start_s": 0.0, "end_s": 3.0, "scene": "hook",
+                   "text": "The tide log writes itself"},
+                  {"start_s": 3.0, "end_s": 6.0, "scene": "reveal",
+                   "text": "Panels reveal the day"},
+                  {"start_s": 6.0, "end_s": 9.0, "scene": "dial",
+                   "text": "The dial shows the tide"},
+                  {"start_s": 9.0, "end_s": 12.0, "scene": "close",
+                   "text": "Start free today"}],
+              "probes": [{"t_s": 1.5, "expect_scene": "hook"},
+                         {"t_s": 7.5, "expect_scene": "dial"},
+                         {"t_s": 11.0, "expect_scene": "close"}],
+              "duration_s": 12.0, "fps": 24,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = showreel_compile(
+            bundle["title"], bundle["source"], bundle["scenes"],
+            bundle["capture"], **_showreel_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_showreel():
+    return {"plan": showreel_plan(_showreel_bundle())}
+
+
+def bad_showreel():
+    return {"plan": showreel_plan(_showreel_bundle(licence="MIT",
+                                                   captions=[]))}
+
+
+def warn_showreel():
+    scenes = _showreel_scenes_demo()
+    scenes[1]["label"] = ""
+    return {"plan": showreel_plan(_showreel_bundle(scenes=scenes))}
+
+
+def _draw_showreel_sheet(good):
+    """Showreel sheet + guarantees."""
+    import io
+    bundle = _showreel_bundle()
+    strip = Image.open(io.BytesIO(showreel_png_bytes(
+        "showreel-demo", bundle["source"], bundle["scenes"],
+        bundle["capture"], **_showreel_kwargs_demo(bundle))))
+    img = Image.new("RGB", (strip.width, strip.height + 216),
+                    (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in SHOWREEL_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -37281,7 +37413,7 @@ def main():
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
     assert _fc_src.count("return _gate_report(") == 1
-    assert _fc_src.count(' = _gate_report_fn("') == 189
+    assert _fc_src.count(' = _gate_report_fn("') == 190
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -37542,7 +37674,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
     assert _gt_src.count("return _gate_text(") == 1
-    assert _gt_src.count(' = _gate_text_fn("') == 180
+    assert _gt_src.count(' = _gate_text_fn("') == 181
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -37830,7 +37962,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 168
+    assert _gp_src.count("return _gate_plan(") == 169
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -38232,7 +38364,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 168
+    assert _gc_src.count("return _gate_check(") == 169
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -38644,8 +38776,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 186
-    assert _ga_src.count("errors_first=True") == 122
+    assert _ga_src.count("return _gate_apply_accepted(") == 187
+    assert _ga_src.count("errors_first=True") == 123
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -39096,7 +39228,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 168
+    assert _ge_src.count("return _gate_evaluate(") == 169
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -39559,7 +39691,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 188
+    assert _gcov_src.count("return _gate_coverage(") == 189
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -39645,7 +39777,8 @@ def main():
                             "fcpbridge_coverage",
                             "edljson_coverage",
                             "movelib_coverage",
-                            "soundcut_coverage")
+                            "soundcut_coverage",
+                            "showreel_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -40142,8 +40275,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 121
-    assert _gfn_src.count("return _gate_normalise(") == 112
+        "add = _gate_finding_adder_declared(findings)") == 122
+    assert _gfn_src.count("return _gate_normalise(") == 113
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -41125,7 +41258,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 186
+        "return _gate_apply_accepted(") == 187
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -48154,6 +48287,81 @@ def main():
     _draw_soundcut_sheet(sc_good).save(sc_sheet_path)
     sc_paths.append(sc_sheet_path)
     print("soundcut sheet:", sc_sheet_path)
+    # 233) Showreel deterministic code-rendered showreel gate
+    # (garden-skills model): hashed local source, no random/
+    # wall-clock/remote, checkpoints approved before capture,
+    # frame capture manifest, local assets.
+    sr_good, sr_bad, sr_warn = (good_showreel(), bad_showreel(),
+                                warn_showreel())
+    for label, item in (("good", sr_good), ("bad", sr_bad),
+                        ("warn", sr_warn)):
+        print("showreel", label,
+              showreel_text(item["plan"]).splitlines()[0])
+    assert showreel_check(sr_good["plan"])["ok"]
+    assert showreel_check(sr_good["plan"])["showreel_ready"]
+    assert not showreel_check(sr_bad["plan"])["ok"]
+    assert showreel_check(sr_bad["plan"])["errors"] == 2
+    assert showreel_check(sr_warn["plan"])["ok"]
+    assert showreel_check(sr_warn["plan"])["warnings"] == 1
+    sr_rendered = _showreel_bundle()["rendered"]
+    assert sr_rendered["stats"]["scenes"] == 4
+    assert sr_rendered["stats"]["checkpoints"] == 3
+    assert sr_rendered["stats"]["checkpoint_kinds"] == [
+        "outline", "script", "theme"]
+    assert sr_rendered["stats"]["assets"] == 2
+    assert sr_rendered["stats"]["viewport"] == [540, 960]
+    assert sr_rendered["stats"]["device_scale"] == 2
+    assert sr_rendered["stats"]["export_size"] == [1080, 1920]
+    assert sr_rendered["stats"]["captured_frames"] == 288
+    assert sr_rendered["stats"]["aspect"] == "9:16"
+    assert sr_rendered["frames"] == 288
+    assert sr_rendered["stats"]["ship_ready"]
+    assert sr_rendered["stats"]["caption_coverage"] == 1.0
+    sr_bundle = _showreel_bundle()
+    sr_at = showreel_at("showreel-demo", sr_bundle["source"],
+                        sr_bundle["scenes"], sr_bundle["capture"],
+                        1.5, **_showreel_kwargs_demo(sr_bundle))
+    assert sr_at["frame"] == 36 and sr_at["scene"] == "hook"
+    assert sr_at["seek_s"] == 1.5
+    assert sr_at["copy"] == "The tide log writes itself"
+    assert sr_at["caption"] == "The tide log writes itself"
+    sr_again = showreel_at("showreel-demo", sr_bundle["source"],
+                           sr_bundle["scenes"],
+                           sr_bundle["capture"], 1.5,
+                           **_showreel_kwargs_demo(sr_bundle))
+    assert sr_again["sha256"] == sr_at["sha256"]
+    sr_reports = {"good": showreel_report(sr_good["plan"]),
+                  "bad": showreel_report(sr_bad["plan"]),
+                  "warn": showreel_report(sr_warn["plan"]),
+                  "at_1_5s": sr_at}
+    sr_paths = []
+    for name, payload in (("film_showreel_report.json", sr_reports),
+                          ("film_showreel_demo.json", sr_rendered)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, ensure_ascii=False)
+        sr_paths.append(path)
+        print("showreel", name, path)
+    for name, fn in (("film_showreel_sheet.svg", showreel_svg_text),
+                     ("film_showreel_chapters.txt",
+                      showreel_chapters_text),
+                     ("film_showreel_manifest.txt",
+                      showreel_manifest_text),
+                     ("film_showreel_export.json",
+                      showreel_export_json_text),
+                     ("film_showreel_export.csv",
+                      showreel_export_csv_text)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(fn("showreel-demo", sr_bundle["source"],
+                        sr_bundle["scenes"], sr_bundle["capture"],
+                        **_showreel_kwargs_demo(sr_bundle)))
+        sr_paths.append(path)
+        print("showreel", name, path)
+    sr_sheet_path = os.path.join(OUT_DIR, "film_showreel_sheet.png")
+    _draw_showreel_sheet(sr_good).save(sr_sheet_path)
+    sr_paths.append(sr_sheet_path)
+    print("showreel sheet:", sr_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -48639,7 +48847,7 @@ def main():
                  tdc_svg_path, tdc_chapters_path,
                  tdc_manifest_path, tdc_export_path,
                  tdc_csv_path, tdc_sheet_path,
-                 *mv_paths, *sc_paths):
+                 *mv_paths, *sc_paths, *sr_paths):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
