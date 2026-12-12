@@ -1625,6 +1625,19 @@ from film_check import (
     mathtrack_report,
     mathtrack_text,
     MATHTRACK_GUARANTEES,
+    beatgrid_compile,
+    beatgrid_at,
+    beatgrid_png_bytes,
+    beatgrid_svg_text,
+    beatgrid_chapters_text,
+    beatgrid_manifest_text,
+    beatgrid_export_json_text,
+    beatgrid_export_csv_text,
+    beatgrid_plan,
+    beatgrid_check,
+    beatgrid_report,
+    beatgrid_text,
+    BEATGRID_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -26804,6 +26817,132 @@ def _draw_mathtrack_sheet(good):
     return img
 
 
+def _beatgrid_shots_demo():
+    return [
+        {"id": "s1", "label": "Harbour clips", "kind": "footage",
+         "source": "own", "start_s": 0, "end_s": 3,
+         "transition": "cut"},
+        {"id": "s2", "label": "Paper harbour", "kind": "photo",
+         "source": "own", "start_s": 3, "end_s": 6,
+         "transition": "wipe"},
+        {"id": "s3", "label": "Drawn skyline", "kind": "drawn",
+         "source": "drawn", "start_s": 6, "end_s": 9,
+         "transition": "cut"},
+        {"id": "s4", "label": "End card", "kind": "endcard",
+         "source": "drawn", "start_s": 9, "end_s": 12,
+         "transition": "cut"}]
+
+
+def _beatgrid_layers_demo():
+    return [
+        {"id": "head", "label": "Headline", "kind": "headline",
+         "shot": "s1", "z": 1, "start_s": 0, "end_s": 3},
+        {"id": "boat", "label": "Drawn boat",
+         "kind": "drawn_transparent", "shot": "s2", "z": 2,
+         "alpha": True, "start_s": 3, "end_s": 6},
+        {"id": "chart", "label": "Beat chart", "kind": "chart",
+         "shot": "s3", "z": 1, "start_s": 6, "end_s": 9},
+        {"id": "card", "label": "Follow card", "kind": "endcard",
+         "shot": "s4", "z": 1, "start_s": 9, "end_s": 12}]
+
+
+def _beatgrid_voice_demo():
+    return [{"start_s": 0, "end_s": 4.5, "label": "Voice A"},
+            {"start_s": 4.5, "end_s": 9, "label": "Voice B"}]
+
+
+def _beatgrid_captions_demo():
+    return [{"start_s": 0, "end_s": 6,
+             "text": "cut every shot on the beat",
+             "key_word": "beat"},
+            {"start_s": 6, "end_s": 12,
+             "text": "drawn layers float over footage",
+             "key_word": "drawn"}]
+
+
+def _beatgrid_probes_demo():
+    return [{"t_s": 1.5, "expect_shot": "s1"},
+            {"t_s": 4.5, "expect_shot": "s2"},
+            {"t_s": 7.5, "expect_shot": "s3"}]
+
+
+def _beatgrid_kwargs_demo(bundle):
+    return {"fps": bundle["fps"], "bpm": bundle["bpm"],
+            "beat_offset_s": bundle["beat_offset_s"],
+            "aspect": bundle["aspect"],
+            "width": bundle["width"],
+            "height": bundle["height"],
+            "voice": bundle["voice"],
+            "music": bundle["music"],
+            "cover_s": bundle["cover_s"],
+            "probes": bundle["probes"],
+            "captions": bundle["captions"]}
+
+
+def _beatgrid_bundle(**over):
+    bundle = {"board": {"name": "beatgrid-demo"},
+              "licence": "contract-only",
+              "title": "beatgrid-demo",
+              "shots": _beatgrid_shots_demo(),
+              "layers": _beatgrid_layers_demo(),
+              "duration_s": 12.0, "fps": 30, "bpm": 120,
+              "beat_offset_s": 0, "aspect": "9:16",
+              "width": 1080, "height": 1920,
+              "voice": _beatgrid_voice_demo(),
+              "music": {"gain": 0.8, "duck_gain": 0.2,
+                        "label": "Music"},
+              "cover_s": 1.5,
+              "probes": _beatgrid_probes_demo(),
+              "captions": _beatgrid_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = beatgrid_compile(
+            bundle["title"], bundle["shots"],
+            bundle["layers"], bundle["duration_s"],
+            **_beatgrid_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_beatgrid():
+    return {"plan": beatgrid_plan(_beatgrid_bundle())}
+
+
+def bad_beatgrid():
+    return {"plan": beatgrid_plan(
+        _beatgrid_bundle(licence="MIT", captions=[]))}
+
+
+def warn_beatgrid():
+    layers = _beatgrid_layers_demo()
+    layers[-1]["label"] = ""
+    return {"plan": beatgrid_plan(
+        _beatgrid_bundle(layers=layers))}
+
+
+def _draw_beatgrid_sheet(good):
+    """Beatgrid sheet + guarantees."""
+    import io
+    bundle = _beatgrid_bundle()
+    strip = Image.open(io.BytesIO(
+        beatgrid_png_bytes(
+            "beatgrid-demo", _beatgrid_shots_demo(),
+            _beatgrid_layers_demo(), 12.0,
+            **_beatgrid_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in BEATGRID_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -34157,7 +34296,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 169
+    assert _fc_src.count("return _gate_report(") == 170
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -34417,7 +34556,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 160
+    assert _gt_src.count("return _gate_text(") == 161
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -34705,7 +34844,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 148
+    assert _gp_src.count("return _gate_plan(") == 149
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -35107,7 +35246,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 148
+    assert _gc_src.count("return _gate_check(") == 149
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -35519,8 +35658,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 166
-    assert _ga_src.count("errors_first=True") == 102
+    assert _ga_src.count("return _gate_apply_accepted(") == 167
+    assert _ga_src.count("errors_first=True") == 103
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -35971,7 +36110,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 148
+    assert _ge_src.count("return _gate_evaluate(") == 149
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -36434,7 +36573,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 168
+    assert _gcov_src.count("return _gate_coverage(") == 169
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -36500,7 +36639,8 @@ def main():
                             "keeplist_coverage",
                             "actlock_coverage",
                             "isostory_coverage",
-                            "mathtrack_coverage")
+                            "mathtrack_coverage",
+                            "beatgrid_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -36997,8 +37137,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 101
-    assert _gfn_src.count("return _gate_normalise(") == 92
+        "add = _gate_finding_adder_declared(findings)") == 102
+    assert _gfn_src.count("return _gate_normalise(") == 93
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -37980,7 +38120,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 166
+        "return _gate_apply_accepted(") == 167
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -43003,6 +43143,126 @@ def main():
         OUT_DIR, "film_mathtrack_sheet.png")
     mth_sheet_img.save(mth_sheet_path)
     print("mathtrack sheet:", mth_sheet_path)
+    # 213. Beatgrid two-engine local reel contract gate
+    # (Octonove/invokard-studio, MIT per listing, 6 stars;
+    # montage from own footage/photos with voice, ducked
+    # music, word-by-word key-word captions and cuts on
+    # the beat, plus a drawn-animation engine joining as
+    # transparent layer or shot; nothing AI-generated,
+    # uploaded or paid; house pattern contract only, host
+    # outside, no code or text copied).
+    btg_good = good_beatgrid()
+    btg_bad = bad_beatgrid()
+    btg_warn = warn_beatgrid()
+    for label, bundle in (("good", btg_good),
+                          ("bad", btg_bad),
+                          ("warn", btg_warn)):
+        print("beatgrid", label,
+              beatgrid_text(
+                  bundle["plan"]).splitlines()[0])
+    assert beatgrid_check(btg_good["plan"])["ok"]
+    assert beatgrid_check(
+        btg_good["plan"])["warnings"] == 0
+    assert beatgrid_check(btg_bad["plan"])["errors"] == 2
+    assert beatgrid_check(btg_warn["plan"])["ok"]
+    assert beatgrid_check(
+        btg_warn["plan"])["warnings"] == 1
+    btg_rendered = btg_good["plan"]["rendered"]
+    assert btg_rendered["stats"]["shots"] == 4
+    assert btg_rendered["stats"]["layers"] == 4
+    assert btg_rendered["frames"] == 360
+    assert btg_rendered["stats"]["cuts_on_grid"] == 3
+    assert btg_rendered["stats"]["coverage"] == 1.0
+    assert btg_rendered["stats"]["duck_coverage"] == 0.75
+    assert btg_rendered["stats"]["cover_shot"] == "s1"
+    assert btg_rendered["stats"]["ship_ready"]
+    assert btg_rendered["stats"][
+        "caption_coverage"] == 1.0
+    btg_bundle = _beatgrid_bundle()
+    btg_at = beatgrid_at(
+        "beatgrid-demo", _beatgrid_shots_demo(),
+        _beatgrid_layers_demo(), 12.0, 7.5,
+        **_beatgrid_kwargs_demo(btg_bundle))
+    assert btg_at["shot_id"] == "s3"
+    assert btg_at["beat_index"] == 15
+    assert btg_at["beat_phase"] == 0.0
+    assert btg_at["ducked"] is True
+    assert btg_at["music_gain"] == 0.2
+    assert btg_at["caption"]["word"] == "layers"
+    btg_again = beatgrid_at(
+        "beatgrid-demo", _beatgrid_shots_demo(),
+        _beatgrid_layers_demo(), 12.0, 7.5,
+        **_beatgrid_kwargs_demo(btg_bundle))
+    assert btg_again["sha256"] == btg_at["sha256"]
+    btg_reports = {
+        "good": beatgrid_report(btg_good["plan"]),
+        "bad": beatgrid_report(btg_bad["plan"]),
+        "warn": beatgrid_report(btg_warn["plan"]),
+        "at_7_5": btg_at}
+    btg_report_path = os.path.join(
+        OUT_DIR, "film_beatgrid_report.json")
+    with open(btg_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(btg_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("beatgrid report:", btg_report_path)
+    btg_demo_path = os.path.join(
+        OUT_DIR, "film_beatgrid_demo.json")
+    with open(btg_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(btg_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("beatgrid demo:", btg_demo_path)
+    btg_svg_path = os.path.join(
+        OUT_DIR, "film_beatgrid_sheet.svg")
+    with open(btg_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(beatgrid_svg_text(
+            "beatgrid-demo", _beatgrid_shots_demo(),
+            _beatgrid_layers_demo(), 12.0,
+            **_beatgrid_kwargs_demo(btg_bundle)))
+    print("beatgrid svg:", btg_svg_path)
+    btg_chapters_path = os.path.join(
+        OUT_DIR, "film_beatgrid_chapters.txt")
+    with open(btg_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(beatgrid_chapters_text(
+            "beatgrid-demo", _beatgrid_shots_demo(),
+            _beatgrid_layers_demo(), 12.0,
+            **_beatgrid_kwargs_demo(btg_bundle)))
+    print("beatgrid chapters:", btg_chapters_path)
+    btg_manifest_path = os.path.join(
+        OUT_DIR, "film_beatgrid_manifest.txt")
+    with open(btg_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(beatgrid_manifest_text(
+            "beatgrid-demo", _beatgrid_shots_demo(),
+            _beatgrid_layers_demo(), 12.0,
+            **_beatgrid_kwargs_demo(btg_bundle)))
+    print("beatgrid manifest:", btg_manifest_path)
+    btg_export_path = os.path.join(
+        OUT_DIR, "film_beatgrid_export.json")
+    with open(btg_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(beatgrid_export_json_text(
+            "beatgrid-demo", _beatgrid_shots_demo(),
+            _beatgrid_layers_demo(), 12.0,
+            **_beatgrid_kwargs_demo(btg_bundle)))
+    print("beatgrid export:", btg_export_path)
+    btg_csv_path = os.path.join(
+        OUT_DIR, "film_beatgrid_export.csv")
+    with open(btg_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(beatgrid_export_csv_text(
+            "beatgrid-demo", _beatgrid_shots_demo(),
+            _beatgrid_layers_demo(), 12.0,
+            **_beatgrid_kwargs_demo(btg_bundle)))
+    print("beatgrid export csv:", btg_csv_path)
+    btg_sheet_img = _draw_beatgrid_sheet(btg_good)
+    btg_sheet_path = os.path.join(
+        OUT_DIR, "film_beatgrid_sheet.png")
+    btg_sheet_img.save(btg_sheet_path)
+    print("beatgrid sheet:", btg_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -43443,7 +43703,11 @@ def main():
                  mth_report_path, mth_demo_path,
                  mth_svg_path, mth_chapters_path,
                  mth_manifest_path, mth_export_path,
-                 mth_csv_path, mth_sheet_path):
+                 mth_csv_path, mth_sheet_path,
+                 btg_report_path, btg_demo_path,
+                 btg_svg_path, btg_chapters_path,
+                 btg_manifest_path, btg_export_path,
+                 btg_csv_path, btg_sheet_path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         print(f"{os.path.basename(path)} sha256 {digest[:16]} "
               f"({os.path.getsize(path)} bytes)")
