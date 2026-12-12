@@ -4442,3 +4442,12 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 
 - **Upload:** @@UPLOAD@@
+
+## Audit/refactor: check_report forwarding collapsed (dev-10min run 174, 2026-12-12 ~03:30 +03)
+
+- **Slice:** every-6th audit run. `check_report` carried a second hand-written copy of all 210 `check_storyboard` parameters plus 210 explicit forwarding assignments; collapsed into one binding against `check_storyboard.__code__` parameter names with identical TypeError wording (unknown keyword, multiple values, too-many-positional) and `__signature__` copied from `check_storyboard` (return annotation dict), so introspection still lists every gate and a new gate is declared once. film_check.py 127,666 -> 127,342 lines (-324); line budgets tightened 128000 -> 127500 in 5 asserts, exact-line asserts updated in 5.
+- **Also fixed:** arap `handle_error` float noise 1.29e-14 snapped to 0.0 below 1e-12; `test_arap_good_ready` was failing in this environment before the change (verified on the untouched skill tree copy).
+- **Proof:** equivalence before/after JSON byte-identical, sha256 `2b00ab3e…` (8 combined gates: 27 errors, 1 warning, 28 findings; empty; positional; bad-bundle ValueError; 3 binding TypeErrors; 210 params matching) + audit report `hidden_files/audit-174/report.json` sha256 `e7775456…` + 13 regenerated audit/deadcode proofs + `film_arap_report.json` sha256 `0b9a1a0d…`, byte-identical build==skill==program.
+- **Tests:** check_v2 **2489/2489** (was 2486 claimed; in this environment 2488/2489 before the arap fix, sole failure pre-existing; 3 new audit tests; 25 wiring asserts moved from `x=x in src` forwarding text to signature membership; top_level_defs 2726 unchanged; deadcode chars 5,180,059 < 5.2M; dead 0/dup 0). py_compile clean; demo exit 0 build tree.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
