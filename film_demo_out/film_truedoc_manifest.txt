@@ -1,0 +1,9 @@
+truedoc manifest: truedoc-demo
+question: Why did the harbour bell ring?
+sources: 3 primary: 2 beats: 5 claims: 3
+sha256: 83c12e2bce29344146566a423004e3a1f037f82722e27a850f835a6d8a1e78dd
+source letter primary src-letter public domain
+source ledger archive src-ledger CC BY 4.0
+source gauge data src-gauge CC0
+export film mp4 e-mp4
+export pack zip e-pack

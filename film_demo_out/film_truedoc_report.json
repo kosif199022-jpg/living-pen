@@ -1,0 +1,261 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "truedoc_ready": true,
+    "complete": true,
+    "truedoc_verified": true,
+    "facts": {
+      "sources": 3,
+      "primary_sources": 2,
+      "beats": 5,
+      "claims": 3,
+      "sourced_share": 1.0,
+      "caption_coverage": 1.0,
+      "probes_passed": 2,
+      "ship_ready": true,
+      "sha256": "83c12e2bce29344146566a423004e3a1f037f82722e27a850f835a6d8a1e78dd"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "sources",
+        "detail",
+        "beats",
+        "claims",
+        "review",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "opening question, contract-only licence"
+        },
+        {
+          "stage": "sources",
+          "status": "covered",
+          "note": "primary-first, reuse rights, credit"
+        },
+        {
+          "stage": "detail",
+          "status": "covered",
+          "note": "inspectable detail in frame box"
+        },
+        {
+          "stage": "beats",
+          "status": "covered",
+          "note": "tiling beats, credited sources"
+        },
+        {
+          "stage": "claims",
+          "status": "covered",
+          "note": "every claim sourced"
+        },
+        {
+          "stage": "review",
+          "status": "covered",
+          "note": "frames/size/cues/SRT, MP4 plus pack"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "captions, probes, hashed state"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "truedoc: 0 error(s), 0 warning(s), truedoc_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "truedoc-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (EH-bitcoin/true-story-video, MIT; primary-source documentary contract; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "truedoc-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the piece",
+        "hint": "caption at least half the piece",
+        "guarantee": "totals"
+      }
+    ],
+    "waived": [],
+    "truedoc_ready": false,
+    "complete": true,
+    "truedoc_verified": true,
+    "facts": {
+      "sources": 3,
+      "primary_sources": 2,
+      "beats": 5,
+      "claims": 3,
+      "sourced_share": 1.0,
+      "caption_coverage": 0.0,
+      "probes_passed": 2,
+      "ship_ready": false,
+      "sha256": "a2e4d8ec9c1723d4a3358030b2f28da8cb2165d2ec1f9e23afb19dccc017cff4"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "sources",
+        "detail",
+        "beats",
+        "claims",
+        "review",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "opening question, contract-only licence"
+        },
+        {
+          "stage": "sources",
+          "status": "covered",
+          "note": "primary-first, reuse rights, credit"
+        },
+        {
+          "stage": "detail",
+          "status": "covered",
+          "note": "inspectable detail in frame box"
+        },
+        {
+          "stage": "beats",
+          "status": "covered",
+          "note": "tiling beats, credited sources"
+        },
+        {
+          "stage": "claims",
+          "status": "covered",
+          "note": "every claim sourced"
+        },
+        {
+          "stage": "review",
+          "status": "covered",
+          "note": "frames/size/cues/SRT, MP4 plus pack"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "captions, probes, hashed state"
+        }
+      ]
+    },
+    "by_code": {
+      "truedoc-licence": 1,
+      "truedoc-caption-coverage": 1
+    },
+    "text": "truedoc: 2 error(s), 0 warning(s), truedoc_ready=False — BLOCKED\n[truedoc-licence] licence 'MIT' is not contract-only (EH-bitcoin/true-story-video, MIT; primary-source documentary contract; house pattern contract-only, host outside, no code or text copied)\n[truedoc-caption-coverage] captions cover only 0% of the piece"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "truedoc-unlabelled",
+        "severity": "warning",
+        "message": "unlabelled source ['letter']",
+        "hint": "label every source",
+        "guarantee": "sources"
+      }
+    ],
+    "waived": [],
+    "truedoc_ready": true,
+    "complete": true,
+    "truedoc_verified": true,
+    "facts": {
+      "sources": 3,
+      "primary_sources": 2,
+      "beats": 5,
+      "claims": 3,
+      "sourced_share": 1.0,
+      "caption_coverage": 1.0,
+      "probes_passed": 2,
+      "ship_ready": true,
+      "sha256": "b4f03c1b6ed978b744e586176df8665626f602fefb106edb5d3fc315cc4ca582"
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "sources",
+        "detail",
+        "beats",
+        "claims",
+        "review",
+        "totals"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "opening question, contract-only licence"
+        },
+        {
+          "stage": "sources",
+          "status": "covered",
+          "note": "primary-first, reuse rights, credit"
+        },
+        {
+          "stage": "detail",
+          "status": "covered",
+          "note": "inspectable detail in frame box"
+        },
+        {
+          "stage": "beats",
+          "status": "covered",
+          "note": "tiling beats, credited sources"
+        },
+        {
+          "stage": "claims",
+          "status": "covered",
+          "note": "every claim sourced"
+        },
+        {
+          "stage": "review",
+          "status": "covered",
+          "note": "frames/size/cues/SRT, MP4 plus pack"
+        },
+        {
+          "stage": "totals",
+          "status": "covered",
+          "note": "captions, probes, hashed state"
+        }
+      ]
+    },
+    "by_code": {
+      "truedoc-unlabelled": 1
+    },
+    "text": "truedoc: 0 error(s), 1 warning(s), truedoc_ready=True — SHIPS\n[truedoc-unlabelled] unlabelled source ['letter']"
+  },
+  "at_4_5s": {
+    "t_s": 4.5,
+    "frame": 108,
+    "beat": "look",
+    "role": "detail",
+    "sources": [
+      "letter"
+    ],
+    "detail_active": true,
+    "caption": "Read the margin note",
+    "sha256": "1b6e29e18bf46ccef6557c8c6e7b5ede2956884efca9135ac943cd08980d755c"
+  }
+}

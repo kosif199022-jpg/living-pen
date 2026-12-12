@@ -1,0 +1,255 @@
+{
+  "title": "truedoc-demo",
+  "question": "Why did the harbour bell ring?",
+  "sources": [
+    {
+      "id": "letter",
+      "label": "Harbour letter",
+      "kind": "primary",
+      "locator": "archive/letter-1911",
+      "hash": "src-letter",
+      "rights": "public domain",
+      "credit": "City archive"
+    },
+    {
+      "id": "ledger",
+      "label": "Tide ledger",
+      "kind": "archive",
+      "locator": "archive/tide-ledger",
+      "hash": "src-ledger",
+      "rights": "CC BY 4.0",
+      "credit": "Port museum"
+    },
+    {
+      "id": "gauge",
+      "label": "Gauge data",
+      "kind": "data",
+      "locator": "data/tide-gauge.csv",
+      "hash": "src-gauge",
+      "rights": "CC0",
+      "credit": "Gauge service"
+    }
+  ],
+  "detail": {
+    "source_id": "letter",
+    "description": "dated margin note",
+    "start_s": 3.0,
+    "end_s": 6.0,
+    "box": [
+      0.1,
+      0.2,
+      0.5,
+      0.3
+    ]
+  },
+  "beats": [
+    {
+      "id": "open",
+      "role": "question",
+      "start_s": 0.0,
+      "end_s": 3.0,
+      "source_ids": [
+        "letter"
+      ],
+      "narration": "Why did it ring?"
+    },
+    {
+      "id": "look",
+      "role": "detail",
+      "start_s": 3.0,
+      "end_s": 6.0,
+      "source_ids": [
+        "letter"
+      ],
+      "narration": "Read the margin note."
+    },
+    {
+      "id": "proof",
+      "role": "evidence",
+      "start_s": 6.0,
+      "end_s": 9.0,
+      "source_ids": [
+        "ledger",
+        "gauge"
+      ],
+      "narration": "Ledger meets gauge."
+    },
+    {
+      "id": "answer",
+      "role": "answer",
+      "start_s": 9.0,
+      "end_s": 11.0,
+      "source_ids": [
+        "ledger"
+      ],
+      "narration": "The tide turned early."
+    },
+    {
+      "id": "credits",
+      "role": "credit",
+      "start_s": 11.0,
+      "end_s": 12.0,
+      "source_ids": [
+        "letter",
+        "ledger",
+        "gauge"
+      ],
+      "narration": "Sources credited."
+    }
+  ],
+  "claims": [
+    {
+      "id": "c1",
+      "text": "Note dated that morning",
+      "beat_id": "look",
+      "source_ids": [
+        "letter"
+      ]
+    },
+    {
+      "id": "c2",
+      "text": "Ledger matches gauge",
+      "beat_id": "proof",
+      "source_ids": [
+        "ledger",
+        "gauge"
+      ]
+    },
+    {
+      "id": "c3",
+      "text": "Tide turned early",
+      "beat_id": "answer",
+      "source_ids": [
+        "ledger"
+      ]
+    }
+  ],
+  "credits": [
+    "letter",
+    "ledger",
+    "gauge"
+  ],
+  "review": {
+    "frames": 288.0,
+    "width": 1080.0,
+    "height": 1920.0,
+    "caption_cues": 4.0,
+    "srt_hash": "srt1"
+  },
+  "exports": [
+    {
+      "id": "film",
+      "kind": "mp4",
+      "hash": "e-mp4",
+      "fps": 24.0,
+      "width": 1080.0,
+      "height": 1920.0,
+      "contents": []
+    },
+    {
+      "id": "pack",
+      "kind": "zip",
+      "hash": "e-pack",
+      "fps": 24.0,
+      "width": 1080.0,
+      "height": 1920.0,
+      "contents": [
+        "captions",
+        "script",
+        "sources"
+      ]
+    }
+  ],
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 3.0,
+      "text": "Why did it ring"
+    },
+    {
+      "start_s": 3.0,
+      "end_s": 6.0,
+      "text": "Read the margin note"
+    },
+    {
+      "start_s": 6.0,
+      "end_s": 9.0,
+      "text": "Ledger meets the gauge"
+    },
+    {
+      "start_s": 9.0,
+      "end_s": 12.0,
+      "text": "The tide turned early"
+    }
+  ],
+  "probes": [
+    {
+      "t_s": 1.5,
+      "expect_beat": "open",
+      "expect_source": "letter",
+      "beat": "open",
+      "sources": [
+        "letter"
+      ],
+      "passed": true
+    },
+    {
+      "t_s": 4.5,
+      "expect_beat": "look",
+      "expect_source": "letter",
+      "beat": "look",
+      "sources": [
+        "letter"
+      ],
+      "passed": true
+    }
+  ],
+  "duration_s": 12.0,
+  "fps": 24.0,
+  "frames": 288,
+  "stats": {
+    "sources": 3,
+    "primary_sources": 2,
+    "beats": 5,
+    "claims": 3,
+    "sourced_claims": 3,
+    "sourced_share": 1.0,
+    "exports": 2,
+    "caption_coverage": 1.0,
+    "caption_chunks": 4,
+    "detail_window_s": 3.0,
+    "duration_s": 12.0,
+    "no_sources": false,
+    "no_beats": false,
+    "no_claims": false,
+    "bad_question": [],
+    "bad_sources": [],
+    "duplicate_sources": [],
+    "rights_missing": [],
+    "no_primary": false,
+    "bad_detail": [],
+    "short_detail": false,
+    "bad_beats": [],
+    "duplicate_beats": [],
+    "tiling": [],
+    "question_first": true,
+    "answer_after_detail": true,
+    "bad_claims": [],
+    "unsourced_claims": [],
+    "duplicate_claims": [],
+    "uncredited": [],
+    "unused_sources": [],
+    "bad_review": [],
+    "bad_exports": [],
+    "missing_exports": [],
+    "big_chunks": [],
+    "fast_captions": [],
+    "timeline_outside": [],
+    "bad_format": [],
+    "probe_unknown": [],
+    "probe_mismatches": [],
+    "unlabelled": [],
+    "ship_ready": true
+  },
+  "sha256": "83c12e2bce29344146566a423004e3a1f037f82722e27a850f835a6d8a1e78dd"
+}

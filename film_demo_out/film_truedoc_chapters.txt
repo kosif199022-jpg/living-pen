@@ -1,0 +1,6 @@
+# truedoc chapters: truedoc-demo
+0.000 open question
+3.000 look detail
+6.000 proof evidence
+9.000 answer answer
+11.000 credits credit
