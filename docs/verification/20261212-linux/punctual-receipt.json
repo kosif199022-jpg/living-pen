@@ -1,0 +1,78 @@
+{
+  "base_main": "291390cf80aed8539f83d3c33705b87f63d4385d",
+  "scope": "Fresh native Linux proof; only Punctual is newly qualified. Wa, PhysX and libfive are retests.",
+  "status_173": {
+    "verified_current_or_historical": 103,
+    "pending": 66,
+    "reference_only": 4
+  },
+  "result": {
+    "name": "Punctual",
+    "proposed_job": "geometry and procedural art",
+    "requirements": "language or DSL; verified compiler/interpreter and vector export",
+    "executable": null,
+    "present": null,
+    "status": "research-only",
+    "verification": "verified_png",
+    "execution_route": "fixed-probe",
+    "registered_probe": true,
+    "executed": "Punctual",
+    "version": "0.5.2",
+    "revision": "67f846599108ef5179067ad4bf9e1c084bddd8b6",
+    "backend": "punctual-webgl2-swiftshader",
+    "native": true,
+    "fallback": false,
+    "javascript_sha256": "9c66299d748f0b84fd76cb2427aa09757c95e9d68d48457f60c0b930f2db8b2d",
+    "fixture_sha256": "e7ea5a4a705e6a00925fd927e1a71a74c0dc9c7e9e923908065159ce6ef89ede",
+    "native_png_sha256": "a0df5e65fd1c616ab1d4e88e2cd8468eb888cfa7b112cde7aae00feb65492792",
+    "contours": 3,
+    "contour_samples": 195,
+    "measured_colors": [
+      {
+        "color": [
+          230,
+          76,
+          26
+        ],
+        "pixels": 2278,
+        "radius_max_px": 27.1155
+      },
+      {
+        "color": [
+          38,
+          204,
+          191
+        ],
+        "pixels": 2278,
+        "radius_max_px": 27.1017
+      },
+      {
+        "color": [
+          209,
+          163,
+          41
+        ],
+        "pixels": 2274,
+        "radius_max_px": 27.2121
+      }
+    ],
+    "artifact": "punctual.png",
+    "artifact_sha256": "abfbac2b18359bbb5704fdc1b777f00b22ee53414014f95c1ee916571cca072a",
+    "width": 256,
+    "height": 256
+  },
+  "regression_verified": [
+    {
+      "name": "Wa",
+      "artifact_sha256": "b668cbfe17b686a2820c42f8e79e00881e4d4dd021426b0a2d6a4ef7d8a62213"
+    },
+    {
+      "name": "libfive",
+      "artifact_sha256": "504c95e4a9ec339484e6b1b7c81ef3666832c7ad1cd0b0a940ee91805c1ecbac"
+    },
+    {
+      "name": "PhysX",
+      "artifact_sha256": "17662042e82f68ad86bac982dcc8379cb5f5c811d8693b817859cedbc9985454"
+    }
+  ]
+}
