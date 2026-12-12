@@ -38356,15 +38356,17 @@ def main():
         OUT_DIR, "film_openscreen_sheet.png")
     os_sheet_img.save(os_sheet_path)
     print("openscreen sheet:", os_sheet_path)
-    # 131. Audit run 90: 73 templated gate *_check bodies
-    # collapsed into _gate_check; prove one implementation,
+    # 131. Audit runs 90/198: templated gate *_check bodies
+    # collapsed into _gate_check/_gate_check_fn; prove one
+    # implementation,
     # zero dead/duplicates, exact error messages, and real
     # check results byte-identical to before the collapse.
     _gc_src = open(os.path.join(
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 169
+    assert _gc_src.count("return _gate_check(") == 1
+    assert _gc_src.count(' = _gate_check_fn("') == 169
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -38410,7 +38412,7 @@ def main():
         OUT_DIR, "film_gate_check_audit_report.json")
     with open(gc_audit_path, "w", encoding="utf-8") as fh:
         json.dump(dict({
-            "delegates": 75,
+            "delegates": 169,
             "check_implementations": 1,
             "lines_before": 59294,
             "lines_after": _gc_src.count("\n"),

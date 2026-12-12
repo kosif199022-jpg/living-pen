@@ -5229,7 +5229,7 @@ def _gate_plan(kind, normalise, evaluate, d):
 
 
 def _gate_check(kind, article, evaluate, coverage, plan):
-    """Shared body of the 73 templated gate ``*_check``
+    """Shared body of the templated gate ``*_check``
     validators (audit run 90): refuse a dict that is not a
     ``<kind>_plan`` (the article is passed in so each gate's
     exact ``not a/an <kind>_plan dict`` message survives),
@@ -5259,6 +5259,26 @@ def _gate_check(kind, article, evaluate, coverage, plan):
             kind + "_verified": verified,
             "facts": facts,
             "coverage": coverage()}
+
+
+def _gate_check_fn(kind, article):
+    """Factory for the templated gate ``*_check`` validators
+    (audit run 198): each gate binds its kind/article once and
+    gets the shared re-derived-findings validation, keeping
+    its own name and docstring.  The gate's evaluate/coverage
+    are resolved by name at call time, exactly as the
+    original wrappers resolved them, so definition order
+    is free."""
+    def check(plan):
+        return _gate_check(kind, article,
+                           globals()["_" + kind + "_evaluate"],
+                           globals()[kind + "_coverage"], plan)
+    check.__name__ = kind + "_check"
+    check.__qualname__ = kind + "_check"
+    check.__doc__ = ("Validate %s :func:`%s_plan` dict; findings "
+                     "are re-derived, never trusted from the "
+                     "plan." % (article, kind))
+    return check
 
 
 def _gate_report(check, text, plan):
@@ -14681,11 +14701,7 @@ def palette_plan(d):
                       _palette_evaluate, d)
 
 
-def palette_check(plan):
-    """Validate a :func:`palette_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("palette", "a", _palette_evaluate,
-                       palette_coverage, plan)
+palette_check = _gate_check_fn("palette", "a")
 
 
 palette_report = _gate_report_fn("palette", "palette")
@@ -15103,11 +15119,7 @@ def stitch_plan(d):
                       _stitch_evaluate, d)
 
 
-def stitch_check(plan):
-    """Validate a :func:`stitch_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("stitch", "a", _stitch_evaluate,
-                       stitch_coverage, plan)
+stitch_check = _gate_check_fn("stitch", "a")
 
 
 stitch_report = _gate_report_fn("stitch", "stitch")
@@ -15482,11 +15494,7 @@ def svg_export_plan(d):
                       _svg_export_evaluate, d)
 
 
-def svg_export_check(plan):
-    """Validate a :func:`svg_export_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("svg_export", "a", _svg_export_evaluate,
-                       svg_export_coverage, plan)
+svg_export_check = _gate_check_fn("svg_export", "a")
 
 
 svg_export_report = _gate_report_fn("svg_export", "export")
@@ -15932,11 +15940,7 @@ def texture_atlas_plan(d):
                       _texture_atlas_evaluate, d)
 
 
-def texture_atlas_check(plan):
-    """Validate a :func:`texture_atlas_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("texture_atlas", "a", _texture_atlas_evaluate,
-                       texture_atlas_coverage, plan)
+texture_atlas_check = _gate_check_fn("texture_atlas", "a")
 
 
 texture_atlas_report = _gate_report_fn("texture_atlas", "atlas")
@@ -16445,11 +16449,7 @@ def arap_plan(d):
                       _arap_evaluate, d)
 
 
-def arap_check(plan):
-    """Validate an :func:`arap_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("arap", "an", _arap_evaluate,
-                       arap_coverage, plan)
+arap_check = _gate_check_fn("arap", "an")
 
 
 arap_report = _gate_report_fn("arap", "deformation")
@@ -16863,11 +16863,7 @@ def morph_plan(d):
                       _morph_evaluate, d)
 
 
-def morph_check(plan):
-    """Validate a :func:`morph_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("morph", "a", _morph_evaluate,
-                       morph_coverage, plan)
+morph_check = _gate_check_fn("morph", "a")
 
 
 morph_report = _gate_report_fn("morph", "morph")
@@ -17225,11 +17221,7 @@ def shot_sheet_plan(d):
                       _shot_sheet_evaluate, d)
 
 
-def shot_sheet_check(plan):
-    """Validate a :func:`shot_sheet_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("shot_sheet", "a", _shot_sheet_evaluate,
-                       shot_sheet_coverage, plan)
+shot_sheet_check = _gate_check_fn("shot_sheet", "a")
 
 
 shot_sheet_report = _gate_report_fn("shot_sheet", "shot sheet")
@@ -17626,11 +17618,7 @@ def sprite_manifest_plan(d):
                       _sprite_manifest_evaluate, d)
 
 
-def sprite_manifest_check(plan):
-    """Validate a :func:`sprite_manifest_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("sprite_manifest", "a", _sprite_manifest_evaluate,
-                       sprite_manifest_coverage, plan)
+sprite_manifest_check = _gate_check_fn("sprite_manifest", "a")
 
 
 sprite_manifest_report = _gate_report_fn("sprite_manifest", "manifest")
@@ -18060,11 +18048,7 @@ def font_qa_plan(d):
                       _font_qa_evaluate, d)
 
 
-def font_qa_check(plan):
-    """Validate a :func:`font_qa_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("font_qa", "a", _font_qa_evaluate,
-                       font_qa_coverage, plan)
+font_qa_check = _gate_check_fn("font_qa", "a")
 
 
 font_qa_report = _gate_report_fn("font_qa", "font QA job")
@@ -18425,11 +18409,7 @@ def caption_qa_plan(d):
                       _caption_qa_evaluate, d)
 
 
-def caption_qa_check(plan):
-    """Validate a :func:`caption_qa_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("caption_qa", "a", _caption_qa_evaluate,
-                       caption_qa_coverage, plan)
+caption_qa_check = _gate_check_fn("caption_qa", "a")
 
 
 caption_qa_report = _gate_report_fn("caption_qa", "caption QA job")
@@ -18786,11 +18766,7 @@ def arabic_spell_plan(d):
                       _arabic_spell_evaluate, d)
 
 
-def arabic_spell_check(plan):
-    """Validate an :func:`arabic_spell_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("arabic_spell", "an", _arabic_spell_evaluate,
-                       arabic_spell_coverage, plan)
+arabic_spell_check = _gate_check_fn("arabic_spell", "an")
 
 
 arabic_spell_report = _gate_report_fn("arabic_spell", "spelling job")
@@ -19246,11 +19222,7 @@ def grade_lut_plan(d):
                       _grade_lut_evaluate, d)
 
 
-def grade_lut_check(plan):
-    """Validate a :func:`grade_lut_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("grade_lut", "a", _grade_lut_evaluate,
-                       grade_lut_coverage, plan)
+grade_lut_check = _gate_check_fn("grade_lut", "a")
 
 
 grade_lut_report = _gate_report_fn("grade_lut", "LUT job")
@@ -19632,11 +19604,7 @@ def auto_grade_plan(d):
                       _auto_grade_evaluate, d)
 
 
-def auto_grade_check(plan):
-    """Validate an :func:`auto_grade_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("auto_grade", "an", _auto_grade_evaluate,
-                       auto_grade_coverage, plan)
+auto_grade_check = _gate_check_fn("auto_grade", "an")
 
 
 auto_grade_report = _gate_report_fn("auto_grade", "correction job")
@@ -19961,11 +19929,7 @@ def word_caption_plan(d):
                       _word_caption_evaluate, d)
 
 
-def word_caption_check(plan):
-    """Validate a :func:`word_caption_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("word_caption", "a", _word_caption_evaluate,
-                       word_caption_coverage, plan)
+word_caption_check = _gate_check_fn("word_caption", "a")
 
 
 word_caption_report = _gate_report_fn("word_caption", "compile job")
@@ -20278,11 +20242,7 @@ def vad_plan(d):
                       _vad_evaluate, d)
 
 
-def vad_check(plan):
-    """Validate a :func:`vad_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("vad", "a", _vad_evaluate,
-                       vad_coverage, plan)
+vad_check = _gate_check_fn("vad", "a")
 
 
 vad_report = _gate_report_fn("vad", "VAD job")
@@ -20681,11 +20641,7 @@ def lyric_anchor_plan(d):
                       _lyric_anchor_evaluate, d)
 
 
-def lyric_anchor_check(plan):
-    """Validate a :func:`lyric_anchor_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("lyric_anchor", "a", _lyric_anchor_evaluate,
-                       lyric_anchor_coverage, plan)
+lyric_anchor_check = _gate_check_fn("lyric_anchor", "a")
 
 
 lyric_anchor_report = _gate_report_fn("lyric_anchor", "alignment job")
@@ -20980,11 +20936,7 @@ def text_path_plan(d):
                       _text_path_evaluate, d)
 
 
-def text_path_check(plan):
-    """Validate a :func:`text_path_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("text_path", "a", _text_path_evaluate,
-                       text_path_coverage, plan)
+text_path_check = _gate_check_fn("text_path", "a")
 
 
 text_path_report = _gate_report_fn("text_path", "layout job")
@@ -21305,11 +21257,7 @@ def kinetic_text_plan(d):
                       _kinetic_text_evaluate, d)
 
 
-def kinetic_text_check(plan):
-    """Validate a :func:`kinetic_text_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("kinetic_text", "a", _kinetic_text_evaluate,
-                       kinetic_text_coverage, plan)
+kinetic_text_check = _gate_check_fn("kinetic_text", "a")
 
 
 kinetic_text_report = _gate_report_fn("kinetic_text", "sampling job")
@@ -21704,11 +21652,7 @@ def arabic_fold_plan(d):
                       _arabic_fold_evaluate, d)
 
 
-def arabic_fold_check(plan):
-    """Validate an :func:`arabic_fold_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("arabic_fold", "an", _arabic_fold_evaluate,
-                       arabic_fold_coverage, plan)
+arabic_fold_check = _gate_check_fn("arabic_fold", "an")
 
 
 arabic_fold_report = _gate_report_fn("arabic_fold", "fold/search job")
@@ -22258,11 +22202,7 @@ def penfill_plan(d):
                       _penfill_evaluate, d)
 
 
-def penfill_check(plan):
-    """Validate a :func:`penfill_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("penfill", "a", _penfill_evaluate,
-                       penfill_coverage, plan)
+penfill_check = _gate_check_fn("penfill", "a")
 
 
 penfill_report = _gate_report_fn("penfill", "hatch job")
@@ -22704,11 +22644,7 @@ def wordcaps_plan(d):
                       _wordcaps_evaluate, d)
 
 
-def wordcaps_check(plan):
-    """Validate a :func:`wordcaps_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("wordcaps", "a", _wordcaps_evaluate,
-                       wordcaps_coverage, plan)
+wordcaps_check = _gate_check_fn("wordcaps", "a")
 
 
 wordcaps_report = _gate_report_fn("wordcaps", "caption job")
@@ -23139,11 +23075,7 @@ def rawi_plan(d):
                       _rawi_evaluate, d)
 
 
-def rawi_check(plan):
-    """Validate a :func:`rawi_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("rawi", "a", _rawi_evaluate,
-                       rawi_coverage, plan)
+rawi_check = _gate_check_fn("rawi", "a")
 
 
 rawi_report = _gate_report_fn("rawi", "speech job set")
@@ -23564,11 +23496,7 @@ def fontstack_plan(d):
                       _fontstack_evaluate, d)
 
 
-def fontstack_check(plan):
-    """Validate a :func:`fontstack_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("fontstack", "a", _fontstack_evaluate,
-                       fontstack_coverage, plan)
+fontstack_check = _gate_check_fn("fontstack", "a")
 
 
 fontstack_report = _gate_report_fn("fontstack", "stack resolve")
@@ -24185,11 +24113,7 @@ def phoneme_plan(d):
                       _phoneme_evaluate, d)
 
 
-def phoneme_check(plan):
-    """Validate a :func:`phoneme_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("phoneme", "a", _phoneme_evaluate,
-                       phoneme_coverage, plan)
+phoneme_check = _gate_check_fn("phoneme", "a")
 
 
 phoneme_report = _gate_report_fn("phoneme", "phoneme track")
@@ -24758,11 +24682,7 @@ def handtime_plan(d):
                       _handtime_evaluate, d)
 
 
-def handtime_check(plan):
-    """Validate a :func:`handtime_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("handtime", "a", _handtime_evaluate,
-                       handtime_coverage, plan)
+handtime_check = _gate_check_fn("handtime", "a")
 
 
 handtime_report = _gate_report_fn("handtime", "retime merge")
@@ -25344,11 +25264,7 @@ def codeswitch_plan(d):
                       _codeswitch_evaluate, d)
 
 
-def codeswitch_check(plan):
-    """Validate a :func:`codeswitch_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("codeswitch", "a", _codeswitch_evaluate,
-                       codeswitch_coverage, plan)
+codeswitch_check = _gate_check_fn("codeswitch", "a")
 
 
 codeswitch_report = _gate_report_fn("codeswitch", "mixed line")
@@ -25851,11 +25767,7 @@ def notation_plan(d):
                       _notation_evaluate, d)
 
 
-def notation_check(plan):
-    """Validate a :func:`notation_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("notation", "a", _notation_evaluate,
-                       notation_coverage, plan)
+notation_check = _gate_check_fn("notation", "a")
 
 
 notation_report = _gate_report_fn("notation", "conversion")
@@ -26412,11 +26324,7 @@ def cueseg_plan(d):
                       _cueseg_evaluate, d)
 
 
-def cueseg_check(plan):
-    """Validate a :func:`cueseg_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("cueseg", "a", _cueseg_evaluate,
-                       cueseg_coverage, plan)
+cueseg_check = _gate_check_fn("cueseg", "a")
 
 
 cueseg_report = _gate_report_fn("cueseg", "cut")
@@ -26896,11 +26804,7 @@ def diactag_plan(d):
                       _diactag_evaluate, d)
 
 
-def diactag_check(plan):
-    """Validate a :func:`diactag_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("diactag", "a", _diactag_evaluate,
-                       diactag_coverage, plan)
+diactag_check = _gate_check_fn("diactag", "a")
 
 
 diactag_report = _gate_report_fn("diactag", "job")
@@ -27373,11 +27277,7 @@ def avsync_plan(d):
                       _avsync_evaluate, d)
 
 
-def avsync_check(plan):
-    """Validate an :func:`avsync_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("avsync", "an", _avsync_evaluate,
-                       avsync_coverage, plan)
+avsync_check = _gate_check_fn("avsync", "an")
 
 
 avsync_report = _gate_report_fn("avsync", "job")
@@ -27791,11 +27691,7 @@ def foldkey_plan(d):
                       _foldkey_evaluate, d)
 
 
-def foldkey_check(plan):
-    """Validate a :func:`foldkey_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("foldkey", "a", _foldkey_evaluate,
-                       foldkey_coverage, plan)
+foldkey_check = _gate_check_fn("foldkey", "a")
 
 
 foldkey_report = _gate_report_fn("foldkey", "job")
@@ -28326,11 +28222,7 @@ def shapeoracle_plan(d):
                       _shapeoracle_evaluate, d)
 
 
-def shapeoracle_check(plan):
-    """Validate a :func:`shapeoracle_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("shapeoracle", "a", _shapeoracle_evaluate,
-                       shapeoracle_coverage, plan)
+shapeoracle_check = _gate_check_fn("shapeoracle", "a")
 
 
 shapeoracle_report = _gate_report_fn("shapeoracle", "job")
@@ -28819,11 +28711,7 @@ def doodla_plan(d):
                       _doodla_evaluate, d)
 
 
-def doodla_check(plan):
-    """Validate a :func:`doodla_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("doodla", "a", _doodla_evaluate,
-                       doodla_coverage, plan)
+doodla_check = _gate_check_fn("doodla", "a")
 
 
 doodla_report = _gate_report_fn("doodla", "job")
@@ -29310,11 +29198,7 @@ def retake_plan(d):
                       _retake_evaluate, d)
 
 
-def retake_check(plan):
-    """Validate a :func:`retake_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("retake", "a", _retake_evaluate,
-                       retake_coverage, plan)
+retake_check = _gate_check_fn("retake", "a")
 
 
 retake_report = _gate_report_fn("retake", "job")
@@ -29901,11 +29785,7 @@ def glyphmorph_plan(d):
                       _glyphmorph_evaluate, d)
 
 
-def glyphmorph_check(plan):
-    """Validate a :func:`glyphmorph_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("glyphmorph", "a", _glyphmorph_evaluate,
-                       glyphmorph_coverage, plan)
+glyphmorph_check = _gate_check_fn("glyphmorph", "a")
 
 
 glyphmorph_report = _gate_report_fn("glyphmorph", "job")
@@ -30507,11 +30387,7 @@ def strokeir_plan(d):
                       _strokeir_evaluate, d)
 
 
-def strokeir_check(plan):
-    """Validate a :func:`strokeir_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("strokeir", "a", _strokeir_evaluate,
-                       strokeir_coverage, plan)
+strokeir_check = _gate_check_fn("strokeir", "a")
 
 
 strokeir_report = _gate_report_fn("strokeir", "job")
@@ -31111,11 +30987,7 @@ def keylib_plan(d):
                       _keylib_evaluate, d)
 
 
-def keylib_check(plan):
-    """Validate a :func:`keylib_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("keylib", "a", _keylib_evaluate,
-                       keylib_coverage, plan)
+keylib_check = _gate_check_fn("keylib", "a")
 
 
 keylib_report = _gate_report_fn("keylib", "job")
@@ -31613,11 +31485,7 @@ def fusealign_plan(d):
                       _fusealign_evaluate, d)
 
 
-def fusealign_check(plan):
-    """Validate a :func:`fusealign_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("fusealign", "a", _fusealign_evaluate,
-                       fusealign_coverage, plan)
+fusealign_check = _gate_check_fn("fusealign", "a")
 
 
 fusealign_report = _gate_report_fn("fusealign", "job")
@@ -32103,11 +31971,7 @@ def darija_plan(d):
                       _darija_evaluate, d)
 
 
-def darija_check(plan):
-    """Validate a :func:`darija_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("darija", "a", _darija_evaluate,
-                       darija_coverage, plan)
+darija_check = _gate_check_fn("darija", "a")
 
 
 darija_report = _gate_report_fn("darija", "job")
@@ -32573,11 +32437,7 @@ def snapwords_plan(d):
                       _snapwords_evaluate, d)
 
 
-def snapwords_check(plan):
-    """Validate a :func:`snapwords_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("snapwords", "a", _snapwords_evaluate,
-                       snapwords_coverage, plan)
+snapwords_check = _gate_check_fn("snapwords", "a")
 
 
 snapwords_report = _gate_report_fn("snapwords", "job")
@@ -33025,11 +32885,7 @@ def pgrid_plan(d):
                       _pgrid_evaluate, d)
 
 
-def pgrid_check(plan):
-    """Validate a :func:`pgrid_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("pgrid", "a", _pgrid_evaluate,
-                       pgrid_coverage, plan)
+pgrid_check = _gate_check_fn("pgrid", "a")
 
 
 pgrid_report = _gate_report_fn("pgrid", "job")
@@ -33629,11 +33485,7 @@ def subalign_plan(d):
                       _subalign_evaluate, d)
 
 
-def subalign_check(plan):
-    """Validate a :func:`subalign_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("subalign", "a", _subalign_evaluate,
-                       subalign_coverage, plan)
+subalign_check = _gate_check_fn("subalign", "a")
 
 
 subalign_report = _gate_report_fn("subalign", "job")
@@ -34206,11 +34058,7 @@ def phonepost_plan(d):
                       _phonepost_evaluate, d)
 
 
-def phonepost_check(plan):
-    """Validate a :func:`phonepost_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("phonepost", "a", _phonepost_evaluate,
-                       phonepost_coverage, plan)
+phonepost_check = _gate_check_fn("phonepost", "a")
 
 
 phonepost_report = _gate_report_fn("phonepost", "job")
@@ -34686,11 +34534,7 @@ def g2p_plan(d):
                       _g2p_evaluate, d)
 
 
-def g2p_check(plan):
-    """Validate a :func:`g2p_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("g2p", "a", _g2p_evaluate,
-                       g2p_coverage, plan)
+g2p_check = _gate_check_fn("g2p", "a")
 
 
 g2p_report = _gate_report_fn("g2p", "job")
@@ -35196,11 +35040,7 @@ def ctc_plan(d):
                       _ctc_evaluate, d)
 
 
-def ctc_check(plan):
-    """Validate a :func:`ctc_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("ctc", "a", _ctc_evaluate,
-                       ctc_coverage, plan)
+ctc_check = _gate_check_fn("ctc", "a")
 
 
 ctc_report = _gate_report_fn("ctc", "job")
@@ -35785,11 +35625,7 @@ def jais_plan(d):
                       _jais_evaluate, d)
 
 
-def jais_check(plan):
-    """Validate a :func:`jais_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("jais", "a", _jais_evaluate,
-                       jais_coverage, plan)
+jais_check = _gate_check_fn("jais", "a")
 
 
 jais_report = _gate_report_fn("jais", "job")
@@ -36369,11 +36205,7 @@ def cohere_plan(d):
                       _cohere_evaluate, d)
 
 
-def cohere_check(plan):
-    """Validate a :func:`cohere_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("cohere", "a", _cohere_evaluate,
-                       cohere_coverage, plan)
+cohere_check = _gate_check_fn("cohere", "a")
 
 
 cohere_report = _gate_report_fn("cohere", "job")
@@ -36685,11 +36517,7 @@ def deadcode_plan(d):
                       _deadcode_evaluate, d)
 
 
-def deadcode_check(plan):
-    """Validate a :func:`deadcode_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("deadcode", "a", _deadcode_evaluate,
-                       deadcode_coverage, plan)
+deadcode_check = _gate_check_fn("deadcode", "a")
 
 
 deadcode_report = _gate_report_fn("deadcode", "job")
@@ -37119,11 +36947,7 @@ def tinyvoca_plan(d):
                       _tinyvoca_evaluate, d)
 
 
-def tinyvoca_check(plan):
-    """Validate a :func:`tinyvoca_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("tinyvoca", "a", _tinyvoca_evaluate,
-                       tinyvoca_coverage, plan)
+tinyvoca_check = _gate_check_fn("tinyvoca", "a")
 
 
 tinyvoca_report = _gate_report_fn("tinyvoca", "job")
@@ -37680,11 +37504,7 @@ def metro_plan(d):
                       _metro_evaluate, d)
 
 
-def metro_check(plan):
-    """Validate a :func:`metro_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("metro", "a", _metro_evaluate,
-                       metro_coverage, plan)
+metro_check = _gate_check_fn("metro", "a")
 
 
 metro_report = _gate_report_fn("metro", "job")
@@ -38318,11 +38138,7 @@ def egwhisper_plan(d):
                       _egwhisper_evaluate, d)
 
 
-def egwhisper_check(plan):
-    """Validate an :func:`egwhisper_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("egwhisper", "an", _egwhisper_evaluate,
-                       egwhisper_coverage, plan)
+egwhisper_check = _gate_check_fn("egwhisper", "an")
 
 
 egwhisper_report = _gate_report_fn("egwhisper", "job")
@@ -38786,11 +38602,7 @@ def inklayer_plan(d):
                       _inklayer_evaluate, d)
 
 
-def inklayer_check(plan):
-    """Validate an :func:`inklayer_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("inklayer", "an", _inklayer_evaluate,
-                       inklayer_coverage, plan)
+inklayer_check = _gate_check_fn("inklayer", "an")
 
 
 inklayer_report = _gate_report_fn("inklayer", "job")
@@ -39452,11 +39264,7 @@ def cosprite_plan(d):
                       _cosprite_evaluate, d)
 
 
-def cosprite_check(plan):
-    """Validate a :func:`cosprite_plan` dict; findings are
-    re-derived, never trusted from the plan."""
-    return _gate_check("cosprite", "a", _cosprite_evaluate,
-                       cosprite_coverage, plan)
+cosprite_check = _gate_check_fn("cosprite", "a")
 
 
 cosprite_report = _gate_report_fn("cosprite", "job")
@@ -40039,11 +39847,7 @@ def paintback_plan(d):
                       _paintback_evaluate, d)
 
 
-def paintback_check(plan):
-    """Validate a :func:`paintback_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("paintback", "a", _paintback_evaluate,
-                       paintback_coverage, plan)
+paintback_check = _gate_check_fn("paintback", "a")
 
 
 paintback_report = _gate_report_fn("paintback", "job")
@@ -40844,11 +40648,7 @@ def brushstudio_plan(d):
                       _brushstudio_evaluate, d)
 
 
-def brushstudio_check(plan):
-    """Validate a :func:`brushstudio_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("brushstudio", "a", _brushstudio_evaluate,
-                       brushstudio_coverage, plan)
+brushstudio_check = _gate_check_fn("brushstudio", "a")
 
 
 brushstudio_report = _gate_report_fn("brushstudio", "job")
@@ -41436,11 +41236,7 @@ def poseguide_plan(d):
                       _poseguide_evaluate, d)
 
 
-def poseguide_check(plan):
-    """Validate a :func:`poseguide_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("poseguide", "a", _poseguide_evaluate,
-                       poseguide_coverage, plan)
+poseguide_check = _gate_check_fn("poseguide", "a")
 
 
 poseguide_report = _gate_report_fn("poseguide", "job")
@@ -42160,11 +41956,7 @@ def scatter_plan(d):
                       _scatter_evaluate, d)
 
 
-def scatter_check(plan):
-    """Validate a :func:`scatter_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("scatter", "a", _scatter_evaluate,
-                       scatter_coverage, plan)
+scatter_check = _gate_check_fn("scatter", "a")
 
 
 scatter_report = _gate_report_fn("scatter", "job")
@@ -42666,11 +42458,7 @@ def feedback_plan(d):
                       _feedback_evaluate, d)
 
 
-def feedback_check(plan):
-    """Validate a :func:`feedback_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("feedback", "a", _feedback_evaluate,
-                       feedback_coverage, plan)
+feedback_check = _gate_check_fn("feedback", "a")
 
 
 feedback_report = _gate_report_fn("feedback", "job")
@@ -43179,11 +42967,7 @@ def particles_plan(d):
                       _particles_evaluate, d)
 
 
-def particles_check(plan):
-    """Validate a :func:`particles_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("particles", "a", _particles_evaluate,
-                       particles_coverage, plan)
+particles_check = _gate_check_fn("particles", "a")
 
 
 particles_report = _gate_report_fn("particles", "job")
@@ -43649,11 +43433,7 @@ def snaplook_plan(d):
                       _snaplook_evaluate, d)
 
 
-def snaplook_check(plan):
-    """Validate a :func:`snaplook_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("snaplook", "a", _snaplook_evaluate,
-                       snaplook_coverage, plan)
+snaplook_check = _gate_check_fn("snaplook", "a")
 
 
 snaplook_report = _gate_report_fn("snaplook", "job")
@@ -44248,11 +44028,7 @@ def readback_plan(d):
                       _readback_evaluate, d)
 
 
-def readback_check(plan):
-    """Validate a :func:`readback_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("readback", "a", _readback_evaluate,
-                       readback_coverage, plan)
+readback_check = _gate_check_fn("readback", "a")
 
 
 readback_report = _gate_report_fn("readback", "job")
@@ -44841,11 +44617,7 @@ def gridinspect_plan(d):
                       _gridinspect_evaluate, d)
 
 
-def gridinspect_check(plan):
-    """Validate a :func:`gridinspect_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("gridinspect", "a", _gridinspect_evaluate,
-                       gridinspect_coverage, plan)
+gridinspect_check = _gate_check_fn("gridinspect", "a")
 
 
 gridinspect_report = _gate_report_fn("gridinspect", "job")
@@ -45362,11 +45134,7 @@ def flowdesc_plan(d):
                       _flowdesc_evaluate, d)
 
 
-def flowdesc_check(plan):
-    """Validate a :func:`flowdesc_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("flowdesc", "a", _flowdesc_evaluate,
-                       flowdesc_coverage, plan)
+flowdesc_check = _gate_check_fn("flowdesc", "a")
 
 
 flowdesc_report = _gate_report_fn("flowdesc", "job")
@@ -45947,11 +45715,7 @@ def coordgrid_plan(d):
                       _coordgrid_evaluate, d)
 
 
-def coordgrid_check(plan):
-    """Validate a :func:`coordgrid_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("coordgrid", "a", _coordgrid_evaluate,
-                       coordgrid_coverage, plan)
+coordgrid_check = _gate_check_fn("coordgrid", "a")
 
 
 coordgrid_report = _gate_report_fn("coordgrid", "job")
@@ -46383,11 +46147,7 @@ def algostory_plan(d):
                       _algostory_evaluate, d)
 
 
-def algostory_check(plan):
-    """Validate a :func:`algostory_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("algostory", "a", _algostory_evaluate,
-                       algostory_coverage, plan)
+algostory_check = _gate_check_fn("algostory", "a")
 
 
 algostory_report = _gate_report_fn("algostory", "job")
@@ -46867,11 +46627,7 @@ def liveboard_plan(d):
                       _liveboard_evaluate, d)
 
 
-def liveboard_check(plan):
-    """Validate a :func:`liveboard_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("liveboard", "a", _liveboard_evaluate,
-                       liveboard_coverage, plan)
+liveboard_check = _gate_check_fn("liveboard", "a")
 
 
 liveboard_report = _gate_report_fn("liveboard", "job")
@@ -47446,11 +47202,7 @@ def vertfilm_plan(d):
                       _vertfilm_evaluate, d)
 
 
-def vertfilm_check(plan):
-    """Validate a :func:`vertfilm_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("vertfilm", "a", _vertfilm_evaluate,
-                       vertfilm_coverage, plan)
+vertfilm_check = _gate_check_fn("vertfilm", "a")
 
 
 vertfilm_report = _gate_report_fn("vertfilm", "job")
@@ -48061,11 +47813,7 @@ def demostudio_plan(d):
                       _demostudio_evaluate, d)
 
 
-def demostudio_check(plan):
-    """Validate a :func:`demostudio_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("demostudio", "a", _demostudio_evaluate,
-                       demostudio_coverage, plan)
+demostudio_check = _gate_check_fn("demostudio", "a")
 
 
 demostudio_report = _gate_report_fn("demostudio", "job")
@@ -48680,11 +48428,7 @@ def animatic_plan(d):
                       _animatic_evaluate, d)
 
 
-def animatic_check(plan):
-    """Validate an :func:`animatic_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("animatic", "an", _animatic_evaluate,
-                       animatic_coverage, plan)
+animatic_check = _gate_check_fn("animatic", "an")
 
 
 animatic_report = _gate_report_fn("animatic", "job")
@@ -49311,11 +49055,7 @@ def aidemo_plan(d):
                       _aidemo_evaluate, d)
 
 
-def aidemo_check(plan):
-    """Validate an :func:`aidemo_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("aidemo", "an", _aidemo_evaluate,
-                       aidemo_coverage, plan)
+aidemo_check = _gate_check_fn("aidemo", "an")
 
 
 aidemo_report = _gate_report_fn("aidemo", "job")
@@ -49938,11 +49678,7 @@ def demoreel_plan(d):
                       _demoreel_evaluate, d)
 
 
-def demoreel_check(plan):
-    """Validate a :func:`demoreel_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("demoreel", "a", _demoreel_evaluate,
-                       demoreel_coverage, plan)
+demoreel_check = _gate_check_fn("demoreel", "a")
 
 
 demoreel_report = _gate_report_fn("demoreel", "job")
@@ -50573,11 +50309,7 @@ def autokast_plan(d):
                       _autokast_evaluate, d)
 
 
-def autokast_check(plan):
-    """Validate an :func:`autokast_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("autokast", "an", _autokast_evaluate,
-                       autokast_coverage, plan)
+autokast_check = _gate_check_fn("autokast", "an")
 
 
 autokast_report = _gate_report_fn("autokast", "job")
@@ -51473,11 +51205,7 @@ def openscreen_plan(d):
                       _openscreen_evaluate, d)
 
 
-def openscreen_check(plan):
-    """Validate an :func:`openscreen_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("openscreen", "an", _openscreen_evaluate,
-                       openscreen_coverage, plan)
+openscreen_check = _gate_check_fn("openscreen", "an")
 
 
 openscreen_report = _gate_report_fn("openscreen", "job")
@@ -52363,11 +52091,7 @@ def recordly_plan(d):
                       _recordly_evaluate, d)
 
 
-def recordly_check(plan):
-    """Validate a :func:`recordly_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("recordly", "a", _recordly_evaluate,
-                       recordly_coverage, plan)
+recordly_check = _gate_check_fn("recordly", "a")
 
 
 recordly_report = _gate_report_fn("recordly", "job")
@@ -53209,12 +52933,7 @@ def focuszone_plan(d):
                       _focuszone_evaluate, d)
 
 
-def focuszone_check(plan):
-    """Validate a :func:`focuszone_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("focuszone", "a",
-                       _focuszone_evaluate,
-                       focuszone_coverage, plan)
+focuszone_check = _gate_check_fn("focuszone", "a")
 
 
 focuszone_report = _gate_report_fn("focuszone", "job")
@@ -54028,12 +53747,7 @@ def springcam_plan(d):
                       _springcam_evaluate, d)
 
 
-def springcam_check(plan):
-    """Validate a :func:`springcam_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("springcam", "a",
-                       _springcam_evaluate,
-                       springcam_coverage, plan)
+springcam_check = _gate_check_fn("springcam", "a")
 
 
 springcam_report = _gate_report_fn("springcam", "job")
@@ -54766,12 +54480,7 @@ def tracklay_plan(d):
                       _tracklay_evaluate, d)
 
 
-def tracklay_check(plan):
-    """Validate a :func:`tracklay_plan` dict; findings
-    are re-derived, never trusted from the plan."""
-    return _gate_check("tracklay", "a",
-                       _tracklay_evaluate,
-                       tracklay_coverage, plan)
+tracklay_check = _gate_check_fn("tracklay", "a")
 
 
 tracklay_report = _gate_report_fn("tracklay", "job")
@@ -55499,12 +55208,7 @@ def caretzoom_plan(d):
                       _caretzoom_evaluate, d)
 
 
-def caretzoom_check(plan):
-    """Validate a :func:`caretzoom_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("caretzoom", "a",
-                       _caretzoom_evaluate,
-                       caretzoom_coverage, plan)
+caretzoom_check = _gate_check_fn("caretzoom", "a")
 
 
 caretzoom_report = _gate_report_fn("caretzoom", "job")
@@ -56314,12 +56018,7 @@ def elemzoom_plan(d):
                       _elemzoom_evaluate, d)
 
 
-def elemzoom_check(plan):
-    """Validate a :func:`elemzoom_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("elemzoom", "an",
-                       _elemzoom_evaluate,
-                       elemzoom_coverage, plan)
+elemzoom_check = _gate_check_fn("elemzoom", "an")
 
 
 elemzoom_report = _gate_report_fn("elemzoom", "job")
@@ -57229,12 +56928,7 @@ def settlezoom_plan(d):
                       _settlezoom_evaluate, d)
 
 
-def settlezoom_check(plan):
-    """Validate a :func:`settlezoom_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("settlezoom", "a",
-                       _settlezoom_evaluate,
-                       settlezoom_coverage, plan)
+settlezoom_check = _gate_check_fn("settlezoom", "a")
 
 
 settlezoom_report = _gate_report_fn("settlezoom", "job")
@@ -58249,12 +57943,7 @@ def clickblock_plan(d):
                       _clickblock_evaluate, d)
 
 
-def clickblock_check(plan):
-    """Validate a :func:`clickblock_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("clickblock", "a",
-                       _clickblock_evaluate,
-                       clickblock_coverage, plan)
+clickblock_check = _gate_check_fn("clickblock", "a")
 
 
 clickblock_report = _gate_report_fn("clickblock", "job")
@@ -59003,12 +58692,7 @@ def springseg_plan(d):
                       _springseg_evaluate, d)
 
 
-def springseg_check(plan):
-    """Validate a :func:`springseg_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("springseg", "a",
-                       _springseg_evaluate,
-                       springseg_coverage, plan)
+springseg_check = _gate_check_fn("springseg", "a")
 
 
 springseg_report = _gate_report_fn("springseg", "job")
@@ -59733,12 +59417,7 @@ def activeregion_plan(d):
                       _activeregion_evaluate, d)
 
 
-def activeregion_check(plan):
-    """Validate a :func:`activeregion_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("activeregion", "a",
-                       _activeregion_evaluate,
-                       activeregion_coverage, plan)
+activeregion_check = _gate_check_fn("activeregion", "a")
 
 
 activeregion_report = _gate_report_fn("activeregion", "job")
@@ -60505,12 +60184,7 @@ def edgesettle_plan(d):
                       _edgesettle_evaluate, d)
 
 
-def edgesettle_check(plan):
-    """Validate a :func:`edgesettle_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("edgesettle", "a",
-                       _edgesettle_evaluate,
-                       edgesettle_coverage, plan)
+edgesettle_check = _gate_check_fn("edgesettle", "a")
 
 
 edgesettle_report = _gate_report_fn("edgesettle", "job")
@@ -61351,12 +61025,7 @@ def a11ytarget_plan(d):
                       _a11ytarget_evaluate, d)
 
 
-def a11ytarget_check(plan):
-    """Validate a :func:`a11ytarget_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("a11ytarget", "a",
-                       _a11ytarget_evaluate,
-                       a11ytarget_coverage, plan)
+a11ytarget_check = _gate_check_fn("a11ytarget", "a")
 
 
 a11ytarget_report = _gate_report_fn("a11ytarget", "job")
@@ -62157,12 +61826,7 @@ def camkey_plan(d):
                       _camkey_evaluate, d)
 
 
-def camkey_check(plan):
-    """Validate a :func:`camkey_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("camkey", "a",
-                       _camkey_evaluate,
-                       camkey_coverage, plan)
+camkey_check = _gate_check_fn("camkey", "a")
 
 
 camkey_report = _gate_report_fn("camkey", "job")
@@ -62889,12 +62553,7 @@ def lookspring_plan(d):
                       _lookspring_evaluate, d)
 
 
-def lookspring_check(plan):
-    """Validate a :func:`lookspring_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("lookspring", "a",
-                       _lookspring_evaluate,
-                       lookspring_coverage, plan)
+lookspring_check = _gate_check_fn("lookspring", "a")
 
 
 lookspring_report = _gate_report_fn("lookspring", "job")
@@ -63879,12 +63538,7 @@ def clickcluster_plan(d):
                       _clickcluster_evaluate, d)
 
 
-def clickcluster_check(plan):
-    """Validate a :func:`clickcluster_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("clickcluster", "a",
-                       _clickcluster_evaluate,
-                       clickcluster_coverage, plan)
+clickcluster_check = _gate_check_fn("clickcluster", "a")
 
 
 clickcluster_report = _gate_report_fn("clickcluster", "job")
@@ -64904,12 +64558,7 @@ def suggestzoom_plan(d):
                       _suggestzoom_evaluate, d)
 
 
-def suggestzoom_check(plan):
-    """Validate a :func:`suggestzoom_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("suggestzoom", "a",
-                       _suggestzoom_evaluate,
-                       suggestzoom_coverage, plan)
+suggestzoom_check = _gate_check_fn("suggestzoom", "a")
 
 
 suggestzoom_report = _gate_report_fn("suggestzoom", "job")
@@ -65676,12 +65325,7 @@ def winfollow_plan(d):
                       _winfollow_evaluate, d)
 
 
-def winfollow_check(plan):
-    """Validate a :func:`winfollow_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("winfollow", "a",
-                       _winfollow_evaluate,
-                       winfollow_coverage, plan)
+winfollow_check = _gate_check_fn("winfollow", "a")
 
 
 winfollow_report = _gate_report_fn("winfollow", "job")
@@ -66566,12 +66210,7 @@ def silencecut_plan(d):
                       _silencecut_evaluate, d)
 
 
-def silencecut_check(plan):
-    """Validate a :func:`silencecut_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("silencecut", "a",
-                       _silencecut_evaluate,
-                       silencecut_coverage, plan)
+silencecut_check = _gate_check_fn("silencecut", "a")
 
 
 silencecut_report = _gate_report_fn("silencecut", "job")
@@ -67554,12 +67193,7 @@ def talkingcut_plan(d):
                       _talkingcut_evaluate, d)
 
 
-def talkingcut_check(plan):
-    """Validate a :func:`talkingcut_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("talkingcut", "a",
-                       _talkingcut_evaluate,
-                       talkingcut_coverage, plan)
+talkingcut_check = _gate_check_fn("talkingcut", "a")
 
 
 talkingcut_report = _gate_report_fn("talkingcut", "job")
@@ -68537,12 +68171,7 @@ def undostack_plan(d):
                       _undostack_evaluate, d)
 
 
-def undostack_check(plan):
-    """Validate a :func:`undostack_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("undostack", "a",
-                       _undostack_evaluate,
-                       undostack_coverage, plan)
+undostack_check = _gate_check_fn("undostack", "a")
 
 
 undostack_report = _gate_report_fn("undostack", "job")
@@ -69352,12 +68981,7 @@ def cursorloop_plan(d):
                       _cursorloop_evaluate, d)
 
 
-def cursorloop_check(plan):
-    """Validate a :func:`cursorloop_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("cursorloop", "a",
-                       _cursorloop_evaluate,
-                       cursorloop_coverage, plan)
+cursorloop_check = _gate_check_fn("cursorloop", "a")
 
 
 cursorloop_report = _gate_report_fn("cursorloop", "job")
@@ -70098,12 +69722,7 @@ def textzoom_plan(d):
                       _textzoom_evaluate, d)
 
 
-def textzoom_check(plan):
-    """Validate a :func:`textzoom_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("textzoom", "a",
-                       _textzoom_evaluate,
-                       textzoom_coverage, plan)
+textzoom_check = _gate_check_fn("textzoom", "a")
 
 
 textzoom_report = _gate_report_fn("textzoom", "job")
@@ -70895,12 +70514,7 @@ def inkstudio_plan(d):
                       _inkstudio_evaluate, d)
 
 
-def inkstudio_check(plan):
-    """Validate an :func:`inkstudio_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("inkstudio", "a",
-                       _inkstudio_evaluate,
-                       inkstudio_coverage, plan)
+inkstudio_check = _gate_check_fn("inkstudio", "a")
 
 
 inkstudio_report = _gate_report_fn("inkstudio", "job")
@@ -71769,12 +71383,7 @@ def tooncraft_plan(d):
                       _tooncraft_evaluate, d)
 
 
-def tooncraft_check(plan):
-    """Validate a :func:`tooncraft_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("tooncraft", "a",
-                       _tooncraft_evaluate,
-                       tooncraft_coverage, plan)
+tooncraft_check = _gate_check_fn("tooncraft", "a")
 
 
 tooncraft_report = _gate_report_fn("tooncraft", "job")
@@ -72772,12 +72381,7 @@ def subdub_plan(d):
                       _subdub_evaluate, d)
 
 
-def subdub_check(plan):
-    """Validate a :func:`subdub_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("subdub", "a",
-                       _subdub_evaluate,
-                       subdub_coverage, plan)
+subdub_check = _gate_check_fn("subdub", "a")
 
 
 subdub_report = _gate_report_fn("subdub", "job")
@@ -73782,12 +73386,7 @@ def bisub_plan(d):
                       _bisub_evaluate, d)
 
 
-def bisub_check(plan):
-    """Validate a :func:`bisub_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("bisub", "a",
-                       _bisub_evaluate,
-                       bisub_coverage, plan)
+bisub_check = _gate_check_fn("bisub", "a")
 
 
 bisub_report = _gate_report_fn("bisub", "job")
@@ -74610,12 +74209,7 @@ def narrsync_plan(d):
                       _narrsync_evaluate, d)
 
 
-def narrsync_check(plan):
-    """Validate a :func:`narrsync_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("narrsync", "a",
-                       _narrsync_evaluate,
-                       narrsync_coverage, plan)
+narrsync_check = _gate_check_fn("narrsync", "a")
 
 
 narrsync_report = _gate_report_fn("narrsync", "job")
@@ -75477,12 +75071,7 @@ def voiceprof_plan(d):
                       _voiceprof_evaluate, d)
 
 
-def voiceprof_check(plan):
-    """Validate a :func:`voiceprof_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("voiceprof", "a",
-                       _voiceprof_evaluate,
-                       voiceprof_coverage, plan)
+voiceprof_check = _gate_check_fn("voiceprof", "a")
 
 
 voiceprof_report = _gate_report_fn("voiceprof", "job")
@@ -76423,12 +76012,7 @@ def wordsync_plan(d):
                       _wordsync_evaluate, d)
 
 
-def wordsync_check(plan):
-    """Validate a :func:`wordsync_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("wordsync", "a",
-                       _wordsync_evaluate,
-                       wordsync_coverage, plan)
+wordsync_check = _gate_check_fn("wordsync", "a")
 
 
 wordsync_report = _gate_report_fn("wordsync", "job")
@@ -77492,12 +77076,7 @@ def vecavatar_plan(d):
                       _vecavatar_evaluate, d)
 
 
-def vecavatar_check(plan):
-    """Validate a :func:`vecavatar_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("vecavatar", "a",
-                       _vecavatar_evaluate,
-                       vecavatar_coverage, plan)
+vecavatar_check = _gate_check_fn("vecavatar", "a")
 
 
 vecavatar_report = _gate_report_fn("vecavatar", "job")
@@ -78294,12 +77873,7 @@ def framecap_plan(d):
                       _framecap_evaluate, d)
 
 
-def framecap_check(plan):
-    """Validate a :func:`framecap_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("framecap", "a",
-                       _framecap_evaluate,
-                       framecap_coverage, plan)
+framecap_check = _gate_check_fn("framecap", "a")
 
 
 framecap_report = _gate_report_fn("framecap", "job")
@@ -79228,12 +78802,7 @@ def layerforge_plan(d):
                       _layerforge_evaluate, d)
 
 
-def layerforge_check(plan):
-    """Validate a :func:`layerforge_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("layerforge", "a",
-                       _layerforge_evaluate,
-                       layerforge_coverage, plan)
+layerforge_check = _gate_check_fn("layerforge", "a")
 
 
 layerforge_report = _gate_report_fn("layerforge", "stack")
@@ -80075,12 +79644,7 @@ def pixvec_plan(d):
                       _pixvec_evaluate, d)
 
 
-def pixvec_check(plan):
-    """Validate a :func:`pixvec_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("pixvec", "a",
-                       _pixvec_evaluate,
-                       pixvec_coverage, plan)
+pixvec_check = _gate_check_fn("pixvec", "a")
 
 
 pixvec_report = _gate_report_fn("pixvec", "stack")
@@ -80766,12 +80330,7 @@ def cinedeck_plan(d):
                       _cinedeck_evaluate, d)
 
 
-def cinedeck_check(plan):
-    """Validate a :func:`cinedeck_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("cinedeck", "a",
-                       _cinedeck_evaluate,
-                       cinedeck_coverage, plan)
+cinedeck_check = _gate_check_fn("cinedeck", "a")
 
 
 cinedeck_report = _gate_report_fn("cinedeck", "deck")
@@ -81634,12 +81193,7 @@ def gridforge_plan(d):
                       _gridforge_evaluate, d)
 
 
-def gridforge_check(plan):
-    """Validate a :func:`gridforge_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("gridforge", "a",
-                       _gridforge_evaluate,
-                       gridforge_coverage, plan)
+gridforge_check = _gate_check_fn("gridforge", "a")
 
 
 gridforge_report = _gate_report_fn("gridforge", "sprite set")
@@ -82414,12 +81968,7 @@ def pincel_plan(d):
                       _pincel_evaluate, d)
 
 
-def pincel_check(plan):
-    """Validate a :func:`pincel_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("pincel", "a",
-                       _pincel_evaluate,
-                       pincel_coverage, plan)
+pincel_check = _gate_check_fn("pincel", "a")
 
 
 pincel_report = _gate_report_fn("pincel", "schedule")
@@ -83340,12 +82889,7 @@ def storycanvas_plan(d):
                       _storycanvas_evaluate, d)
 
 
-def storycanvas_check(plan):
-    """Validate a :func:`storycanvas_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("storycanvas", "a",
-                       _storycanvas_evaluate,
-                       storycanvas_coverage, plan)
+storycanvas_check = _gate_check_fn("storycanvas", "a")
 
 
 storycanvas_report = _gate_report_fn("storycanvas", "canvas")
@@ -84310,12 +83854,7 @@ def spookygroup_plan(d):
                       _spookygroup_evaluate, d)
 
 
-def spookygroup_check(plan):
-    """Validate a :func:`spookygroup_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("spookygroup", "a",
-                       _spookygroup_evaluate,
-                       spookygroup_coverage, plan)
+spookygroup_check = _gate_check_fn("spookygroup", "a")
 
 
 spookygroup_report = _gate_report_fn("spookygroup", "rig")
@@ -85181,12 +84720,7 @@ def onianvil_plan(d):
                       _onianvil_evaluate, d)
 
 
-def onianvil_check(plan):
-    """Validate a :func:`onianvil_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("onianvil", "a",
-                       _onianvil_evaluate,
-                       onianvil_coverage, plan)
+onianvil_check = _gate_check_fn("onianvil", "a")
 
 
 onianvil_report = _gate_report_fn("onianvil", "import")
@@ -86323,12 +85857,7 @@ def lensblock_plan(d):
                       _lensblock_evaluate, d)
 
 
-def lensblock_check(plan):
-    """Validate a :func:`lensblock_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("lensblock", "a",
-                       _lensblock_evaluate,
-                       lensblock_coverage, plan)
+lensblock_check = _gate_check_fn("lensblock", "a")
 
 
 lensblock_report = _gate_report_fn("lensblock", "previs")
@@ -87681,12 +87210,7 @@ def blockout_plan(d):
                       _blockout_evaluate, d)
 
 
-def blockout_check(plan):
-    """Validate a :func:`blockout_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("blockout", "a",
-                       _blockout_evaluate,
-                       blockout_coverage, plan)
+blockout_check = _gate_check_fn("blockout", "a")
 
 
 blockout_report = _gate_report_fn("blockout", "blocking")
@@ -88837,12 +88361,7 @@ def bonedry_plan(d):
                       _bonedry_evaluate, d)
 
 
-def bonedry_check(plan):
-    """Validate a :func:`bonedry_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("bonedry", "a",
-                       _bonedry_evaluate,
-                       bonedry_coverage, plan)
+bonedry_check = _gate_check_fn("bonedry", "a")
 
 
 bonedry_report = _gate_report_fn("bonedry", "rig")
@@ -89678,12 +89197,7 @@ def claudepxl_plan(d):
                       _claudepxl_evaluate, d)
 
 
-def claudepxl_check(plan):
-    """Validate a :func:`claudepxl_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("claudepxl", "a",
-                       _claudepxl_evaluate,
-                       claudepxl_coverage, plan)
+claudepxl_check = _gate_check_fn("claudepxl", "a")
 
 
 claudepxl_report = _gate_report_fn("claudepxl", "program")
@@ -90817,12 +90331,7 @@ def blockingroom_plan(d):
                       _blockingroom_evaluate, d)
 
 
-def blockingroom_check(plan):
-    """Validate a :func:`blockingroom_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("blockingroom", "a",
-                       _blockingroom_evaluate,
-                       blockingroom_coverage, plan)
+blockingroom_check = _gate_check_fn("blockingroom", "a")
 
 
 blockingroom_report = _gate_report_fn("blockingroom", "room")
@@ -92192,12 +91701,7 @@ def camdirector_plan(d):
                       _camdirector_evaluate, d)
 
 
-def camdirector_check(plan):
-    """Validate a :func:`camdirector_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("camdirector", "a",
-                       _camdirector_evaluate,
-                       camdirector_coverage, plan)
+camdirector_check = _gate_check_fn("camdirector", "a")
 
 
 camdirector_report = _gate_report_fn("camdirector", "piece")
@@ -93196,12 +92700,7 @@ def foleychamber_plan(d):
                       _foleychamber_evaluate, d)
 
 
-def foleychamber_check(plan):
-    """Validate a :func:`foleychamber_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("foleychamber", "a",
-                       _foleychamber_evaluate,
-                       foleychamber_coverage, plan)
+foleychamber_check = _gate_check_fn("foleychamber", "a")
 
 
 foleychamber_report = _gate_report_fn("foleychamber", "piece")
@@ -94247,12 +93746,7 @@ def stripboard_plan(d):
                       _stripboard_evaluate, d)
 
 
-def stripboard_check(plan):
-    """Validate a :func:`stripboard_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("stripboard", "a",
-                       _stripboard_evaluate,
-                       stripboard_coverage, plan)
+stripboard_check = _gate_check_fn("stripboard", "a")
 
 
 stripboard_report = _gate_report_fn("stripboard", "piece")
@@ -95179,12 +94673,7 @@ def reelcue_plan(d):
                       _reelcue_evaluate, d)
 
 
-def reelcue_check(plan):
-    """Validate a :func:`reelcue_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("reelcue", "a",
-                       _reelcue_evaluate,
-                       reelcue_coverage, plan)
+reelcue_check = _gate_check_fn("reelcue", "a")
 
 
 reelcue_report = _gate_report_fn("reelcue", "piece")
@@ -96126,12 +95615,7 @@ def eventsfx_plan(d):
                       _eventsfx_evaluate, d)
 
 
-def eventsfx_check(plan):
-    """Validate a :func:`eventsfx_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("eventsfx", "a",
-                       _eventsfx_evaluate,
-                       eventsfx_coverage, plan)
+eventsfx_check = _gate_check_fn("eventsfx", "a")
 
 
 eventsfx_report = _gate_report_fn("eventsfx", "piece")
@@ -97010,12 +96494,7 @@ def motionenergy_plan(d):
                       _motionenergy_evaluate, d)
 
 
-def motionenergy_check(plan):
-    """Validate a :func:`motionenergy_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("motionenergy", "a",
-                       _motionenergy_evaluate,
-                       motionenergy_coverage, plan)
+motionenergy_check = _gate_check_fn("motionenergy", "a")
 
 
 motionenergy_report = _gate_report_fn("motionenergy", "piece")
@@ -97896,12 +97375,7 @@ def gitboard_plan(d):
                       _gitboard_evaluate, d)
 
 
-def gitboard_check(plan):
-    """Validate a :func:`gitboard_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("gitboard", "a",
-                       _gitboard_evaluate,
-                       gitboard_coverage, plan)
+gitboard_check = _gate_check_fn("gitboard", "a")
 
 
 gitboard_report = _gate_report_fn("gitboard", "piece")
@@ -98800,12 +98274,7 @@ def xsheet_plan(d):
                       _xsheet_evaluate, d)
 
 
-def xsheet_check(plan):
-    """Validate a :func:`xsheet_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("xsheet", "a",
-                       _xsheet_evaluate,
-                       xsheet_coverage, plan)
+xsheet_check = _gate_check_fn("xsheet", "a")
 
 
 xsheet_report = _gate_report_fn("xsheet", "piece")
@@ -99679,12 +99148,7 @@ def moviebarcode_plan(d):
                       _moviebarcode_evaluate, d)
 
 
-def moviebarcode_check(plan):
-    """Validate a :func:`moviebarcode_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("moviebarcode", "a",
-                       _moviebarcode_evaluate,
-                       moviebarcode_coverage, plan)
+moviebarcode_check = _gate_check_fn("moviebarcode", "a")
 
 
 moviebarcode_report = _gate_report_fn("moviebarcode", "piece")
@@ -100668,12 +100132,7 @@ def shootcal_plan(d):
                       _shootcal_evaluate, d)
 
 
-def shootcal_check(plan):
-    """Validate a :func:`shootcal_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("shootcal", "a",
-                       _shootcal_evaluate,
-                       shootcal_coverage, plan)
+shootcal_check = _gate_check_fn("shootcal", "a")
 
 
 shootcal_report = _gate_report_fn("shootcal", "piece")
@@ -101811,12 +101270,7 @@ def scriptbreak_plan(d):
                       _scriptbreak_evaluate, d)
 
 
-def scriptbreak_check(plan):
-    """Validate a :func:`scriptbreak_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("scriptbreak", "a",
-                       _scriptbreak_evaluate,
-                       scriptbreak_coverage, plan)
+scriptbreak_check = _gate_check_fn("scriptbreak", "a")
 
 
 scriptbreak_report = _gate_report_fn("scriptbreak", "piece")
@@ -103071,12 +102525,7 @@ def slatelog_plan(d):
                       _slatelog_evaluate, d)
 
 
-def slatelog_check(plan):
-    """Validate a :func:`slatelog_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("slatelog", "a",
-                       _slatelog_evaluate,
-                       slatelog_coverage, plan)
+slatelog_check = _gate_check_fn("slatelog", "a")
 
 
 slatelog_report = _gate_report_fn("slatelog", "piece")
@@ -104131,12 +103580,7 @@ def contmem_plan(d):
                       _contmem_evaluate, d)
 
 
-def contmem_check(plan):
-    """Validate a :func:`contmem_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("contmem", "a",
-                       _contmem_evaluate,
-                       contmem_coverage, plan)
+contmem_check = _gate_check_fn("contmem", "a")
 
 
 contmem_report = _gate_report_fn("contmem", "piece")
@@ -105084,12 +104528,7 @@ def stepbill_plan(d):
                       _stepbill_evaluate, d)
 
 
-def stepbill_check(plan):
-    """Validate a :func:`stepbill_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("stepbill", "a",
-                       _stepbill_evaluate,
-                       stepbill_coverage, plan)
+stepbill_check = _gate_check_fn("stepbill", "a")
 
 
 stepbill_report = _gate_report_fn("stepbill", "piece")
@@ -105989,12 +105428,7 @@ def revdeck_plan(d):
                       _revdeck_evaluate, d)
 
 
-def revdeck_check(plan):
-    """Validate a :func:`revdeck_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("revdeck", "a",
-                       _revdeck_evaluate,
-                       revdeck_coverage, plan)
+revdeck_check = _gate_check_fn("revdeck", "a")
 
 
 revdeck_report = _gate_report_fn("revdeck", "piece")
@@ -107054,12 +106488,7 @@ def boardclock_plan(d):
                       _boardclock_evaluate, d)
 
 
-def boardclock_check(plan):
-    """Validate a :func:`boardclock_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("boardclock", "a",
-                       _boardclock_evaluate,
-                       boardclock_coverage, plan)
+boardclock_check = _gate_check_fn("boardclock", "a")
 
 
 boardclock_report = _gate_report_fn("boardclock", "piece")
@@ -108209,12 +107638,7 @@ def axisline_plan(d):
                       _axisline_evaluate, d)
 
 
-def axisline_check(plan):
-    """Validate a :func:`axisline_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("axisline", "a",
-                       _axisline_evaluate,
-                       axisline_coverage, plan)
+axisline_check = _gate_check_fn("axisline", "a")
 
 
 axisline_report = _gate_report_fn("axisline", "piece")
@@ -109344,12 +108768,7 @@ def boardtable_plan(d):
                       _boardtable_evaluate, d)
 
 
-def boardtable_check(plan):
-    """Validate a :func:`boardtable_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("boardtable", "a",
-                       _boardtable_evaluate,
-                       boardtable_coverage, plan)
+boardtable_check = _gate_check_fn("boardtable", "a")
 
 
 boardtable_report = _gate_report_fn("boardtable", "piece")
@@ -110389,12 +109808,7 @@ def assetgrid_plan(d):
                       _assetgrid_evaluate, d)
 
 
-def assetgrid_check(plan):
-    """Validate a :func:`assetgrid_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("assetgrid", "an",
-                       _assetgrid_evaluate,
-                       assetgrid_coverage, plan)
+assetgrid_check = _gate_check_fn("assetgrid", "an")
 
 
 assetgrid_report = _gate_report_fn("assetgrid", "piece")
@@ -111416,12 +110830,7 @@ def beatweave_plan(d):
                       _beatweave_evaluate, d)
 
 
-def beatweave_check(plan):
-    """Validate a :func:`beatweave_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("beatweave", "a",
-                       _beatweave_evaluate,
-                       beatweave_coverage, plan)
+beatweave_check = _gate_check_fn("beatweave", "a")
 
 
 beatweave_report = _gate_report_fn("beatweave", "piece")
@@ -112499,12 +111908,7 @@ def flabridge_plan(d):
                       _flabridge_evaluate, d)
 
 
-def flabridge_check(plan):
-    """Validate a :func:`flabridge_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("flabridge", "a",
-                       _flabridge_evaluate,
-                       flabridge_coverage, plan)
+flabridge_check = _gate_check_fn("flabridge", "a")
 
 
 flabridge_report = _gate_report_fn("flabridge", "piece")
@@ -113627,12 +113031,7 @@ def codeframe_plan(d):
                       _codeframe_evaluate, d)
 
 
-def codeframe_check(plan):
-    """Validate a :func:`codeframe_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("codeframe", "a",
-                       _codeframe_evaluate,
-                       codeframe_coverage, plan)
+codeframe_check = _gate_check_fn("codeframe", "a")
 
 
 codeframe_report = _gate_report_fn("codeframe", "piece")
@@ -114768,12 +114167,7 @@ def frameeval_plan(d):
                       _frameeval_evaluate, d)
 
 
-def frameeval_check(plan):
-    """Validate a :func:`frameeval_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("frameeval", "a",
-                       _frameeval_evaluate,
-                       frameeval_coverage, plan)
+frameeval_check = _gate_check_fn("frameeval", "a")
 
 
 frameeval_report = _gate_report_fn("frameeval", "piece")
@@ -116262,12 +115656,7 @@ def rigbridge_plan(d):
                       _rigbridge_evaluate, d)
 
 
-def rigbridge_check(plan):
-    """Validate a :func:`rigbridge_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("rigbridge", "a",
-                       _rigbridge_evaluate,
-                       rigbridge_coverage, plan)
+rigbridge_check = _gate_check_fn("rigbridge", "a")
 
 
 rigbridge_report = _gate_report_fn("rigbridge", "piece")
@@ -117257,11 +116646,7 @@ def toontime_plan(d):
                       _toontime_evaluate, d)
 
 
-def toontime_check(plan):
-    """Validate a :func:`toontime_plan` dict; findings are
-    re-derived, never trusted."""
-    return _gate_check("toontime", "a", _toontime_evaluate,
-                       toontime_coverage, plan)
+toontime_check = _gate_check_fn("toontime", "a")
 
 
 toontime_report = _gate_report_fn("toontime", "piece")
@@ -118253,11 +117638,7 @@ def scrubqa_plan(d):
                       _scrubqa_evaluate, d)
 
 
-def scrubqa_check(plan):
-    """Validate a :func:`scrubqa_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("scrubqa", "a", _scrubqa_evaluate,
-                       scrubqa_coverage, plan)
+scrubqa_check = _gate_check_fn("scrubqa", "a")
 
 
 scrubqa_report = _gate_report_fn("scrubqa", "piece")
@@ -119223,11 +118604,7 @@ def liveface_plan(d):
                       _liveface_evaluate, d)
 
 
-def liveface_check(plan):
-    """Validate a :func:`liveface_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("liveface", "a", _liveface_evaluate,
-                       liveface_coverage, plan)
+liveface_check = _gate_check_fn("liveface", "a")
 
 
 liveface_report = _gate_report_fn("liveface", "piece")
@@ -120280,12 +119657,7 @@ def keeplist_plan(d):
                       _keeplist_evaluate, d)
 
 
-def keeplist_check(plan):
-    """Validate a :func:`keeplist_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("keeplist", "a",
-                       _keeplist_evaluate,
-                       keeplist_coverage, plan)
+keeplist_check = _gate_check_fn("keeplist", "a")
 
 
 keeplist_report = _gate_report_fn("keeplist", "piece")
@@ -121346,12 +120718,7 @@ def actlock_plan(d):
                       _actlock_evaluate, d)
 
 
-def actlock_check(plan):
-    """Validate a :func:`actlock_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("actlock", "an",
-                       _actlock_evaluate,
-                       actlock_coverage, plan)
+actlock_check = _gate_check_fn("actlock", "an")
 
 
 actlock_report = _gate_report_fn("actlock", "piece")
@@ -122515,12 +121882,7 @@ def isostory_plan(d):
                       _isostory_evaluate, d)
 
 
-def isostory_check(plan):
-    """Validate a :func:`isostory_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("isostory", "an",
-                       _isostory_evaluate,
-                       isostory_coverage, plan)
+isostory_check = _gate_check_fn("isostory", "an")
 
 
 isostory_report = _gate_report_fn("isostory", "piece")
@@ -123378,12 +122740,7 @@ def mathtrack_plan(d):
                       _mathtrack_evaluate, d)
 
 
-def mathtrack_check(plan):
-    """Validate a :func:`mathtrack_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("mathtrack", "a",
-                       _mathtrack_evaluate,
-                       mathtrack_coverage, plan)
+mathtrack_check = _gate_check_fn("mathtrack", "a")
 
 
 mathtrack_report = _gate_report_fn("mathtrack", "piece")
@@ -124311,12 +123668,7 @@ def beatgrid_plan(d):
                       _beatgrid_evaluate, d)
 
 
-def beatgrid_check(plan):
-    """Validate a :func:`beatgrid_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("beatgrid", "a",
-                       _beatgrid_evaluate,
-                       beatgrid_coverage, plan)
+beatgrid_check = _gate_check_fn("beatgrid", "a")
 
 
 beatgrid_report = _gate_report_fn("beatgrid", "piece")
@@ -125271,12 +124623,7 @@ def threegate_plan(d):
                       _threegate_evaluate, d)
 
 
-def threegate_check(plan):
-    """Validate a :func:`threegate_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("threegate", "a",
-                       _threegate_evaluate,
-                       threegate_coverage, plan)
+threegate_check = _gate_check_fn("threegate", "a")
 
 
 threegate_report = _gate_report_fn("threegate", "film")
@@ -126172,12 +125519,7 @@ def tackdiff_plan(d):
                       _tackdiff_evaluate, d)
 
 
-def tackdiff_check(plan):
-    """Validate a :func:`tackdiff_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("tackdiff", "a",
-                       _tackdiff_evaluate,
-                       tackdiff_coverage, plan)
+tackdiff_check = _gate_check_fn("tackdiff", "a")
 
 
 tackdiff_report = _gate_report_fn("tackdiff", "film")
@@ -127238,12 +126580,7 @@ def cutlist_plan(d):
                       _cutlist_evaluate, d)
 
 
-def cutlist_check(plan):
-    """Validate a :func:`cutlist_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("cutlist", "a",
-                       _cutlist_evaluate,
-                       cutlist_coverage, plan)
+cutlist_check = _gate_check_fn("cutlist", "a")
 
 
 cutlist_report = _gate_report_fn("cutlist", "film")
@@ -128215,12 +127552,7 @@ def bestcut_plan(d):
                       _bestcut_evaluate, d)
 
 
-def bestcut_check(plan):
-    """Validate a :func:`bestcut_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("bestcut", "a",
-                       _bestcut_evaluate,
-                       bestcut_coverage, plan)
+bestcut_check = _gate_check_fn("bestcut", "a")
 
 
 bestcut_report = _gate_report_fn("bestcut", "film")
@@ -129286,12 +128618,7 @@ def editrun_plan(d):
                       _editrun_evaluate, d)
 
 
-def editrun_check(plan):
-    """Validate a :func:`editrun_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("editrun", "an",
-                       _editrun_evaluate,
-                       editrun_coverage, plan)
+editrun_check = _gate_check_fn("editrun", "an")
 
 
 editrun_report = _gate_report_fn("editrun", "film")
@@ -130409,12 +129736,7 @@ def stagetime_plan(d):
                       _stagetime_evaluate, d)
 
 
-def stagetime_check(plan):
-    """Validate a :func:`stagetime_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("stagetime", "a",
-                       _stagetime_evaluate,
-                       stagetime_coverage, plan)
+stagetime_check = _gate_check_fn("stagetime", "a")
 
 
 stagetime_report = _gate_report_fn("stagetime", "film")
@@ -131615,12 +130937,7 @@ def talkhead_plan(d):
                       _talkhead_evaluate, d)
 
 
-def talkhead_check(plan):
-    """Validate a :func:`talkhead_plan` dict; findings
-    are re-derived, never trusted."""
-    return _gate_check("talkhead", "a",
-                       _talkhead_evaluate,
-                       talkhead_coverage, plan)
+talkhead_check = _gate_check_fn("talkhead", "a")
 
 
 talkhead_report = _gate_report_fn("talkhead", "film")
@@ -132955,12 +132272,7 @@ def mockedit_plan(d):
                       _mockedit_evaluate, d)
 
 
-def mockedit_check(plan):
-    """Validate a :func:`mockedit_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("mockedit", "a",
-                       _mockedit_evaluate,
-                       mockedit_coverage, plan)
+mockedit_check = _gate_check_fn("mockedit", "a")
 
 
 mockedit_report = _gate_report_fn("mockedit", "film")
@@ -133868,12 +133180,7 @@ def adplan_plan(d):
                       _adplan_evaluate, d)
 
 
-def adplan_check(plan):
-    """Validate an :func:`adplan_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("adplan", "an",
-                       _adplan_evaluate,
-                       adplan_coverage, plan)
+adplan_check = _gate_check_fn("adplan", "an")
 
 
 adplan_report = _gate_report_fn("adplan", "film")
@@ -134771,12 +134078,7 @@ def htmltl_plan(d):
                       _htmltl_evaluate, d)
 
 
-def htmltl_check(plan):
-    """Validate an :func:`htmltl_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("htmltl", "an",
-                       _htmltl_evaluate,
-                       htmltl_coverage, plan)
+htmltl_check = _gate_check_fn("htmltl", "an")
 
 
 htmltl_report = _gate_report_fn("htmltl", "film")
@@ -135933,12 +135235,7 @@ def motionpack_plan(d):
                       _motionpack_evaluate, d)
 
 
-def motionpack_check(plan):
-    """Validate a :func:`motionpack_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("motionpack", "a",
-                       _motionpack_evaluate,
-                       motionpack_coverage, plan)
+motionpack_check = _gate_check_fn("motionpack", "a")
 
 
 motionpack_report = _gate_report_fn("motionpack", "film")
@@ -137041,12 +136338,7 @@ def truedoc_plan(d):
                       _truedoc_evaluate, d)
 
 
-def truedoc_check(plan):
-    """Validate a :func:`truedoc_plan` dict;
-    findings are re-derived, never trusted."""
-    return _gate_check("truedoc", "a",
-                       _truedoc_evaluate,
-                       truedoc_coverage, plan)
+truedoc_check = _gate_check_fn("truedoc", "a")
 
 
 truedoc_report = _gate_report_fn("truedoc", "film")
@@ -137558,9 +136850,7 @@ def coedit_plan(d):
     return _gate_plan("coedit", _coedit_normalise, _coedit_evaluate, d)
 
 
-def coedit_check(plan):
-    """Validate a :func:`coedit_plan` dict; findings re-derived, never trusted."""
-    return _gate_check("coedit", "a", _coedit_evaluate, coedit_coverage, plan)
+coedit_check = _gate_check_fn("coedit", "a")
 
 
 coedit_report = _gate_report_fn("coedit", "film")
@@ -138149,9 +137439,7 @@ def txedit_plan(d):
     return _gate_plan("txedit", _txedit_normalise, _txedit_evaluate, d)
 
 
-def txedit_check(plan):
-    """Validate a :func:`txedit_plan` dict; findings re-derived, never trusted."""
-    return _gate_check("txedit", "a", _txedit_evaluate, txedit_coverage, plan)
+txedit_check = _gate_check_fn("txedit", "a")
 
 
 txedit_report = _gate_report_fn("txedit", "film")
@@ -138797,9 +138085,7 @@ def leasecut_plan(d):
     return _gate_plan("leasecut", _leasecut_normalise, _leasecut_evaluate, d)
 
 
-def leasecut_check(plan):
-    """Validate a :func:`leasecut_plan` dict; findings re-derived, never trusted."""
-    return _gate_check("leasecut", "a", _leasecut_evaluate, leasecut_coverage, plan)
+leasecut_check = _gate_check_fn("leasecut", "a")
 
 
 leasecut_report = _gate_report_fn("leasecut", "film")
@@ -139423,9 +138709,7 @@ def fcpbridge_plan(d):
     return _gate_plan("fcpbridge", _fcpbridge_normalise, _fcpbridge_evaluate, d)
 
 
-def fcpbridge_check(plan):
-    """Validate a :func:`fcpbridge_plan` dict; findings re-derived, never trusted."""
-    return _gate_check("fcpbridge", "a", _fcpbridge_evaluate, fcpbridge_coverage, plan)
+fcpbridge_check = _gate_check_fn("fcpbridge", "a")
 
 
 fcpbridge_report = _gate_report_fn("fcpbridge", "film")
@@ -140354,9 +139638,7 @@ def edljson_plan(d):
     return _gate_plan("edljson", _edljson_normalise, _edljson_evaluate, d)
 
 
-def edljson_check(plan):
-    """Validate a :func:`edljson_plan` dict; findings re-derived, never trusted."""
-    return _gate_check("edljson", "a", _edljson_evaluate, edljson_coverage, plan)
+edljson_check = _gate_check_fn("edljson", "a")
 
 
 edljson_report = _gate_report_fn("edljson", "film")
@@ -141063,9 +140345,7 @@ def movelib_plan(d):
     return _gate_plan("movelib", _movelib_normalise, _movelib_evaluate, d)
 
 
-def movelib_check(plan):
-    """Validate a :func:`movelib_plan` dict; findings re-derived, never trusted."""
-    return _gate_check("movelib", "a", _movelib_evaluate, movelib_coverage, plan)
+movelib_check = _gate_check_fn("movelib", "a")
 
 
 movelib_report = _gate_report_fn("movelib", "film")
@@ -141784,9 +141064,7 @@ def soundcut_plan(d):
     return _gate_plan("soundcut", _soundcut_normalise, _soundcut_evaluate, d)
 
 
-def soundcut_check(plan):
-    """Validate a :func:`soundcut_plan` dict; findings re-derived, never trusted."""
-    return _gate_check("soundcut", "a", _soundcut_evaluate, soundcut_coverage, plan)
+soundcut_check = _gate_check_fn("soundcut", "a")
 
 
 soundcut_report = _gate_report_fn("soundcut", "film")
@@ -142537,9 +141815,7 @@ def showreel_plan(d):
     return _gate_plan("showreel", _showreel_normalise, _showreel_evaluate, d)
 
 
-def showreel_check(plan):
-    """Validate a :func:`showreel_plan` dict; findings re-derived, never trusted."""
-    return _gate_check("showreel", "a", _showreel_evaluate, showreel_coverage, plan)
+showreel_check = _gate_check_fn("showreel", "a")
 
 
 showreel_report = _gate_report_fn("showreel", "film")
