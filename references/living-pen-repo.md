@@ -4467,3 +4467,11 @@ This file then went up as root references/living-pen-repo.md **723a348** (full 7
 - **Tests:** check_v2 **2547/2547** (was 2518, 29 new; gate delegate counts +1 each, top_level_defs 2746->2766, film_check.py 129,243 lines, line budget 129000->130000, deadcode chars 5,260,488 < 5.3M budget unchanged, dead 0/dup 0). py_compile clean all three trees; demo exit 0.
 - **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
 - **Upload:** @@UPLOAD@@
+
+## Cutlist non-destructive cut-list contract gate (dev-10min run 177, 2026-12-12 ~04:38 +03)
+
+- **Slice:** Forward-Future/scarlet (MIT, ~1.9k stars) — done contract-only as `cutlist`: agents edit a cut list over untouched hashed sources, ordered segments tile the output with a computed output-to-source mapping (probes {t_s,expect_segment}/{t_s,expect_source_t}), removed spans classified filler/dead_air/retake/false_start/other with measured seconds per kind (overlap with kept blocks, unclassified warns), incremental render ranges vs the previous version (unchanged in render set blocks, full re-render on small change warns), workflow talking_head/podcast/short/other, framing rows, caption coverage/speed; host editor/agents/transcription outside, no code or text copied, claimed non-contract licence blocks.
+- **Proof:** `film_cutlist_report.json` sha256 `0af4cec6…` + demo `4759d0c3…` + svg `8b933627…` + chapters `d0ddcaad…` + manifest `36fd8689…` + export json `cd1c7a5d…` + csv `36815470…` + sheet `5cdfa54f…` (visually checked clean) + 13 regenerated audit/deadcode proofs byte-identical build==skill==program.
+- **Tests:** check_v2 **2576/2576** (was 2547, 29 new; gate delegate counts +1 each, top_level_defs 2766->2786, film_check.py 130,299 lines, line budget 130000->131000, deadcode chars 5,304,530, budget 5.3M->5.4M, dead 0/dup 0). py_compile clean all three trees; demo exit 0.
+- **Lessons:** not re-counted — main **615 / 24,022 / 6,153**, combined **629 / 24,530 / 6,293**, gap **0**; teaching stalled.
+- **Upload:** @@UPLOAD@@
