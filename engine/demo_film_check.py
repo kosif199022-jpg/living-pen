@@ -1716,6 +1716,19 @@ from film_check import (
     stagetime_report,
     stagetime_text,
     STAGETIME_GUARANTEES,
+    talkhead_compile,
+    talkhead_at,
+    talkhead_png_bytes,
+    talkhead_svg_text,
+    talkhead_chapters_text,
+    talkhead_manifest_text,
+    talkhead_export_json_text,
+    talkhead_export_csv_text,
+    talkhead_plan,
+    talkhead_check,
+    talkhead_report,
+    talkhead_text,
+    TALKHEAD_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -27901,6 +27914,149 @@ def _draw_stagetime_sheet(good):
     return img
 
 
+def _talkhead_source_demo():
+    return {"id": "take1", "label": "Harbour take",
+            "hash": "abc123", "width": 1920,
+            "height": 1080, "local_only": True,
+            "cloud": False, "uploading": False,
+            "untouched": True}
+
+
+def _talkhead_words_demo():
+    text = ("the harbour wakes before dawn and "
+            "the boats head home over calm water "
+            "while gulls circle above the quiet "
+            "pier and nets dry in early light "
+            "today we sail").split()
+    words = []
+    for start, end in ((0.5, 6.5), (8.0, 14.0),
+                       (15.5, 19.5)):
+        t = start
+        while t + 0.35 <= end + 1e-9:
+            words.append({
+                "text": text[len(words) % len(text)],
+                "start_s": round(t, 2),
+                "end_s": round(t + 0.35, 2),
+                "confidence": 0.95})
+            t += 0.4
+    return words
+
+
+def _talkhead_kwargs_demo(bundle):
+    return {"duration_s": bundle["duration_s"],
+            "fps": bundle["fps"],
+            "removals": bundle["removals"],
+            "segments": bundle["segments"],
+            "reframe": bundle["reframe"],
+            "captions": bundle["captions"],
+            "loudness": bundle["loudness"],
+            "exports": bundle["exports"],
+            "probes": bundle["probes"]}
+
+
+def _talkhead_bundle(**over):
+    bundle = {"board": {"name": "talkhead-demo"},
+              "licence": "contract-only",
+              "title": "talkhead-demo",
+              "source": _talkhead_source_demo(),
+              "words": _talkhead_words_demo(),
+              "duration_s": 20.0, "fps": 30,
+              "removals": [
+                  {"id": "r1", "label": "head silence",
+                   "kind": "silence", "start_s": 0,
+                   "end_s": 0.5},
+                  {"id": "r2", "label": "pause",
+                   "kind": "silence", "start_s": 6.5,
+                   "end_s": 8.0},
+                  {"id": "r3", "label": "filler",
+                   "kind": "filler", "start_s": 14.0,
+                   "end_s": 15.5},
+                  {"id": "r4", "label": "tail silence",
+                   "kind": "silence", "start_s": 19.5,
+                   "end_s": 20.0}],
+              "segments": [
+                  {"id": "k1", "label": "open",
+                   "start_s": 0.5, "end_s": 6.5},
+                  {"id": "k2", "label": "middle",
+                   "start_s": 8.0, "end_s": 14.0},
+                  {"id": "k3", "label": "close",
+                   "start_s": 15.5, "end_s": 19.5}],
+              "reframe": {
+                  "crop": {"x": 656, "y": 0, "w": 608,
+                           "h": 1080},
+                  "face": {"x": 800, "y": 180,
+                           "w": 320, "h": 400},
+                  "safe_margin_px": 40,
+                  "target_w": 1080, "target_h": 1920},
+              "captions": None,
+              "loudness": {"target_lufs": -14,
+                           "measured_lufs": -14.2,
+                           "tolerance_lu": 1.0,
+                           "true_peak_dbtp": -1.5},
+              "exports": [
+                  {"id": "e1", "label": "Reel",
+                   "kind": "mp4", "fps": 30,
+                   "frames": 480, "width": 1080,
+                   "height": 1920},
+                  {"id": "e2", "label": "Subs",
+                   "kind": "srt", "fps": 30,
+                   "frames": 0}],
+              "probes": [
+                  {"t_s": 1.0, "expect_segment": "k1",
+                   "expect_word": "wakes"},
+                  {"t_s": 7.0, "expect_segment": "k2",
+                   "expect_word": "the"}],
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = talkhead_compile(
+            bundle["title"], bundle["source"],
+            bundle["words"],
+            **_talkhead_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_talkhead():
+    return {"plan": talkhead_plan(_talkhead_bundle())}
+
+
+def bad_talkhead():
+    return {"plan": talkhead_plan(
+        _talkhead_bundle(licence="Apache-2.0",
+                         captions=[]))}
+
+
+def warn_talkhead():
+    source = _talkhead_source_demo()
+    source["label"] = ""
+    return {"plan": talkhead_plan(
+        _talkhead_bundle(source=source))}
+
+
+def _draw_talkhead_sheet(good):
+    """Talkhead sheet + guarantees."""
+    import io
+    bundle = _talkhead_bundle()
+    strip = Image.open(io.BytesIO(
+        talkhead_png_bytes(
+            "talkhead-demo", _talkhead_source_demo(),
+            _talkhead_words_demo(),
+            **_talkhead_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in TALKHEAD_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -35255,7 +35411,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 176
+    assert _fc_src.count("return _gate_report(") == 177
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -35515,7 +35671,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 167
+    assert _gt_src.count("return _gate_text(") == 168
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -35803,7 +35959,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 155
+    assert _gp_src.count("return _gate_plan(") == 156
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -36205,7 +36361,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 155
+    assert _gc_src.count("return _gate_check(") == 156
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -36617,8 +36773,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 173
-    assert _ga_src.count("errors_first=True") == 109
+    assert _ga_src.count("return _gate_apply_accepted(") == 174
+    assert _ga_src.count("errors_first=True") == 110
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -37069,7 +37225,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 155
+    assert _ge_src.count("return _gate_evaluate(") == 156
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -37532,7 +37688,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 175
+    assert _gcov_src.count("return _gate_coverage(") == 176
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -37605,7 +37761,8 @@ def main():
                             "cutlist_coverage",
                             "bestcut_coverage",
                             "editrun_coverage",
-                            "stagetime_coverage")
+                            "stagetime_coverage",
+                            "talkhead_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -38102,8 +38259,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 108
-    assert _gfn_src.count("return _gate_normalise(") == 99
+        "add = _gate_finding_adder_declared(findings)") == 109
+    assert _gfn_src.count("return _gate_normalise(") == 100
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -39085,7 +39242,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 173
+        "return _gate_apply_accepted(") == 174
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -44980,6 +45137,123 @@ def main():
         OUT_DIR, "film_stagetime_sheet.png")
     st_sheet_img.save(st_sheet_path)
     print("stagetime sheet:", st_sheet_path)
+    # 220. Talkhead local talking-head reel gate
+    # (wrg32786/aigent-talking-head, Apache-2.0 per
+    # listing; local talking-head reel editor,
+    # Whisper+FFmpeg, agent skill + MCP, no cloud;
+    # house pattern contract only, host outside, no
+    # code or text copied).
+    th_good = good_talkhead()
+    th_bad = bad_talkhead()
+    th_warn = warn_talkhead()
+    for label, bundle in (("good", th_good),
+                          ("bad", th_bad),
+                          ("warn", th_warn)):
+        print("talkhead", label,
+              talkhead_text(
+                  bundle["plan"]).splitlines()[0])
+    assert talkhead_check(th_good["plan"])["ok"]
+    assert talkhead_check(
+        th_good["plan"])["warnings"] == 0
+    assert talkhead_check(th_bad["plan"])["errors"] == 2
+    assert talkhead_check(th_warn["plan"])["ok"]
+    assert talkhead_check(
+        th_warn["plan"])["warnings"] == 1
+    th_rendered = th_good["plan"]["rendered"]
+    assert th_rendered["stats"]["words"] == 40
+    assert th_rendered["stats"]["kept_words"] == 40
+    assert th_rendered["stats"]["removals"] == 4
+    assert th_rendered["stats"]["removed_s"] == 4.0
+    assert th_rendered["stats"]["segments"] == 3
+    assert th_rendered["output_duration_s"] == 16.0
+    assert th_rendered["stats"]["compression"] == 0.8
+    assert th_rendered["frames"] == 480
+    assert th_rendered["stats"]["ship_ready"]
+    assert th_rendered["stats"][
+        "caption_coverage"] == 0.96875
+    th_bundle = _talkhead_bundle()
+    th_at = talkhead_at(
+        "talkhead-demo", _talkhead_source_demo(),
+        _talkhead_words_demo(), 1.0,
+        **_talkhead_kwargs_demo(th_bundle))
+    assert th_at["frame"] == 30
+    assert th_at["segment"] == "k1"
+    assert th_at["source_t_s"] == 1.5
+    assert th_at["word"] == "wakes"
+    th_again = talkhead_at(
+        "talkhead-demo", _talkhead_source_demo(),
+        _talkhead_words_demo(), 1.0,
+        **_talkhead_kwargs_demo(th_bundle))
+    assert th_again["sha256"] == th_at["sha256"]
+    th_reports = {
+        "good": talkhead_report(th_good["plan"]),
+        "bad": talkhead_report(th_bad["plan"]),
+        "warn": talkhead_report(th_warn["plan"]),
+        "at_1s": th_at}
+    th_report_path = os.path.join(
+        OUT_DIR, "film_talkhead_report.json")
+    with open(th_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(th_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("talkhead report:", th_report_path)
+    th_demo_path = os.path.join(
+        OUT_DIR, "film_talkhead_demo.json")
+    with open(th_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(th_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("talkhead demo:", th_demo_path)
+    th_svg_path = os.path.join(
+        OUT_DIR, "film_talkhead_sheet.svg")
+    with open(th_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(talkhead_svg_text(
+            "talkhead-demo", _talkhead_source_demo(),
+            _talkhead_words_demo(),
+            **_talkhead_kwargs_demo(th_bundle)))
+    print("talkhead svg:", th_svg_path)
+    th_chapters_path = os.path.join(
+        OUT_DIR, "film_talkhead_chapters.txt")
+    with open(th_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(talkhead_chapters_text(
+            "talkhead-demo", _talkhead_source_demo(),
+            _talkhead_words_demo(),
+            **_talkhead_kwargs_demo(th_bundle)))
+    print("talkhead chapters:", th_chapters_path)
+    th_manifest_path = os.path.join(
+        OUT_DIR, "film_talkhead_manifest.txt")
+    with open(th_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(talkhead_manifest_text(
+            "talkhead-demo", _talkhead_source_demo(),
+            _talkhead_words_demo(),
+            **_talkhead_kwargs_demo(th_bundle)))
+    print("talkhead manifest:", th_manifest_path)
+    th_export_path = os.path.join(
+        OUT_DIR, "film_talkhead_export.json")
+    with open(th_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(talkhead_export_json_text(
+            "talkhead-demo", _talkhead_source_demo(),
+            _talkhead_words_demo(),
+            **_talkhead_kwargs_demo(th_bundle)))
+    print("talkhead export:", th_export_path)
+    th_csv_path = os.path.join(
+        OUT_DIR, "film_talkhead_export.csv")
+    with open(th_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(talkhead_export_csv_text(
+            "talkhead-demo", _talkhead_source_demo(),
+            _talkhead_words_demo(),
+            **_talkhead_kwargs_demo(th_bundle)))
+    print("talkhead export csv:", th_csv_path)
+    th_sheet_img = _draw_talkhead_sheet(th_good)
+    th_sheet_path = os.path.join(
+        OUT_DIR, "film_talkhead_sheet.png")
+    th_sheet_img.save(th_sheet_path)
+    print("talkhead sheet:", th_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
@@ -45377,6 +45651,10 @@ def main():
                  st_svg_path, st_chapters_path,
                  st_manifest_path, st_export_path,
                  st_csv_path, st_sheet_path,
+                 th_report_path, th_demo_path,
+                 th_svg_path, th_chapters_path,
+                 th_manifest_path, th_export_path,
+                 th_csv_path, th_sheet_path,
                  bt_report_path, bt_demo_path,
                  bt_svg_path, bt_chapters_path,
                  bt_manifest_path, bt_export_path,
