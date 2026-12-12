@@ -1826,6 +1826,21 @@ from film_check import (
     txedit_text,
     txedit_coverage,
     TXEDIT_GUARANTEES,
+    leasecut_compile,
+    leasecut_at,
+    leasecut_preview_hash,
+    leasecut_png_bytes,
+    leasecut_svg_text,
+    leasecut_chapters_text,
+    leasecut_manifest_text,
+    leasecut_export_json_text,
+    leasecut_export_csv_text,
+    leasecut_plan,
+    leasecut_check,
+    leasecut_report,
+    leasecut_text,
+    leasecut_coverage,
+    LEASECUT_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -29168,6 +29183,132 @@ def _draw_txedit_sheet(good):
     return img
 
 
+def _leasecut_clips_demo():
+    return [{"id": "open", "track": "video", "start_s": 0, "end_s": 3,
+             "label": "Harbour opening"},
+            {"id": "bell", "track": "video", "start_s": 3, "end_s": 7,
+             "label": "Bell rings"},
+            {"id": "log", "track": "audio", "start_s": 7, "end_s": 10,
+             "label": "Log check"},
+            {"id": "tide", "track": "adjustment", "start_s": 10, "end_s": 12,
+             "label": "Tide grade"}]
+
+
+def _leasecut_leases_demo():
+    return [{"id": "L1", "holder": "agent-1", "holder_kind": "agent",
+             "acquired_s": 0, "expires_s": 5, "taken_over_by": "human-1",
+             "taken_over_at_s": 5, "history_available": False},
+            {"id": "L2", "holder": "human-1", "holder_kind": "human",
+             "acquired_s": 5, "expires_s": 9, "taken_over_by": "agent-1",
+             "taken_over_at_s": 9, "history_available": False},
+            {"id": "L3", "holder": "agent-1", "holder_kind": "agent",
+             "acquired_s": 9, "expires_s": 12, "history_available": True}]
+
+
+def _leasecut_proposals_demo():
+    return [{"id": "p1", "lease_id": "L1", "kind": "trim", "at_s": 1.0,
+             "status": "committed", "approved": True, "base_version": 1,
+             "version": 2, "affected_clip_ids": ["open"]},
+            {"id": "p2", "lease_id": "L2", "kind": "caption", "at_s": 6.0,
+             "status": "committed", "approved": True, "base_version": 2,
+             "version": 3, "affected_clip_ids": ["bell"]},
+            {"id": "p3", "lease_id": "L3", "kind": "grade", "at_s": 10.0,
+             "status": "committed", "approved": True, "base_version": 3,
+             "version": 4, "affected_clip_ids": ["tide"]},
+            {"id": "p4", "lease_id": "L3", "kind": "move", "at_s": 10.5,
+             "status": "proposed", "approved": False, "base_version": 4,
+             "affected_clip_ids": ["log"]},
+            {"id": "p5", "lease_id": "L2", "kind": "cut", "at_s": 7.0,
+             "status": "rejected", "approved": False, "base_version": 2,
+             "affected_clip_ids": ["log"]}]
+
+
+def _leasecut_previews_demo():
+    return [{"proposal_id": p["id"], "affected_clip_ids": p["affected_clip_ids"],
+             "summary": "preview %s" % p["id"],
+             "hash": leasecut_preview_hash(p["id"], p["kind"],
+                                           p["affected_clip_ids"],
+                                           p["base_version"])}
+            for p in _leasecut_proposals_demo() if p["id"] != "p5"]
+
+
+def _leasecut_kwargs_demo(bundle):
+    return {k: bundle[k] for k in ("proposals", "previews", "evidence",
+                                   "exports", "verification", "captions",
+                                   "probes", "duration_s", "fps",
+                                   "initial_version", "current_version")}
+
+
+def _leasecut_bundle(**over):
+    bundle = {"board": {"name": "leasecut-demo"}, "licence": "contract-only",
+              "title": "leasecut-demo", "clips": _leasecut_clips_demo(),
+              "leases": _leasecut_leases_demo(),
+              "proposals": _leasecut_proposals_demo(),
+              "previews": _leasecut_previews_demo(),
+              "evidence": [{"proposal_id": "p1", "frame_t_s": 1.5,
+                            "image_hash": "img1", "verdict": "pass"},
+                           {"proposal_id": "p2", "frame_t_s": 5.5,
+                            "image_hash": "img2", "verdict": "pass"},
+                           {"proposal_id": "p3", "frame_t_s": 11.0,
+                            "image_hash": "img3", "verdict": "pass"}],
+              "exports": [{"kind": "mp4", "hash": "e-mp4", "fps": 24}],
+              "verification": {"verified": True, "frames": 288,
+                               "hash": "e-mp4"},
+              "captions": [{"start_s": i * 3.0, "end_s": i * 3.0 + 3.0,
+                            "text": t}
+                           for i, t in enumerate(
+                               ["The harbour wakes", "The bell rings twice",
+                                "We check the log", "The tide turned early"])],
+              "probes": [{"t_s": 1.5, "expect_clip": "open",
+                          "expect_lease_holder": "agent-1"},
+                         {"t_s": 6.5, "expect_clip": "bell",
+                          "expect_lease_holder": "human-1"},
+                         {"t_s": 11.0, "expect_clip": "tide",
+                          "expect_lease_holder": "agent-1"}],
+              "duration_s": 12.0, "fps": 24, "initial_version": 1,
+              "current_version": 4,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = leasecut_compile(bundle["title"], bundle["clips"],
+                                              bundle["leases"],
+                                              **_leasecut_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_leasecut():
+    return {"plan": leasecut_plan(_leasecut_bundle())}
+
+
+def bad_leasecut():
+    return {"plan": leasecut_plan(_leasecut_bundle(licence="MIT", captions=[]))}
+
+
+def warn_leasecut():
+    clips = _leasecut_clips_demo()
+    clips[0]["label"] = ""
+    return {"plan": leasecut_plan(_leasecut_bundle(clips=clips))}
+
+
+def _draw_leasecut_sheet(good):
+    """Leasecut sheet + guarantees."""
+    import io
+    bundle = _leasecut_bundle()
+    strip = Image.open(io.BytesIO(leasecut_png_bytes(
+        "leasecut-demo", _leasecut_clips_demo(), _leasecut_leases_demo(),
+        **_leasecut_kwargs_demo(bundle))))
+    img = Image.new("RGB", (strip.width, strip.height + 216), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in LEASECUT_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]), fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -36521,7 +36662,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 184
+    assert _fc_src.count("return _gate_report(") == 185
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -36782,7 +36923,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
     assert _gt_src.count("return _gate_text(") == 1
-    assert _gt_src.count(' = _gate_text_fn("') == 175
+    assert _gt_src.count(' = _gate_text_fn("') == 176
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -37070,7 +37211,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 163
+    assert _gp_src.count("return _gate_plan(") == 164
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -37472,7 +37613,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 163
+    assert _gc_src.count("return _gate_check(") == 164
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -37884,8 +38025,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 181
-    assert _ga_src.count("errors_first=True") == 117
+    assert _ga_src.count("return _gate_apply_accepted(") == 182
+    assert _ga_src.count("errors_first=True") == 118
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -38336,7 +38477,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 163
+    assert _ge_src.count("return _gate_evaluate(") == 164
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -38799,7 +38940,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 183
+    assert _gcov_src.count("return _gate_coverage(") == 184
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -38880,7 +39021,8 @@ def main():
                             "motionpack_coverage",
                             "truedoc_coverage",
                             "coedit_coverage",
-                            "txedit_coverage")
+                            "txedit_coverage",
+                            "leasecut_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -39377,8 +39519,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 116
-    assert _gfn_src.count("return _gate_normalise(") == 107
+        "add = _gate_finding_adder_declared(findings)") == 117
+    assert _gfn_src.count("return _gate_normalise(") == 108
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -40360,7 +40502,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 181
+        "return _gate_apply_accepted(") == 182
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -47080,6 +47222,62 @@ def main():
     txe_sheet_path = os.path.join(OUT_DIR, "film_txedit_sheet.png")
     _draw_txedit_sheet(txe_good).save(txe_sheet_path)
     print("txedit sheet:", txe_sheet_path)
+    # 228) Leasecut editing-lease gate (CutVoke model): single active
+    # lease with takeover, versioned proposals, preview + frame evidence.
+    lsc_good, lsc_bad, lsc_warn = good_leasecut(), bad_leasecut(), warn_leasecut()
+    for label, item in (("good", lsc_good), ("bad", lsc_bad), ("warn", lsc_warn)):
+        print("leasecut", label, leasecut_text(item["plan"]).splitlines()[0])
+    assert leasecut_check(lsc_good["plan"])["ok"]
+    assert leasecut_check(lsc_good["plan"])["leasecut_ready"]
+    assert not leasecut_check(lsc_bad["plan"])["ok"]
+    assert leasecut_check(lsc_bad["plan"])["errors"] == 2
+    assert leasecut_check(lsc_warn["plan"])["ok"]
+    assert leasecut_check(lsc_warn["plan"])["warnings"] == 1
+    lsc_rendered = _leasecut_bundle()["rendered"]
+    assert lsc_rendered["stats"]["clips"] == 4
+    assert lsc_rendered["stats"]["leases"] == 3
+    assert lsc_rendered["stats"]["takeovers"] == 2
+    assert lsc_rendered["stats"]["proposals_by_status"] == {
+        "proposed": 1, "approved": 0, "rejected": 1, "committed": 3}
+    assert lsc_rendered["stats"]["current_version"] == 4
+    assert lsc_rendered["frames"] == 288
+    assert lsc_rendered["stats"]["ship_ready"]
+    assert lsc_rendered["stats"]["caption_coverage"] == 1.0
+    lsc_bundle = _leasecut_bundle()
+    lsc_at = leasecut_at("leasecut-demo", _leasecut_clips_demo(),
+                         _leasecut_leases_demo(), 1.5,
+                         **_leasecut_kwargs_demo(lsc_bundle))
+    assert lsc_at["frame"] == 36 and lsc_at["clip"] == "open"
+    assert lsc_at["lease_holder"] == "agent-1"
+    assert lsc_at["holder_kind"] == "agent"
+    assert lsc_at["caption"] == "The harbour wakes"
+    lsc_again = leasecut_at("leasecut-demo", _leasecut_clips_demo(),
+                            _leasecut_leases_demo(), 1.5,
+                            **_leasecut_kwargs_demo(lsc_bundle))
+    assert lsc_again["sha256"] == lsc_at["sha256"]
+    lsc_reports = {"good": leasecut_report(lsc_good["plan"]),
+                   "bad": leasecut_report(lsc_bad["plan"]),
+                   "warn": leasecut_report(lsc_warn["plan"]), "at_1_5s": lsc_at}
+    for name, payload in (("film_leasecut_report.json", lsc_reports),
+                          ("film_leasecut_demo.json", lsc_rendered)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, ensure_ascii=False)
+        print("leasecut", name, path)
+    for name, fn in (("film_leasecut_sheet.svg", leasecut_svg_text),
+                     ("film_leasecut_chapters.txt", leasecut_chapters_text),
+                     ("film_leasecut_manifest.txt", leasecut_manifest_text),
+                     ("film_leasecut_export.json", leasecut_export_json_text),
+                     ("film_leasecut_export.csv", leasecut_export_csv_text)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(fn("leasecut-demo", _leasecut_clips_demo(),
+                        _leasecut_leases_demo(),
+                        **_leasecut_kwargs_demo(lsc_bundle)))
+        print("leasecut", name, path)
+    lsc_sheet_path = os.path.join(OUT_DIR, "film_leasecut_sheet.png")
+    _draw_leasecut_sheet(lsc_good).save(lsc_sheet_path)
+    print("leasecut sheet:", lsc_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
