@@ -1855,6 +1855,21 @@ from film_check import (
     fcpbridge_text,
     fcpbridge_coverage,
     FCPBRIDGE_GUARANTEES,
+    edljson_compile,
+    edljson_document_hash,
+    edljson_at,
+    edljson_png_bytes,
+    edljson_svg_text,
+    edljson_chapters_text,
+    edljson_manifest_text,
+    edljson_export_json_text,
+    edljson_export_csv_text,
+    edljson_plan,
+    edljson_check,
+    edljson_report,
+    edljson_text,
+    edljson_coverage,
+    EDLJSON_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -29426,6 +29441,177 @@ def _draw_fcpbridge_sheet(good):
     return img
 
 
+def _edljson_assets_demo():
+    return [{"id": "harbour", "kind": "video", "sha256": "a" * 64,
+             "duration_s": 20.0},
+            {"id": "bell", "kind": "video", "sha256": "b" * 64,
+             "duration_s": 15.0},
+            {"id": "chart", "kind": "still", "sha256": "c" * 64,
+             "duration_s": 10.0},
+            {"id": "theme", "kind": "music", "sha256": "d" * 64,
+             "duration_s": 30.0}]
+
+
+def _edljson_log_demo():
+    return [{"asset": "harbour", "shows": "Boats leaving at dawn",
+             "best_lines": [{"t_s": 3.0, "text": "The harbour wakes"},
+                            {"t_s": 11.0, "text": "The tide turned early"}],
+             "cutaway_moments": [4.5, 12.0],
+             "readable_text": ["MV KESTREL"]},
+            {"asset": "bell", "shows": "Bell tower over the quay",
+             "best_lines": [{"t_s": 2.0, "text": "The bell rings twice"}],
+             "cutaway_moments": [3.5],
+             "readable_text": ["QUAY 4"]}]
+
+
+def _edljson_timeline_demo():
+    return [{"id": "open", "asset": "harbour", "start_s": 0.0, "end_s": 3.0,
+             "source_in_s": 2.0, "source_out_s": 5.0,
+             "label": "Harbour opening"},
+            {"id": "ring", "asset": "bell", "start_s": 3.0, "end_s": 7.0,
+             "source_in_s": 1.0, "source_out_s": 5.0,
+             "label": "Bell rings"},
+            {"id": "map", "asset": "chart", "start_s": 7.0, "end_s": 10.0,
+             "source_in_s": 0.0, "source_out_s": 3.0, "label": "Log check"},
+            {"id": "tide", "asset": "harbour", "start_s": 10.0, "end_s": 12.0,
+             "source_in_s": 10.0, "source_out_s": 12.0,
+             "label": "Tide title"}]
+
+
+def _edljson_kwargs_demo(bundle):
+    return {k: bundle[k] for k in ("assets", "footage_log", "highlights",
+                                   "overlays", "audio", "format",
+                                   "comments", "share", "exports",
+                                   "verification", "captions", "probes",
+                                   "duration_s", "fps")}
+
+
+def _edljson_bundle(**over):
+    bundle = {"board": {"name": "edljson-demo"}, "licence": "contract-only",
+              "title": "edljson-demo",
+              "timeline": _edljson_timeline_demo(),
+              "assets": _edljson_assets_demo(),
+              "footage_log": _edljson_log_demo(),
+              "highlights": [
+                  {"id": "h1", "title": "Best dawn lines",
+                   "ask": "strongest spoken lines at dawn",
+                   "results": [
+                       {"asset": "harbour", "t_s": 3.0, "score": 0.95,
+                        "selected": True},
+                       {"asset": "bell", "t_s": 2.0, "score": 0.8,
+                        "selected": True},
+                       {"asset": "harbour", "t_s": 11.0, "score": 0.7,
+                        "selected": True}]},
+                  {"id": "h2", "title": "Cutaways",
+                   "ask": "clean cutaway moments",
+                   "results": [
+                       {"asset": "bell", "t_s": 3.5, "score": 0.6,
+                        "selected": False}]}],
+              "overlays": [
+                  {"id": "title", "text": "Harbour dawn", "start_s": 0.5,
+                   "end_s": 2.5, "z": 1,
+                   "style": {"colour": "#ffffff", "box": True,
+                             "outline": False}},
+                  {"id": "credit", "text": "Quay 4", "start_s": 10.0,
+                   "end_s": 12.0, "z": 1,
+                   "style": {"colour": "#ffe9a8", "box": False,
+                             "outline": True}}],
+              "audio": [{"id": "music", "asset": "theme", "start_s": 0.0,
+                         "end_s": 12.0, "gain": 0.8, "source_in_s": 4.0}],
+              "format": {"aspect": "9:16", "width": 1080, "height": 1920,
+                         "crop": {"x": 0.1, "y": 0.0, "w": 0.8, "h": 1.0,
+                                  "hold_aspect": None},
+                         "pip": {"x": 0.65, "y": 0.05, "w": 0.3, "h": 0.2}},
+              "comments": [
+                  {"t_s": 1.5, "author": "human-1", "text": "Keep this line",
+                   "resolved": True},
+                  {"t_s": 8.0, "author": "agent-1",
+                   "text": "Chart is readable", "resolved": False}],
+              "share": {"scope": "edit"},
+              "exports": [{"kind": "mp4", "sha256": "e" * 64,
+                           "quality": "high", "width": 1080,
+                           "height": 1920}],
+              "verification": {"verified": True, "frames": 288,
+                               "sha256": "e" * 64},
+              "captions": [{"start_s": i * 3.0, "end_s": i * 3.0 + 3.0,
+                            "text": t}
+                           for i, t in enumerate(
+                               ["The harbour wakes", "The bell rings twice",
+                                "We check the log",
+                                "The tide turned early"])],
+              "probes": [{"t_s": 1.5, "expect_clip": "open",
+                          "expect_overlay": "title"},
+                         {"t_s": 6.5, "expect_clip": "ring"},
+                         {"t_s": 11.0, "expect_clip": "tide",
+                          "expect_overlay": "credit"}],
+              "duration_s": 12.0, "fps": 24,
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    payload = {"title": bundle["title"], "assets": bundle["assets"],
+               "footage_log": bundle["footage_log"],
+               "highlights": bundle["highlights"],
+               "timeline": bundle["timeline"],
+               "overlays": bundle["overlays"], "audio": bundle["audio"],
+               "format": bundle["format"], "comments": bundle["comments"],
+               "share": {"scope": bundle["share"].get("scope")}
+               if isinstance(bundle["share"], dict) else bundle["share"]}
+    try:
+        doc_hash = edljson_document_hash(payload)
+    except (TypeError, ValueError):
+        doc_hash = "0" * 64
+    if isinstance(bundle["share"], dict) \
+            and bundle["share"].get("scope") == "edit" \
+            and "document_sha256" not in bundle["share"]:
+        bundle["share"] = dict(bundle["share"], document_sha256=doc_hash)
+    bundle["document"] = {
+        "schema": "edl-json", "version": 1, "document_sha256": doc_hash,
+        "surfaces": [{"kind": "human", "document_sha256": doc_hash},
+                     {"kind": "agent", "document_sha256": doc_hash}]}
+    if "document" in over:
+        bundle["document"] = over["document"]
+    try:
+        bundle["rendered"] = edljson_compile(
+            bundle["title"], bundle["document"], bundle["timeline"],
+            **_edljson_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_edljson():
+    return {"plan": edljson_plan(_edljson_bundle())}
+
+
+def bad_edljson():
+    return {"plan": edljson_plan(_edljson_bundle(licence="MIT",
+                                                 captions=[]))}
+
+
+def warn_edljson():
+    assets = _edljson_assets_demo() + [
+        {"id": "spare", "kind": "video", "sha256": "f" * 64,
+         "duration_s": 8.0}]
+    return {"plan": edljson_plan(_edljson_bundle(assets=assets))}
+
+
+def _draw_edljson_sheet(good):
+    """Edljson sheet + guarantees."""
+    import io
+    bundle = _edljson_bundle()
+    strip = Image.open(io.BytesIO(edljson_png_bytes(
+        "edljson-demo", bundle["document"], _edljson_timeline_demo(),
+        **_edljson_kwargs_demo(bundle))))
+    img = Image.new("RGB", (strip.width, strip.height + 216), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in EDLJSON_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -36780,7 +36966,7 @@ def main():
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
     assert _fc_src.count("return _gate_report(") == 1
-    assert _fc_src.count(' = _gate_report_fn("') == 186
+    assert _fc_src.count(' = _gate_report_fn("') == 187
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -37041,7 +37227,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
     assert _gt_src.count("return _gate_text(") == 1
-    assert _gt_src.count(' = _gate_text_fn("') == 177
+    assert _gt_src.count(' = _gate_text_fn("') == 178
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -37329,7 +37515,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 165
+    assert _gp_src.count("return _gate_plan(") == 166
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -37731,7 +37917,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 165
+    assert _gc_src.count("return _gate_check(") == 166
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -38143,8 +38329,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 183
-    assert _ga_src.count("errors_first=True") == 119
+    assert _ga_src.count("return _gate_apply_accepted(") == 184
+    assert _ga_src.count("errors_first=True") == 120
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -38595,7 +38781,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 165
+    assert _ge_src.count("return _gate_evaluate(") == 166
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -39058,7 +39244,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 185
+    assert _gcov_src.count("return _gate_coverage(") == 186
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -39141,7 +39327,8 @@ def main():
                             "coedit_coverage",
                             "txedit_coverage",
                             "leasecut_coverage",
-                            "fcpbridge_coverage")
+                            "fcpbridge_coverage",
+                            "edljson_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -39638,8 +39825,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 118
-    assert _gfn_src.count("return _gate_normalise(") == 109
+        "add = _gate_finding_adder_declared(findings)") == 119
+    assert _gfn_src.count("return _gate_normalise(") == 110
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -40621,7 +40808,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 183
+        "return _gate_apply_accepted(") == 184
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -47454,6 +47641,66 @@ def main():
     fcb_sheet_path = os.path.join(OUT_DIR, "film_fcpbridge_sheet.png")
     _draw_fcpbridge_sheet(fcb_good).save(fcb_sheet_path)
     print("fcpbridge sheet:", fcb_sheet_path)
+    # 230) Edljson JSON-EDL + footage-log gate (OpenVideo model):
+    # one plain-JSON document shared by human+agent, footage log,
+    # highlights searches, format/crop/PiP, comments/share.
+    edj_good, edj_bad, edj_warn = good_edljson(), bad_edljson(), warn_edljson()
+    for label, item in (("good", edj_good), ("bad", edj_bad),
+                        ("warn", edj_warn)):
+        print("edljson", label, edljson_text(item["plan"]).splitlines()[0])
+    assert edljson_check(edj_good["plan"])["ok"]
+    assert edljson_check(edj_good["plan"])["edljson_ready"]
+    assert not edljson_check(edj_bad["plan"])["ok"]
+    assert edljson_check(edj_bad["plan"])["errors"] == 2
+    assert edljson_check(edj_warn["plan"])["ok"]
+    assert edljson_check(edj_warn["plan"])["warnings"] == 1
+    edj_rendered = _edljson_bundle()["rendered"]
+    assert edj_rendered["stats"]["assets"] == 4
+    assert edj_rendered["stats"]["logged"] == 2
+    assert edj_rendered["stats"]["highlights"] == 2
+    assert edj_rendered["stats"]["selected"] == 3
+    assert edj_rendered["stats"]["clips"] == 4
+    assert edj_rendered["stats"]["aspect"] == "9:16"
+    assert edj_rendered["stats"]["quality"] == "high"
+    assert edj_rendered["frames"] == 288
+    assert edj_rendered["stats"]["ship_ready"]
+    assert edj_rendered["stats"]["caption_coverage"] == 1.0
+    edj_bundle = _edljson_bundle()
+    edj_at = edljson_at("edljson-demo", edj_bundle["document"],
+                        _edljson_timeline_demo(), 1.5,
+                        **_edljson_kwargs_demo(edj_bundle))
+    assert edj_at["frame"] == 36 and edj_at["clip"] == "open"
+    assert edj_at["asset"] == "harbour" and edj_at["source_t_s"] == 3.5
+    assert edj_at["overlays"] == ["title"] and edj_at["audio"] == ["music"]
+    assert edj_at["caption"] == "The harbour wakes"
+    edj_again = edljson_at("edljson-demo", edj_bundle["document"],
+                           _edljson_timeline_demo(), 1.5,
+                           **_edljson_kwargs_demo(edj_bundle))
+    assert edj_again["sha256"] == edj_at["sha256"]
+    edj_reports = {"good": edljson_report(edj_good["plan"]),
+                   "bad": edljson_report(edj_bad["plan"]),
+                   "warn": edljson_report(edj_warn["plan"]),
+                   "at_1_5s": edj_at}
+    for name, payload in (("film_edljson_report.json", edj_reports),
+                          ("film_edljson_demo.json", edj_rendered)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, ensure_ascii=False)
+        print("edljson", name, path)
+    for name, fn in (("film_edljson_sheet.svg", edljson_svg_text),
+                     ("film_edljson_chapters.txt", edljson_chapters_text),
+                     ("film_edljson_manifest.txt", edljson_manifest_text),
+                     ("film_edljson_export.json", edljson_export_json_text),
+                     ("film_edljson_export.csv", edljson_export_csv_text)):
+        path = os.path.join(OUT_DIR, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(fn("edljson-demo", edj_bundle["document"],
+                        _edljson_timeline_demo(),
+                        **_edljson_kwargs_demo(edj_bundle)))
+        print("edljson", name, path)
+    edj_sheet_path = os.path.join(OUT_DIR, "film_edljson_sheet.png")
+    _draw_edljson_sheet(edj_good).save(edj_sheet_path)
+    print("edljson sheet:", edj_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,
