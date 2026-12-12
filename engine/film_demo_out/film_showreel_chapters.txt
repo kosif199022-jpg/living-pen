@@ -1,0 +1,5 @@
+# showreel chapters: showreel-demo
+0.000 hook frame 0 seek 0.000 The tide log writes itself
+3.000 reveal frame 72 seek 3.000 Panels reveal the day
+6.000 dial frame 144 seek 6.000 The dial shows the tide
+9.000 close frame 216 seek 9.000 Start free today

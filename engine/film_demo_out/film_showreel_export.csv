@@ -1,0 +1,5 @@
+scene,start_s,end_s,start_frame,seek_s
+hook,0.000,3.000,0,0.000
+reveal,3.000,6.000,72,3.000
+dial,6.000,9.000,144,6.000
+close,9.000,12.000,216,9.000

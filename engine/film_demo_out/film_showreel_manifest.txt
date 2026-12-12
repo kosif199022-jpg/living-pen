@@ -1,0 +1,7 @@
+showreel manifest: showreel-demo
+scenes: 4 checkpoints: 3 assets: 2
+viewport: 540.0x960.0 scale: 2.0 frames: 288 seek: frame/fps
+aspect: 9:16 export: [1080, 1920]
+sha256: dd008e11de2a13c007d1d1d3f10f46d2f0b8e2f4be605ea587c2402a6b54f7ba
+source harbour-reel-page local-only deterministic aaaaaaaaaaaaaaaa
+export mp4 9:16 eeeeeeeeeeeeeeee

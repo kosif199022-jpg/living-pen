@@ -1,0 +1,224 @@
+{
+  "title": "showreel-demo",
+  "source": {
+    "id": "harbour-reel-page",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "local_only": true,
+    "deterministic": true,
+    "uses_random": false,
+    "uses_wall_clock": false,
+    "remote_fetch": false
+  },
+  "scenes": [
+    {
+      "id": "hook",
+      "start_s": 0.0,
+      "end_s": 3.0,
+      "label": "Hook",
+      "copy": "The tide log writes itself"
+    },
+    {
+      "id": "reveal",
+      "start_s": 3.0,
+      "end_s": 6.0,
+      "label": "Reveal",
+      "copy": "Panels reveal the day"
+    },
+    {
+      "id": "dial",
+      "start_s": 6.0,
+      "end_s": 9.0,
+      "label": "Dial",
+      "copy": "The dial shows the tide"
+    },
+    {
+      "id": "close",
+      "start_s": 9.0,
+      "end_s": 12.0,
+      "label": "Close",
+      "copy": "Start free today"
+    }
+  ],
+  "capture": {
+    "viewport_width": 540.0,
+    "viewport_height": 960.0,
+    "device_scale": 2.0,
+    "frame_count": 288,
+    "frame_ranges": [
+      {
+        "start": 0,
+        "end": 143,
+        "seek_start_s": 0.0,
+        "seek_end_s": 5.958333
+      },
+      {
+        "start": 144,
+        "end": 287,
+        "seek_start_s": 6.0,
+        "seek_end_s": 11.958333
+      }
+    ],
+    "dropped_frames": 0,
+    "duplicated_frames": 0,
+    "seek": "frame/fps"
+  },
+  "checkpoints": [
+    {
+      "id": "cp-outline",
+      "kind": "outline",
+      "approved": true,
+      "approved_before_capture": true
+    },
+    {
+      "id": "cp-script",
+      "kind": "script",
+      "approved": true,
+      "approved_before_capture": true
+    },
+    {
+      "id": "cp-theme",
+      "kind": "theme",
+      "approved": true,
+      "approved_before_capture": true
+    }
+  ],
+  "assets": [
+    {
+      "id": "dial-local",
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "local_only": true,
+      "remote": false
+    },
+    {
+      "id": "font-local",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "local_only": true,
+      "remote": false
+    }
+  ],
+  "exports": [
+    {
+      "kind": "mp4",
+      "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "aspect": "9:16",
+      "width": 1080,
+      "height": 1920
+    }
+  ],
+  "verification": {
+    "verified": true,
+    "frames": 288,
+    "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 3.0,
+      "text": "The tide log writes itself",
+      "scene": "hook"
+    },
+    {
+      "start_s": 3.0,
+      "end_s": 6.0,
+      "text": "Panels reveal the day",
+      "scene": "reveal"
+    },
+    {
+      "start_s": 6.0,
+      "end_s": 9.0,
+      "text": "The dial shows the tide",
+      "scene": "dial"
+    },
+    {
+      "start_s": 9.0,
+      "end_s": 12.0,
+      "text": "Start free today",
+      "scene": "close"
+    }
+  ],
+  "probes": [
+    {
+      "t_s": 1.5,
+      "expect_scene": "hook",
+      "scene": "hook",
+      "frame": 36,
+      "seek_s": 1.5,
+      "passed": true
+    },
+    {
+      "t_s": 7.5,
+      "expect_scene": "dial",
+      "scene": "dial",
+      "frame": 180,
+      "seek_s": 7.5,
+      "passed": true
+    },
+    {
+      "t_s": 11.0,
+      "expect_scene": "close",
+      "scene": "close",
+      "frame": 264,
+      "seek_s": 11.0,
+      "passed": true
+    }
+  ],
+  "duration_s": 12.0,
+  "fps": 24.0,
+  "frames": 288,
+  "stats": {
+    "scenes": 4,
+    "checkpoints": 3,
+    "checkpoint_kinds": [
+      "outline",
+      "script",
+      "theme"
+    ],
+    "assets": 2,
+    "viewport": [
+      540.0,
+      960.0
+    ],
+    "device_scale": 2.0,
+    "export_size": [
+      1080,
+      1920
+    ],
+    "captured_frames": 288,
+    "aspect": "9:16",
+    "caption_coverage": 1.0,
+    "caption_chunks": 4,
+    "duration_s": 12.0,
+    "bad_source": [],
+    "nondeterministic": [],
+    "bad_scenes": [],
+    "duplicate_scenes": [],
+    "unaligned": [],
+    "tiling": [],
+    "bad_duration": [],
+    "bad_checkpoints": [],
+    "duplicate_checkpoints": [],
+    "missing_checkpoints": [],
+    "unapproved_checkpoints": [],
+    "late_checkpoints": [],
+    "bad_assets": [],
+    "duplicate_assets": [],
+    "remote_assets": [],
+    "bad_capture": [],
+    "frame_gaps": [],
+    "bad_seek": [],
+    "dropped_frames": [],
+    "duplicated_frames": [],
+    "bad_exports": [],
+    "export_size_mismatch": [],
+    "missing_mp4": false,
+    "bad_verification": [],
+    "big_chunks": [],
+    "fast_captions": [],
+    "caption_outside": [],
+    "probe_unknown": [],
+    "probe_mismatches": [],
+    "unlabelled": [],
+    "ship_ready": true
+  },
+  "sha256": "dd008e11de2a13c007d1d1d3f10f46d2f0b8e2f4be605ea587c2402a6b54f7ba"
+}
