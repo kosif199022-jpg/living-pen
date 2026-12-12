@@ -1,0 +1,305 @@
+{
+  "title": "leasecut-demo",
+  "clips": [
+    {
+      "id": "open",
+      "track": "video",
+      "start_s": 0.0,
+      "end_s": 3.0,
+      "label": "Harbour opening"
+    },
+    {
+      "id": "bell",
+      "track": "video",
+      "start_s": 3.0,
+      "end_s": 7.0,
+      "label": "Bell rings"
+    },
+    {
+      "id": "log",
+      "track": "audio",
+      "start_s": 7.0,
+      "end_s": 10.0,
+      "label": "Log check"
+    },
+    {
+      "id": "tide",
+      "track": "adjustment",
+      "start_s": 10.0,
+      "end_s": 12.0,
+      "label": "Tide grade"
+    }
+  ],
+  "leases": [
+    {
+      "id": "L1",
+      "holder": "agent-1",
+      "holder_kind": "agent",
+      "acquired_s": 0.0,
+      "expires_s": 5.0,
+      "taken_over_by": "human-1",
+      "taken_over_at_s": 5.0,
+      "history_available": false
+    },
+    {
+      "id": "L2",
+      "holder": "human-1",
+      "holder_kind": "human",
+      "acquired_s": 5.0,
+      "expires_s": 9.0,
+      "taken_over_by": "agent-1",
+      "taken_over_at_s": 9.0,
+      "history_available": false
+    },
+    {
+      "id": "L3",
+      "holder": "agent-1",
+      "holder_kind": "agent",
+      "acquired_s": 9.0,
+      "expires_s": 12.0,
+      "taken_over_by": "",
+      "taken_over_at_s": null,
+      "history_available": true
+    }
+  ],
+  "proposals": [
+    {
+      "id": "p1",
+      "lease_id": "L1",
+      "kind": "trim",
+      "status": "committed",
+      "at_s": 1.0,
+      "base_version": 1,
+      "version": 2,
+      "approved": true,
+      "affected_clip_ids": [
+        "open"
+      ]
+    },
+    {
+      "id": "p2",
+      "lease_id": "L2",
+      "kind": "caption",
+      "status": "committed",
+      "at_s": 6.0,
+      "base_version": 2,
+      "version": 3,
+      "approved": true,
+      "affected_clip_ids": [
+        "bell"
+      ]
+    },
+    {
+      "id": "p3",
+      "lease_id": "L3",
+      "kind": "grade",
+      "status": "committed",
+      "at_s": 10.0,
+      "base_version": 3,
+      "version": 4,
+      "approved": true,
+      "affected_clip_ids": [
+        "tide"
+      ]
+    },
+    {
+      "id": "p4",
+      "lease_id": "L3",
+      "kind": "move",
+      "status": "proposed",
+      "at_s": 10.5,
+      "base_version": 4,
+      "version": null,
+      "approved": false,
+      "affected_clip_ids": [
+        "log"
+      ]
+    },
+    {
+      "id": "p5",
+      "lease_id": "L2",
+      "kind": "cut",
+      "status": "rejected",
+      "at_s": 7.0,
+      "base_version": 2,
+      "version": null,
+      "approved": false,
+      "affected_clip_ids": [
+        "log"
+      ]
+    }
+  ],
+  "previews": [
+    {
+      "proposal_id": "p1",
+      "affected_clip_ids": [
+        "open"
+      ],
+      "hash": "6e62ef9774a83308",
+      "summary": "preview p1"
+    },
+    {
+      "proposal_id": "p2",
+      "affected_clip_ids": [
+        "bell"
+      ],
+      "hash": "3077a828ee4f0039",
+      "summary": "preview p2"
+    },
+    {
+      "proposal_id": "p3",
+      "affected_clip_ids": [
+        "tide"
+      ],
+      "hash": "e6be9423ab0f1e52",
+      "summary": "preview p3"
+    },
+    {
+      "proposal_id": "p4",
+      "affected_clip_ids": [
+        "log"
+      ],
+      "hash": "8eb0dbbba327a1f5",
+      "summary": "preview p4"
+    }
+  ],
+  "evidence": [
+    {
+      "proposal_id": "p1",
+      "frame_t_s": 1.5,
+      "image_hash": "img1",
+      "verdict": "pass"
+    },
+    {
+      "proposal_id": "p2",
+      "frame_t_s": 5.5,
+      "image_hash": "img2",
+      "verdict": "pass"
+    },
+    {
+      "proposal_id": "p3",
+      "frame_t_s": 11.0,
+      "image_hash": "img3",
+      "verdict": "pass"
+    }
+  ],
+  "exports": [
+    {
+      "kind": "mp4",
+      "hash": "e-mp4",
+      "fps": 24
+    }
+  ],
+  "verification": {
+    "verified": true,
+    "frames": 288,
+    "hash": "e-mp4"
+  },
+  "captions": [
+    {
+      "start_s": 0.0,
+      "end_s": 3.0,
+      "text": "The harbour wakes"
+    },
+    {
+      "start_s": 3.0,
+      "end_s": 6.0,
+      "text": "The bell rings twice"
+    },
+    {
+      "start_s": 6.0,
+      "end_s": 9.0,
+      "text": "We check the log"
+    },
+    {
+      "start_s": 9.0,
+      "end_s": 12.0,
+      "text": "The tide turned early"
+    }
+  ],
+  "probes": [
+    {
+      "t_s": 1.5,
+      "expect_clip": "open",
+      "expect_lease_holder": "agent-1",
+      "clip": "open",
+      "lease_holder": "agent-1",
+      "passed": true
+    },
+    {
+      "t_s": 6.5,
+      "expect_clip": "bell",
+      "expect_lease_holder": "human-1",
+      "clip": "bell",
+      "lease_holder": "human-1",
+      "passed": true
+    },
+    {
+      "t_s": 11.0,
+      "expect_clip": "tide",
+      "expect_lease_holder": "agent-1",
+      "clip": "tide",
+      "lease_holder": "agent-1",
+      "passed": true
+    }
+  ],
+  "duration_s": 12.0,
+  "fps": 24.0,
+  "frames": 288,
+  "stats": {
+    "clips": 4,
+    "tracks": [
+      "adjustment",
+      "audio",
+      "video"
+    ],
+    "leases": 3,
+    "takeovers": 2,
+    "current_lease": "L3",
+    "current_holder": "agent-1",
+    "proposals": 5,
+    "proposals_by_status": {
+      "proposed": 1,
+      "approved": 0,
+      "rejected": 1,
+      "committed": 3
+    },
+    "previews": 4,
+    "evidence": 3,
+    "initial_version": 1,
+    "current_version": 4,
+    "exports": 1,
+    "caption_coverage": 1.0,
+    "caption_chunks": 4,
+    "duration_s": 12.0,
+    "bad_clips": [],
+    "duplicate_clips": [],
+    "tiling": [],
+    "bad_leases": [],
+    "duplicate_leases": [],
+    "lease_overlap": [],
+    "bad_takeovers": [],
+    "bad_history": [],
+    "bad_proposals": [],
+    "duplicate_proposals": [],
+    "bad_proposal_lease": [],
+    "bad_commits": [],
+    "bad_versions": [],
+    "stale_proposals": [],
+    "bad_previews": [],
+    "missing_preview": [],
+    "bad_evidence": [],
+    "missing_evidence": [],
+    "bad_exports": [],
+    "missing_mp4": false,
+    "bad_verification": [],
+    "big_chunks": [],
+    "fast_captions": [],
+    "timeline_outside": [],
+    "probe_unknown": [],
+    "probe_mismatches": [],
+    "unlabelled": [],
+    "ship_ready": true
+  },
+  "sha256": "8271f5abde7213a46b2b8fe886f30bd87e47d197f29b8ae996e74ca610f5d8cc"
+}

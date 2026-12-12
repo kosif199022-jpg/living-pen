@@ -1,0 +1,6 @@
+id,kind,status,base_version,version,lease_id
+p1,trim,committed,1,2,L1
+p2,caption,committed,2,3,L2
+p3,grade,committed,3,4,L3
+p4,move,proposed,4,None,L3
+p5,cut,rejected,2,None,L2

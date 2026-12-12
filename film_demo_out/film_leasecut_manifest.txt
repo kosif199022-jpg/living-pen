@@ -1,0 +1,10 @@
+leasecut manifest: leasecut-demo
+clips: 4 leases: 3 takeovers: 2 proposals: 5 committed: 3
+previews: 4 evidence: 3 version: 4 holder: agent-1
+sha256: 8271f5abde7213a46b2b8fe886f30bd87e47d197f29b8ae996e74ca610f5d8cc
+proposal p1 trim committed base 1 version 2
+proposal p2 caption committed base 2 version 3
+proposal p3 grade committed base 3 version 4
+proposal p4 move proposed base 4 version None
+proposal p5 cut rejected base 2 version None
+export mp4 e-mp4

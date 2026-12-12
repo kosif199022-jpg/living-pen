@@ -1,0 +1,284 @@
+{
+  "good": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 0,
+    "findings": [],
+    "waived": [],
+    "leasecut_ready": true,
+    "complete": true,
+    "leasecut_verified": true,
+    "facts": {
+      "clips": 4,
+      "leases": 3,
+      "takeovers": 2,
+      "current_holder": "agent-1",
+      "proposals": 5,
+      "proposals_by_status": {
+        "proposed": 1,
+        "approved": 0,
+        "rejected": 1,
+        "committed": 3
+      },
+      "previews": 4,
+      "evidence": 3,
+      "current_version": 4,
+      "frames": 288,
+      "caption_coverage": 1.0,
+      "ship_ready": true
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "timeline",
+        "leases",
+        "proposals",
+        "preview",
+        "evidence",
+        "ship"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "contract-only licence declared"
+        },
+        {
+          "stage": "timeline",
+          "status": "covered",
+          "note": "clips tile the piece on known tracks"
+        },
+        {
+          "stage": "leases",
+          "status": "covered",
+          "note": "one active lease, takeovers, history flags"
+        },
+        {
+          "stage": "proposals",
+          "status": "covered",
+          "note": "versioned proposals under the active lease"
+        },
+        {
+          "stage": "preview",
+          "status": "covered",
+          "note": "hashed command preview before commit"
+        },
+        {
+          "stage": "evidence",
+          "status": "covered",
+          "note": "passing rendered-frame evidence"
+        },
+        {
+          "stage": "ship",
+          "status": "covered",
+          "note": "mp4 verification, captions, probes, hashed state"
+        }
+      ]
+    },
+    "by_code": {},
+    "text": "leasecut: 0 error(s), 0 warning(s), leasecut_ready=True — SHIPS"
+  },
+  "bad": {
+    "ok": false,
+    "errors": 2,
+    "warnings": 0,
+    "findings": [
+      {
+        "code": "leasecut-licence",
+        "severity": "error",
+        "message": "licence 'MIT' is not contract-only (frankShan001/CutVoke, MIT verified in discovery log; editing-lease contract; house pattern contract-only, host outside, no code or text copied)",
+        "hint": "declare contract-only; no code copied",
+        "guarantee": "declared"
+      },
+      {
+        "code": "leasecut-caption-coverage",
+        "severity": "error",
+        "message": "captions cover only 0% of the piece",
+        "hint": "caption at least half the piece",
+        "guarantee": "ship"
+      }
+    ],
+    "waived": [],
+    "leasecut_ready": false,
+    "complete": true,
+    "leasecut_verified": true,
+    "facts": {
+      "clips": 4,
+      "leases": 3,
+      "takeovers": 2,
+      "current_holder": "agent-1",
+      "proposals": 5,
+      "proposals_by_status": {
+        "proposed": 1,
+        "approved": 0,
+        "rejected": 1,
+        "committed": 3
+      },
+      "previews": 4,
+      "evidence": 3,
+      "current_version": 4,
+      "frames": 288,
+      "caption_coverage": 0.0,
+      "ship_ready": false
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "timeline",
+        "leases",
+        "proposals",
+        "preview",
+        "evidence",
+        "ship"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "contract-only licence declared"
+        },
+        {
+          "stage": "timeline",
+          "status": "covered",
+          "note": "clips tile the piece on known tracks"
+        },
+        {
+          "stage": "leases",
+          "status": "covered",
+          "note": "one active lease, takeovers, history flags"
+        },
+        {
+          "stage": "proposals",
+          "status": "covered",
+          "note": "versioned proposals under the active lease"
+        },
+        {
+          "stage": "preview",
+          "status": "covered",
+          "note": "hashed command preview before commit"
+        },
+        {
+          "stage": "evidence",
+          "status": "covered",
+          "note": "passing rendered-frame evidence"
+        },
+        {
+          "stage": "ship",
+          "status": "covered",
+          "note": "mp4 verification, captions, probes, hashed state"
+        }
+      ]
+    },
+    "by_code": {
+      "leasecut-licence": 1,
+      "leasecut-caption-coverage": 1
+    },
+    "text": "leasecut: 2 error(s), 0 warning(s), leasecut_ready=False — BLOCKED\n[leasecut-licence] licence 'MIT' is not contract-only (frankShan001/CutVoke, MIT verified in discovery log; editing-lease contract; house pattern contract-only, host outside, no code or text copied)\n[leasecut-caption-coverage] captions cover only 0% of the piece"
+  },
+  "warn": {
+    "ok": true,
+    "errors": 0,
+    "warnings": 1,
+    "findings": [
+      {
+        "code": "leasecut-unlabelled",
+        "severity": "warning",
+        "message": "clips without a label ['open']",
+        "hint": "label every clip",
+        "guarantee": "timeline"
+      }
+    ],
+    "waived": [],
+    "leasecut_ready": true,
+    "complete": true,
+    "leasecut_verified": true,
+    "facts": {
+      "clips": 4,
+      "leases": 3,
+      "takeovers": 2,
+      "current_holder": "agent-1",
+      "proposals": 5,
+      "proposals_by_status": {
+        "proposed": 1,
+        "approved": 0,
+        "rejected": 1,
+        "committed": 3
+      },
+      "previews": 4,
+      "evidence": 3,
+      "current_version": 4,
+      "frames": 288,
+      "caption_coverage": 1.0,
+      "ship_ready": true
+    },
+    "coverage": {
+      "total": 7,
+      "enforced": 7,
+      "guarantees": [
+        "declared",
+        "timeline",
+        "leases",
+        "proposals",
+        "preview",
+        "evidence",
+        "ship"
+      ],
+      "pipeline": [
+        {
+          "stage": "declared",
+          "status": "covered",
+          "note": "contract-only licence declared"
+        },
+        {
+          "stage": "timeline",
+          "status": "covered",
+          "note": "clips tile the piece on known tracks"
+        },
+        {
+          "stage": "leases",
+          "status": "covered",
+          "note": "one active lease, takeovers, history flags"
+        },
+        {
+          "stage": "proposals",
+          "status": "covered",
+          "note": "versioned proposals under the active lease"
+        },
+        {
+          "stage": "preview",
+          "status": "covered",
+          "note": "hashed command preview before commit"
+        },
+        {
+          "stage": "evidence",
+          "status": "covered",
+          "note": "passing rendered-frame evidence"
+        },
+        {
+          "stage": "ship",
+          "status": "covered",
+          "note": "mp4 verification, captions, probes, hashed state"
+        }
+      ]
+    },
+    "by_code": {
+      "leasecut-unlabelled": 1
+    },
+    "text": "leasecut: 0 error(s), 1 warning(s), leasecut_ready=True — SHIPS\n[leasecut-unlabelled] clips without a label ['open']"
+  },
+  "at_1_5s": {
+    "t_s": 1.5,
+    "frame": 36,
+    "clip": "open",
+    "track": "video",
+    "lease": "L1",
+    "lease_holder": "agent-1",
+    "holder_kind": "agent",
+    "caption": "The harbour wakes",
+    "sha256": "265dd243cb2c863486eeb74e74f09fb933385c9732ee83d149c0c27951d1f358"
+  }
+}

@@ -1,0 +1,5 @@
+# leasecut chapters: leasecut-demo
+0.000 open video Harbour opening
+3.000 bell video Bell rings
+7.000 log audio Log check
+10.000 tide adjustment Tide grade
