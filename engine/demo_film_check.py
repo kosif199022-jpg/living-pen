@@ -1677,6 +1677,19 @@ from film_check import (
     cutlist_report,
     cutlist_text,
     CUTLIST_GUARANTEES,
+    bestcut_compile,
+    bestcut_at,
+    bestcut_png_bytes,
+    bestcut_svg_text,
+    bestcut_chapters_text,
+    bestcut_manifest_text,
+    bestcut_export_json_text,
+    bestcut_export_csv_text,
+    bestcut_plan,
+    bestcut_check,
+    bestcut_report,
+    bestcut_text,
+    BESTCUT_GUARANTEES,
     WORDCAPS_GUARANTEES,
     EXPRESSION_SHEET_GUARANTEES,
     EXPRESSION_SHEET_NAMES,
@@ -27426,6 +27439,141 @@ def _draw_cutlist_sheet(good):
     return img
 
 
+def _bestcut_recording_demo():
+    return {"id": "rec1", "label": "Harbour match",
+            "kind": "gameplay", "duration_s": 600,
+            "hash": "a1b2c3", "untouched": True}
+
+
+def _bestcut_candidates_demo():
+    crop = {"mode": "crop", "aspect": "9:16"}
+    return [
+        {"id": "c1", "label": "Opening goal",
+         "start_s": 10, "end_s": 22,
+         "signals": {"audio": 0.9, "visual": 0.8,
+                     "speech": 0.5},
+         "score": 0.78, "reframe": dict(crop)},
+        {"id": "c2", "label": "Photo finish",
+         "start_s": 100, "end_s": 115,
+         "signals": {"audio": 0.95, "visual": 0.9,
+                     "speech": 0.6},
+         "score": 0.86, "reframe": dict(crop)},
+        {"id": "c3", "label": "Quiet lap",
+         "start_s": 200, "end_s": 210,
+         "signals": {"audio": 0.5, "visual": 0.4,
+                     "speech": 0.5},
+         "score": 0.46, "reframe": dict(crop)},
+        {"id": "c4", "label": "Final save",
+         "start_s": 300, "end_s": 318,
+         "signals": {"audio": 0.85, "visual": 0.95,
+                     "speech": 0.7},
+         "score": 0.86, "reframe": dict(crop)}]
+
+
+def _bestcut_protected_demo():
+    return [
+        {"id": "p1", "label": "Commentary line",
+         "kind": "dialogue", "start_s": 98,
+         "end_s": 100},
+        {"id": "p2", "label": "Save reaction",
+         "kind": "event", "start_s": 318,
+         "end_s": 325}]
+
+
+def _bestcut_captions_demo():
+    return [{"start_s": 0, "end_s": 22.5,
+             "text": "the opening goal stuns the harbour"},
+            {"start_s": 22.5, "end_s": 45,
+             "text": "a final save seals the match"}]
+
+
+def _bestcut_probes_demo():
+    return [{"t_s": 1, "expect_clip": "c1"},
+            {"t_s": 20, "expect_clip": "c2"},
+            {"t_s": 40, "expect_clip": "c4"}]
+
+
+def _bestcut_kwargs_demo(bundle):
+    return {"selected": bundle["selected"],
+            "duration_s": bundle["duration_s"],
+            "fps": bundle["fps"],
+            "target_s": bundle["target_s"],
+            "max_clips": bundle["max_clips"],
+            "min_score": bundle["min_score"],
+            "protected": bundle["protected"],
+            "exports": bundle["exports"],
+            "local": bundle["local"],
+            "probes": bundle["probes"],
+            "captions": bundle["captions"]}
+
+
+def _bestcut_bundle(**over):
+    bundle = {"board": {"name": "bestcut-demo"},
+              "licence": "contract-only",
+              "title": "bestcut-demo",
+              "recording": _bestcut_recording_demo(),
+              "candidates": _bestcut_candidates_demo(),
+              "selected": ["c2", "c4", "c1"],
+              "duration_s": 45.0, "fps": 30,
+              "target_s": 45.0, "max_clips": 3,
+              "min_score": 0.7,
+              "protected": _bestcut_protected_demo(),
+              "exports": ["final_mp4", "clips",
+                          "transcript", "vertical"],
+              "local": {"hosted_models": False,
+                        "originals_unchanged": True},
+              "probes": _bestcut_probes_demo(),
+              "captions": _bestcut_captions_demo(),
+              "status": "completed", "accepted": []}
+    bundle.update(over)
+    try:
+        bundle["rendered"] = bestcut_compile(
+            bundle["title"], bundle["recording"],
+            bundle["candidates"],
+            **_bestcut_kwargs_demo(bundle))
+    except ValueError:
+        bundle["rendered"] = {"stale": True}
+    return bundle
+
+
+def good_bestcut():
+    return {"plan": bestcut_plan(_bestcut_bundle())}
+
+
+def bad_bestcut():
+    return {"plan": bestcut_plan(
+        _bestcut_bundle(licence="MIT", captions=[]))}
+
+
+def warn_bestcut():
+    candidates = _bestcut_candidates_demo()
+    candidates[-1]["label"] = ""
+    return {"plan": bestcut_plan(
+        _bestcut_bundle(candidates=candidates))}
+
+
+def _draw_bestcut_sheet(good):
+    """Bestcut sheet + guarantees."""
+    import io
+    bundle = _bestcut_bundle()
+    strip = Image.open(io.BytesIO(
+        bestcut_png_bytes(
+            "bestcut-demo", _bestcut_recording_demo(),
+            _bestcut_candidates_demo(),
+            **_bestcut_kwargs_demo(bundle))))
+    width, height = strip.width, strip.height + 216
+    img = Image.new("RGB", (width, height), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    img.paste(strip, (0, 0))
+    y = strip.height + 14
+    for name, text in BESTCUT_GUARANTEES:
+        draw.text((40, y), "%s: %s" % (name, text[:72]),
+                  fill=(180, 180, 195))
+        y += 26
+    return img
+
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     plan = good_plan()
@@ -34779,7 +34927,7 @@ def main():
         decisions={"story": "approved", "look": "approved",
                    "storyboard": "approved"})
     _gr_rep = checkin_report(_gr_plan)
-    assert _fc_src.count("return _gate_report(") == 173
+    assert _fc_src.count("return _gate_report(") == 174
     assert _fc_src.count('by_code[f["code"]]') == 1
     assert _fc_audit["dead_count"] == 0
     assert _fc_audit["duplicate_count"] == 0
@@ -35039,7 +35187,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 164
+    assert _gt_src.count("return _gate_text(") == 165
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -35327,7 +35475,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gp_audit = dead_code_audit(_gp_src, module="film_check")
-    assert _gp_src.count("return _gate_plan(") == 152
+    assert _gp_src.count("return _gate_plan(") == 153
     assert _gp_src.count('kind + "_ready":') == 2
     assert _gp_audit["dead_count"] == 0
     assert _gp_audit["duplicate_count"] == 0
@@ -35729,7 +35877,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gc_audit = dead_code_audit(_gc_src, module="film_check")
-    assert _gc_src.count("return _gate_check(") == 152
+    assert _gc_src.count("return _gate_check(") == 153
     assert _gc_src.count('kind + "_verified":') == 2
     assert _gc_audit["dead_count"] == 0
     assert _gc_audit["duplicate_count"] == 0
@@ -36141,8 +36289,8 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ga_audit = dead_code_audit(_ga_src, module="film_check")
-    assert _ga_src.count("return _gate_apply_accepted(") == 170
-    assert _ga_src.count("errors_first=True") == 106
+    assert _ga_src.count("return _gate_apply_accepted(") == 171
+    assert _ga_src.count("errors_first=True") == 107
     assert _ga_audit["dead_count"] == 0
     assert _ga_audit["duplicate_count"] == 0
     _ga_raw = [
@@ -36593,7 +36741,7 @@ def main():
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _ge_audit = dead_code_audit(_ge_src, module="film_check")
-    assert _ge_src.count("return _gate_evaluate(") == 152
+    assert _ge_src.count("return _gate_evaluate(") == 153
     assert _ge_src.count("guard_dict=True") == 48
     assert _ge_audit["dead_count"] == 0
     assert _ge_audit["duplicate_count"] == 0
@@ -37056,7 +37204,7 @@ def main():
         "film_check.py"), encoding="utf-8").read()
     _gcov_audit = dead_code_audit(
         _gcov_src, module="film_check")
-    assert _gcov_src.count("return _gate_coverage(") == 172
+    assert _gcov_src.count("return _gate_coverage(") == 173
     assert _gcov_src.count("def _gate_coverage(") == 1
     assert _gcov_audit["dead_count"] == 0
     assert _gcov_audit["duplicate_count"] == 0
@@ -37126,7 +37274,8 @@ def main():
                             "beatgrid_coverage",
                             "threegate_coverage",
                             "tackdiff_coverage",
-                            "cutlist_coverage")
+                            "cutlist_coverage",
+                            "bestcut_coverage")
         and not n.startswith("_")
         and callable(getattr(_gcov_fc, n)))
     assert len(_gcov_names) == 108
@@ -37623,8 +37772,8 @@ def main():
     assert _gfn_src.count(
         "add = _gate_finding_adder(findings)") == 67
     assert _gfn_src.count(
-        "add = _gate_finding_adder_declared(findings)") == 105
-    assert _gfn_src.count("return _gate_normalise(") == 96
+        "add = _gate_finding_adder_declared(findings)") == 106
+    assert _gfn_src.count("return _gate_normalise(") == 97
     assert _gfn_audit["dead_count"] == 0
     assert _gfn_audit["duplicate_count"] == 0
     _gfn_battery = (
@@ -38606,7 +38755,7 @@ def main():
     _gl_audit = dead_code_audit(
         _gl_src, module="film_check")
     assert _gl_src.count(
-        "return _gate_apply_accepted(") == 170
+        "return _gate_apply_accepted(") == 171
     assert _gl_src.count("accepted, noun=") == 24
     assert _gl_src.count("def _gate_apply_accepted(") == 1
     assert _gl_audit["dead_count"] == 0
@@ -44139,6 +44288,131 @@ def main():
         OUT_DIR, "film_cutlist_sheet.png")
     cl_sheet_img.save(cl_sheet_path)
     print("cutlist sheet:", cl_sheet_path)
+    # 217. Bestcut highlight-selection contract gate
+    # (FerventOrange/cutpoint, MIT, 10 stars; local
+    # agent-driven editor finds the best moments in
+    # long recordings, numbered clips, timestamped
+    # transcript, finished video or 9:16 version,
+    # hosted models off by default, originals never
+    # changed; house pattern contract only, host
+    # outside, no code or text copied).
+    bc_good = good_bestcut()
+    bc_bad = bad_bestcut()
+    bc_warn = warn_bestcut()
+    for label, bundle in (("good", bc_good),
+                          ("bad", bc_bad),
+                          ("warn", bc_warn)):
+        print("bestcut", label,
+              bestcut_text(
+                  bundle["plan"]).splitlines()[0])
+    assert bestcut_check(bc_good["plan"])["ok"]
+    assert bestcut_check(
+        bc_good["plan"])["warnings"] == 0
+    assert bestcut_check(bc_bad["plan"])["errors"] == 2
+    assert bestcut_check(bc_warn["plan"])["ok"]
+    assert bestcut_check(
+        bc_warn["plan"])["warnings"] == 1
+    bc_rendered = bc_good["plan"]["rendered"]
+    assert bc_rendered["stats"]["candidates"] == 4
+    assert bc_rendered["stats"]["selected"] == 3
+    assert bc_rendered["output_duration_s"] == 45.0
+    assert bc_rendered["frames"] == 1350
+    assert [r["id"] for r in bc_rendered["clips"]] == [
+        "c1", "c2", "c4"]
+    assert [r["rank"] for r in bc_rendered["clips"]] == [
+        3, 1, 2]
+    assert bc_rendered["stats"][
+        "mean_selected_score"] == round(
+            (0.78 + 0.86 + 0.86) / 3, 6)
+    assert bc_rendered["stats"]["best_score"] == 0.86
+    assert bc_rendered["stats"][
+        "compression_ratio"] == round(45 / 600, 6)
+    assert bc_rendered["stats"]["ship_ready"]
+    assert bc_rendered["stats"][
+        "caption_coverage"] == 1.0
+    bc_bundle = _bestcut_bundle()
+    bc_at = bestcut_at(
+        "bestcut-demo", _bestcut_recording_demo(),
+        _bestcut_candidates_demo(), 20.0,
+        **_bestcut_kwargs_demo(bc_bundle))
+    assert bc_at["clip"] == "c2"
+    assert bc_at["source_t"] == 108.0
+    assert bc_at["rank"] == 1
+    assert bc_at["score"] == 0.86
+    bc_again = bestcut_at(
+        "bestcut-demo", _bestcut_recording_demo(),
+        _bestcut_candidates_demo(), 20.0,
+        **_bestcut_kwargs_demo(bc_bundle))
+    assert bc_again["sha256"] == bc_at["sha256"]
+    bc_reports = {
+        "good": bestcut_report(bc_good["plan"]),
+        "bad": bestcut_report(bc_bad["plan"]),
+        "warn": bestcut_report(bc_warn["plan"]),
+        "at_20": bc_at}
+    bc_report_path = os.path.join(
+        OUT_DIR, "film_bestcut_report.json")
+    with open(bc_report_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(bc_reports, fh, indent=2,
+                  ensure_ascii=False)
+    print("bestcut report:", bc_report_path)
+    bc_demo_path = os.path.join(
+        OUT_DIR, "film_bestcut_demo.json")
+    with open(bc_demo_path, "w",
+              encoding="utf-8") as fh:
+        json.dump(bc_rendered, fh, indent=2,
+                  ensure_ascii=False)
+    print("bestcut demo:", bc_demo_path)
+    bc_svg_path = os.path.join(
+        OUT_DIR, "film_bestcut_sheet.svg")
+    with open(bc_svg_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(bestcut_svg_text(
+            "bestcut-demo", _bestcut_recording_demo(),
+            _bestcut_candidates_demo(),
+            **_bestcut_kwargs_demo(bc_bundle)))
+    print("bestcut svg:", bc_svg_path)
+    bc_chapters_path = os.path.join(
+        OUT_DIR, "film_bestcut_chapters.txt")
+    with open(bc_chapters_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(bestcut_chapters_text(
+            "bestcut-demo", _bestcut_recording_demo(),
+            _bestcut_candidates_demo(),
+            **_bestcut_kwargs_demo(bc_bundle)))
+    print("bestcut chapters:", bc_chapters_path)
+    bc_manifest_path = os.path.join(
+        OUT_DIR, "film_bestcut_manifest.txt")
+    with open(bc_manifest_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(bestcut_manifest_text(
+            "bestcut-demo", _bestcut_recording_demo(),
+            _bestcut_candidates_demo(),
+            **_bestcut_kwargs_demo(bc_bundle)))
+    print("bestcut manifest:", bc_manifest_path)
+    bc_export_path = os.path.join(
+        OUT_DIR, "film_bestcut_export.json")
+    with open(bc_export_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(bestcut_export_json_text(
+            "bestcut-demo", _bestcut_recording_demo(),
+            _bestcut_candidates_demo(),
+            **_bestcut_kwargs_demo(bc_bundle)))
+    print("bestcut export:", bc_export_path)
+    bc_csv_path = os.path.join(
+        OUT_DIR, "film_bestcut_export.csv")
+    with open(bc_csv_path, "w",
+              encoding="utf-8") as fh:
+        fh.write(bestcut_export_csv_text(
+            "bestcut-demo", _bestcut_recording_demo(),
+            _bestcut_candidates_demo(),
+            **_bestcut_kwargs_demo(bc_bundle)))
+    print("bestcut export csv:", bc_csv_path)
+    bc_sheet_img = _draw_bestcut_sheet(bc_good)
+    bc_sheet_path = os.path.join(
+        OUT_DIR, "film_bestcut_sheet.png")
+    bc_sheet_img.save(bc_sheet_path)
+    print("bestcut sheet:", bc_sheet_path)
     for path in (report_path, sheet_path, clip_path, rubric_report_path,
                  rubric_sheet_path, review_report_path, review_md_path,
                  review_sheet_path, layout_report_path, layout_sheet_path,

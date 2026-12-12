@@ -2485,6 +2485,19 @@ __all__ = [
     "cutlist_report",
     "cutlist_text",
     "cutlist_coverage",
+    "bestcut_compile",
+    "bestcut_at",
+    "bestcut_png_bytes",
+    "bestcut_svg_text",
+    "bestcut_chapters_text",
+    "bestcut_manifest_text",
+    "bestcut_export_json_text",
+    "bestcut_export_csv_text",
+    "bestcut_plan",
+    "bestcut_check",
+    "bestcut_report",
+    "bestcut_text",
+    "bestcut_coverage",
     "A11YTARGET_GUARANTEES",
     "CLICKBLOCK_GUARANTEES",
     "FOCUSZONE_GUARANTEES",
@@ -128327,6 +128340,987 @@ def cutlist_coverage():
           'measured totals, captions')])
 
 
+
+# --- bestcut highlight-selection gate (cutpoint
+# model, 2026-12-12) ---
+# FerventOrange/cutpoint (MIT, 10 stars as of
+# 2026-12-12) is a local, agent-driven editor that
+# finds the best moments in long recordings
+# (gameplay, action-cam, sport, talk, 360), cuts
+# numbered clips, writes a timestamped transcript
+# and assembles a finished video or a 9:16 version;
+# analysis runs on the user's own computer, hosted
+# models are optional and off by default, and the
+# original files are never changed. Contract-only
+# house pattern: the Pen compiles and evaluates the
+# declared highlight-selection contract itself; the
+# host, its analysis models and rendering stay
+# outside. No code or text copied. Distinct from
+# cutlist (non-destructive cut list over sources),
+# tackdiff (agent-edit diff review) and beatgrid
+# (BPM reel): none ranks scored candidate moments,
+# proves the selection is the top of that ranking,
+# and refuses cuts through protected dialogue or
+# event spans.
+BESTCUT_GUARANTEES = (
+    ("declared", "storyboard name and contract-only "
+     "licence are declared; a claimed non-contract "
+     "licence blocks"),
+    ("recording", "the recording is declared with id, "
+     "label, kind, duration and hash and stays "
+     "untouched: a modified or unhashed original "
+     "blocks; analysis is local with hosted models "
+     "off, a hosted model blocks"),
+    ("ranking", "candidate moments carry audio, "
+     "visual and speech signals in 0..1 and the "
+     "declared score must match the computed "
+     "weighted score; ranking is computed by score "
+     "then earliest start, probes {t_s, expect_clip} "
+     "verify the assembled mapping, bestcut_at is "
+     "deterministic and hashed, out-of-range "
+     "refused"),
+    ("selection", "selected clips are the top of the "
+     "ranking within max_clips and min_score (a "
+     "skipped higher moment without a named override "
+     "reason blocks), assemble chronologically "
+     "without overlaps, and the assembled duration "
+     "meets the declared target within a tenth"),
+    ("protected", "no clip cut lands strictly inside "
+     "a protected dialogue or event span: cuts move "
+     "to the span edge or the clip is dropped, "
+     "never through the middle"),
+    ("reframe", "360 recordings reframe every clip "
+     "with yaw, pitch and field of view; a vertical "
+     "9:16 export needs a declared crop or reframe "
+     "on every selected clip"),
+    ("totals", "totals are measured: candidates, "
+     "selected, assembled seconds, mean selected "
+     "score, compression against the recording, "
+     "caption coverage under half blocks and over "
+     "4 words/s warns; report, sheet, SVG, manifest "
+     "and export JSON/CSV are compiled "
+     "deterministically and hashed"),
+)
+BESTCUT_STATUSES = ("completed", "failed")
+BESTCUT_MAX_ITEMS = 65536
+BESTCUT_KINDS = ("gameplay", "action_cam", "sport",
+                 "talk", "360", "other")
+BESTCUT_WEIGHTS = {"audio": 0.4, "visual": 0.4,
+                   "speech": 0.2}
+BESTCUT_PROTECTED_KINDS = ("dialogue", "event")
+BESTCUT_EXPORTS = ("final_mp4", "clips", "transcript",
+                   "vertical", "timeline")
+BESTCUT_REFRAME_MODES = ("crop", "reframe", "track")
+
+
+def _bestcut_num(value, what):
+    return _gate_num_finite(value, "bestcut " + what)
+
+
+def _bestcut_state(req, t_s):
+    """Computed film state at assembled t_s: clip,
+    source time, rank, score and the caption word;
+    hashed, deterministic."""
+    import hashlib as _hashlib
+    import json as _json
+    clip = None
+    for row in req["clips"]:
+        if row["start_s"] <= t_s < row["end_s"] or (
+                t_s == row["end_s"]
+                == req["output_duration_s"]
+                and row["start_s"] <= t_s):
+            clip = row
+            break
+    source_t = None
+    if clip is not None:
+        source_t = round(clip["in_s"]
+                         + (t_s - clip["start_s"]), 6)
+    caption = None
+    for row in req["captions"]:
+        if row["start_s"] <= t_s < row["end_s"]:
+            words = row["words"]
+            span = max(row["end_s"] - row["start_s"], 1e-9)
+            idx = min(int((t_s - row["start_s"]) / span
+                          * len(words)), len(words) - 1) \
+                if words else -1
+            caption = {"word_index": idx,
+                       "word": words[idx] if idx >= 0 else ""}
+    state = {"t_s": round(t_s, 6),
+             "clip": clip["id"] if clip else None,
+             "source_t": source_t,
+             "rank": clip["rank"] if clip else None,
+             "score": clip["score"] if clip else None,
+             "kind": req["recording"]["kind"],
+             "caption": caption}
+    state["sha256"] = _hashlib.sha256(_json.dumps(
+        state, sort_keys=True,
+        separators=(",", ":")).encode()).hexdigest()
+    return state
+
+
+def bestcut_compile(title, recording, candidates,
+                    selected=None, duration_s=None,
+                    fps=30, target_s=None,
+                    max_clips=None, min_score=None,
+                    protected=None, exports=None,
+                    local=None, probes=None,
+                    captions=None):
+    """Compile a highlight-selection contract: an
+    untouched hashed recording, scored candidate
+    moments with a computed ranking, a top-of-ranking
+    selection assembled chronologically, protected
+    dialogue/event spans no cut may cross, 360 and
+    vertical reframe declarations, local-only
+    analysis and declared exports. Distinct from
+    cutlist, tackdiff and beatgrid (see the gate
+    header)."""
+    import hashlib as _hashlib
+    import json as _json
+    if not str(title or "").strip():
+        raise ValueError("bestcut title required")
+    fps = _bestcut_num(fps, "fps")
+    for name, value in (("candidates", candidates),
+                        ("selected", selected),
+                        ("protected", protected),
+                        ("exports", exports),
+                        ("probes", probes),
+                        ("captions", captions)):
+        if value is not None and (
+                not isinstance(value, (list, tuple))
+                or len(value) > BESTCUT_MAX_ITEMS):
+            raise ValueError("bestcut %s must be a list"
+                             % name)
+    if not isinstance(recording, dict):
+        raise ValueError("bestcut recording must be a dict")
+    rec_dur = round(_bestcut_num(
+        recording.get("duration_s"), "recording duration_s"), 6)
+    rec = {"id": str(recording.get("id") or ""),
+           "label": str(recording.get("label") or ""),
+           "kind": str(recording.get("kind") or "")
+           .strip().lower(),
+           "duration_s": rec_dur,
+           "hash": str(recording.get("hash") or ""),
+           "untouched": bool(recording.get("untouched"))}
+    bad_recording = []
+    if not rec["id"] or rec_dur <= 0 or not rec["hash"] \
+            or not rec["untouched"]:
+        bad_recording.append(rec["id"] or "?")
+    kind_bad = rec["kind"] not in BESTCUT_KINDS
+    bad_format = ["fps"] if fps not in (24, 25, 30, 60) \
+        else []
+    local = local or {}
+    if not isinstance(local, dict):
+        raise ValueError("bestcut local must be a dict")
+    hosted_on = bool(local.get("hosted_models"))
+    originals_changed = local.get(
+        "originals_unchanged") is False
+    cand_rows, bad_candidates = [], []
+    score_mismatch, missing_signals = [], []
+    for item in candidates or []:
+        if not isinstance(item, dict):
+            raise ValueError(
+                "bestcut candidate must be a dict")
+        cid = str(item.get("id") or "")
+        in_s = round(_bestcut_num(item.get("start_s"),
+                                  "candidate start_s"), 6)
+        out_s = round(_bestcut_num(item.get("end_s"),
+                                   "candidate end_s"), 6)
+        signals = item.get("signals") or {}
+        if not isinstance(signals, dict):
+            raise ValueError(
+                "bestcut signals must be a dict")
+        sig = {}
+        bad_sig = False
+        for key in BESTCUT_WEIGHTS:
+            if key not in signals:
+                missing_signals.append(cid or "?")
+                sig[key] = 0.0
+            else:
+                val = round(_bestcut_num(
+                    signals[key], "signal " + key), 6)
+                sig[key] = val
+                if val < 0 or val > 1:
+                    bad_sig = True
+        computed = round(sum(
+            BESTCUT_WEIGHTS[k] * sig[k]
+            for k in BESTCUT_WEIGHTS), 6)
+        declared = item.get("score")
+        declared = None if declared is None else round(
+            _bestcut_num(declared, "score"), 6)
+        if declared is not None and abs(
+                declared - computed) > 0.02:
+            score_mismatch.append(cid or "?")
+        if not cid or in_s < 0 or out_s <= in_s \
+                or out_s > rec_dur or bad_sig:
+            bad_candidates.append(cid or "?")
+        reframe = item.get("reframe") or {}
+        if not isinstance(reframe, dict):
+            raise ValueError(
+                "bestcut reframe must be a dict")
+        cand_rows.append({
+            "id": cid,
+            "label": str(item.get("label") or ""),
+            "in_s": in_s, "out_s": out_s,
+            "signals": sig, "score": computed,
+            "declared_score": declared,
+            "override_reason": str(
+                item.get("override_reason") or ""),
+            "reframe": {
+                "mode": str(reframe.get("mode") or "")
+                .strip().lower(),
+                "aspect": str(reframe.get("aspect") or ""),
+                "yaw": reframe.get("yaw"),
+                "pitch": reframe.get("pitch"),
+                "fov": reframe.get("fov")},
+            "rank": 0})
+    ranked = sorted(cand_rows, key=lambda r: (
+        -r["score"], r["in_s"], r["id"]))
+    for pos, row in enumerate(ranked):
+        row["rank"] = pos + 1
+    by_id = {r["id"]: r for r in cand_rows if r["id"]}
+    selected_ids = [str(s) for s in (selected or [])]
+    unknown_selected = [s for s in selected_ids
+                        if s not in by_id]
+    max_clips = None if max_clips is None else int(
+        _bestcut_num(max_clips, "max_clips"))
+    min_score = None if min_score is None else round(
+        _bestcut_num(min_score, "min_score"), 6)
+    over_max = bool(max_clips is not None
+                    and len(selected_ids) > max_clips)
+    below_min = [s for s in selected_ids
+                 if s in by_id and min_score is not None
+                 and by_id[s]["score"] < min_score]
+    skipped_higher = [
+        row["id"] for row in cand_rows
+        if row["rank"] <= len(selected_ids)
+        and row["id"] not in selected_ids
+        and not row["override_reason"]]
+    clips = [dict(by_id[s]) for s in selected_ids
+             if s in by_id]
+    clips.sort(key=lambda r: (r["in_s"], r["id"]))
+    cursor = 0.0
+    overlaps = []
+    for pos, row in enumerate(clips):
+        if pos and row["in_s"] < clips[pos - 1]["out_s"]:
+            overlaps.append(row["id"])
+        row["start_s"] = round(cursor, 6)
+        cursor = round(cursor + row["out_s"]
+                       - row["in_s"], 6)
+        row["end_s"] = cursor
+    output = cursor
+    declared = None
+    duration_mismatch = False
+    if duration_s is not None:
+        declared = round(_bestcut_num(duration_s,
+                                      "duration_s"), 6)
+        duration_mismatch = abs(declared - output) > 1e-6
+    target = None if target_s is None else round(
+        _bestcut_num(target_s, "target_s"), 6)
+    target_drift = round(abs(output - target) / target, 6) \
+        if target else 0.0
+    prot_rows, bad_protected = [], []
+    for item in protected or []:
+        if not isinstance(item, dict):
+            raise ValueError(
+                "bestcut protected must be a dict")
+        pid = str(item.get("id") or "")
+        kind = str(item.get("kind") or "").strip().lower()
+        in_s = round(_bestcut_num(item.get("start_s"),
+                                  "protected start_s"), 6)
+        out_s = round(_bestcut_num(item.get("end_s"),
+                                   "protected end_s"), 6)
+        if not pid or kind not in BESTCUT_PROTECTED_KINDS \
+                or in_s < 0 or out_s <= in_s \
+                or out_s > rec_dur:
+            bad_protected.append(pid or "?")
+        prot_rows.append({"id": pid, "kind": kind,
+                          "label": str(
+                              item.get("label") or ""),
+                          "in_s": in_s, "out_s": out_s})
+    protected_cuts = []
+    for row in clips:
+        for span in prot_rows:
+            for cut in (row["in_s"], row["out_s"]):
+                if span["in_s"] < cut < span["out_s"]:
+                    protected_cuts.append(
+                        "%s@%s" % (row["id"], span["id"]))
+    export_rows = [str(e).strip().lower()
+                   for e in (exports or [])]
+    bad_exports = [e for e in export_rows
+                   if e not in BESTCUT_EXPORTS]
+    no_final = "final_mp4" not in export_rows
+    bad_reframe, missing_reframe = [], []
+    for row in clips:
+        ref = row["reframe"]
+        if ref["mode"] and ref["mode"] not in \
+                BESTCUT_REFRAME_MODES:
+            bad_reframe.append(row["id"])
+        if rec["kind"] == "360" and (
+                ref["yaw"] is None or ref["pitch"] is None
+                or ref["fov"] is None):
+            missing_reframe.append(row["id"])
+        if "vertical" in export_rows and (
+                not ref["mode"]
+                or ref["aspect"] != "9:16"):
+            missing_reframe.append(row["id"])
+    caption_rows, cspans, fast_captions = [], [], []
+    timeline_outside = []
+    for scene in captions or []:
+        if not isinstance(scene, dict):
+            raise ValueError("caption must be a dict")
+        start = _bestcut_num(scene.get("start_s"),
+                             "caption start_s")
+        end = _bestcut_num(scene.get("end_s"),
+                           "caption end_s")
+        if end <= start:
+            raise ValueError("caption needs start < end")
+        text = str(scene.get("text") or "")
+        words = text.split()
+        caption_rows.append({
+            "start_s": round(start, 6),
+            "end_s": round(end, 6), "text": text,
+            "words": words})
+        cspans.append((max(start, 0.0), min(end, output)))
+
+        if start < 0 or end > output:
+            timeline_outside.append(text[:24] or "?")
+        if len(words) / (end - start) > 4:
+            fast_captions.append(text[:24])
+
+    def _union(spans):
+        total, cur = 0.0, None
+        for start, end in sorted(spans):
+            if end <= start:
+                continue
+            if cur is None or start > cur[1]:
+                if cur is not None:
+                    total += cur[1] - cur[0]
+                cur = [start, end]
+            else:
+                cur[1] = max(cur[1], end)
+        if cur is not None:
+            total += cur[1] - cur[0]
+        return total
+
+    def _dups(values):
+        seen = {}
+        for value in values:
+            if value:
+                seen[value] = seen.get(value, 0) + 1
+        return sorted(k for k, v in seen.items() if v > 1)
+
+    out = {"title": str(title), "recording": rec,
+           "output_duration_s": output,
+           "declared_duration_s": declared,
+           "target_s": target, "fps": fps,
+           "frames": int(round(output * fps)),
+           "candidates": cand_rows, "clips": clips,
+           "selected": selected_ids,
+           "protected": prot_rows,
+           "exports": export_rows,
+           "local": {"hosted_models": hosted_on,
+                     "originals_unchanged":
+                         not originals_changed},
+           "probes": [], "captions": caption_rows,
+           "stats": {}}
+    clip_ids = {r["id"] for r in clips}
+    probe_rows, probe_mismatches = [], []
+    probe_unknown, probe_outside = [], []
+    for probe in probes or []:
+        if not isinstance(probe, dict):
+            raise ValueError("bestcut probe must be a dict")
+        t_s = round(_bestcut_num(probe.get("t_s"),
+                                 "probe t_s"), 6)
+        expect = str(probe.get("expect_clip") or "")
+        row = {"t_s": t_s, "expect_clip": expect,
+               "passed": False, "clip": None,
+               "source_t": None}
+        if expect not in clip_ids:
+            probe_unknown.append(expect or "?")
+        elif t_s < 0 or t_s > output:
+            probe_outside.append("%s@%s" % (expect, t_s))
+        else:
+            state = _bestcut_state(out, t_s)
+            row["clip"] = state["clip"]
+            row["source_t"] = state["source_t"]
+            row["passed"] = expect == state["clip"]
+            if not row["passed"]:
+                probe_mismatches.append(
+                    "%s@%s" % (expect, t_s))
+        probe_rows.append(row)
+    out["probes"] = probe_rows
+    mean_score = round(sum(r["score"] for r in clips)
+                       / len(clips), 6) if clips else 0.0
+    out["stats"] = {
+        "candidates": len(cand_rows),
+        "selected": len(clips),
+        "protected": len(prot_rows),
+        "output_duration_s": output,
+        "mean_selected_score": mean_score,
+        "best_score": ranked[0]["score"] if ranked else 0.0,
+        "compression_ratio": round(output / rec_dur, 6)
+        if rec_dur > 0 else 0.0,
+        "target_drift": target_drift,
+        "bad_format": bad_format, "kind_bad": kind_bad,
+        "bad_recording": sorted(set(bad_recording)),
+        "hosted_on": hosted_on,
+        "originals_changed": originals_changed,
+        "bad_candidates": sorted(set(bad_candidates)),
+        "score_mismatch": sorted(set(score_mismatch)),
+        "missing_signals": sorted(set(missing_signals)),
+        "unknown_selected": sorted(set(unknown_selected)),
+        "over_max": over_max,
+        "below_min": sorted(set(below_min)),
+        "skipped_higher": sorted(set(skipped_higher)),
+        "overlaps": overlaps,
+        "bad_protected": sorted(set(bad_protected)),
+        "protected_cuts": sorted(set(protected_cuts)),
+        "bad_exports": sorted(set(bad_exports)),
+        "no_final": no_final,
+        "bad_reframe": sorted(set(bad_reframe)),
+        "missing_reframe": sorted(set(missing_reframe)),
+        "duration_mismatch": duration_mismatch,
+        "duplicate_candidates": _dups(
+            [r["id"] for r in cand_rows]),
+        "duplicate_selected": _dups(selected_ids),
+        "unlabelled": [r["id"] for r in cand_rows
+                       if not r["label"]],
+        "probe_mismatches": probe_mismatches,
+        "probe_unknown": sorted(set(probe_unknown)),
+        "probe_outside": probe_outside,
+        "timeline_outside": sorted(set(timeline_outside)),
+        "caption_coverage": round(
+            _union(cspans) / output, 6) if output > 0 else 0.0,
+        "fast_captions": fast_captions,
+        "no_candidates": not cand_rows,
+        "no_selection": not clips,
+        "ship_ready": bool(
+            cand_rows and clips and not bad_format
+            and not kind_bad and not bad_recording
+            and not hosted_on and not originals_changed
+            and not bad_candidates and not score_mismatch
+            and not unknown_selected and not over_max
+            and not below_min and not skipped_higher
+            and not overlaps and not bad_protected
+            and not protected_cuts and not bad_exports
+            and not no_final and not bad_reframe
+            and not missing_reframe
+            and not duration_mismatch
+            and target_drift <= 0.1
+            and not probe_mismatches and not probe_unknown
+            and not probe_outside
+            and not timeline_outside)}
+    out["sha256"] = _hashlib.sha256(_json.dumps(
+        out, sort_keys=True,
+        separators=(",", ":")).encode()).hexdigest()
+    return out
+
+
+def bestcut_at(title, recording, candidates, t_s, **kwargs):
+    """Deterministic film state at assembled t_s (clip,
+    source time, rank, score, caption word), hashed;
+    out-of-range refused."""
+    req = bestcut_compile(title, recording, candidates,
+                          **kwargs)
+    t_s = _bestcut_num(t_s, "t_s")
+    if t_s < 0 or t_s > req["output_duration_s"]:
+        raise ValueError("bestcut t_s outside duration")
+    return _bestcut_state(req, t_s)
+
+
+def bestcut_export_json_text(title, recording, candidates,
+                             **kwargs):
+    """The compiled highlight contract as deterministic
+    JSON."""
+    import json as _json
+    req = bestcut_compile(title, recording, candidates,
+                          **kwargs)
+    return _json.dumps(req, sort_keys=True, indent=2) + "\n"
+
+
+def bestcut_export_csv_text(title, recording, candidates,
+                            **kwargs):
+    """One CSV row per selected clip in assembly order."""
+    req = bestcut_compile(title, recording, candidates,
+                          **kwargs)
+    lines = ["id,rank,score,in_s,out_s,start_s,end_s"]
+    for r in req["clips"]:
+        lines.append("%s,%d,%.3f,%.3f,%.3f,%.3f,%.3f" % (
+            r["id"], r["rank"], r["score"], r["in_s"],
+            r["out_s"], r["start_s"], r["end_s"]))
+    return "\n".join(lines) + "\n"
+
+
+def bestcut_chapters_text(title, recording, candidates,
+                          **kwargs):
+    """Chapter lines at each selected clip start."""
+    req = bestcut_compile(title, recording, candidates,
+                          **kwargs)
+    lines = []
+    for r in req["clips"]:
+        lines.append("%02d:%02d %s %s rank %d score %.2f"
+                     % (int(r["start_s"]) // 60,
+                        int(r["start_s"]) % 60, r["id"],
+                        r["label"] or r["id"], r["rank"],
+                        r["score"]))
+    return "\n".join(lines) + "\n"
+
+
+def bestcut_manifest_text(title, recording, candidates,
+                          **kwargs):
+    """Manifest: recording, selection, exports, hash."""
+    req = bestcut_compile(title, recording, candidates,
+                          **kwargs)
+    st = req["stats"]
+    return ("bestcut %s\n"
+            "recording %s %s %.1fs untouched %s\n"
+            "candidates %d selected %d output %.3fs "
+            "frames %d mean score %.3f best %.3f\n"
+            "compression %.3f target drift %.3f "
+            "exports %s captions %.0f%%\n"
+            "ship_ready %s sha256 %s\n"
+            % (req["title"], req["recording"]["id"],
+               req["recording"]["kind"],
+               req["recording"]["duration_s"],
+               req["recording"]["untouched"],
+               st["candidates"], st["selected"],
+               req["output_duration_s"], req["frames"],
+               st["mean_selected_score"], st["best_score"],
+               st["compression_ratio"], st["target_drift"],
+               ",".join(req["exports"]),
+               100 * st["caption_coverage"],
+               st["ship_ready"], req["sha256"]))
+
+
+def bestcut_png_bytes(title, recording, candidates,
+                      **kwargs):
+    """Highlight sheet: candidate score bars over the
+    recording, selected clips in assembly order,
+    protected spans and the mid-time state."""
+    import io as _io
+    from PIL import Image, ImageDraw
+    req = bestcut_compile(title, recording, candidates,
+                          **kwargs)
+    st = req["stats"]
+    img = Image.new("RGB", (1100, 560), (24, 24, 32))
+    draw = ImageDraw.Draw(img)
+    draw.text((30, 20),
+              "bestcut %s: %s output %.1fs frames %d "
+              "ship %s"
+              % (req["title"], req["recording"]["kind"],
+                 req["output_duration_s"], req["frames"],
+                 st["ship_ready"]),
+              fill=(240, 240, 245))
+    draw.text((30, 44),
+              "candidates %d selected %d mean %.2f "
+              "compression %.3f captions %.0f%%"
+              % (st["candidates"], st["selected"],
+                 st["mean_selected_score"],
+                 st["compression_ratio"],
+                 100 * st["caption_coverage"]),
+              fill=(200, 210, 230))
+    rec_dur = max(req["recording"]["duration_s"], 1e-9)
+    colours = [(53, 165, 140), (120, 170, 240),
+               (233, 196, 106), (190, 140, 220)]
+    draw.text((30, 86), "candidates", fill=(200, 210, 230))
+    for i, r in enumerate(req["candidates"]):
+        x1 = 170 + 890 * r["in_s"] / rec_dur
+        x2 = 170 + 890 * r["out_s"] / rec_dur
+        y = 80 + (i % 3) * 34
+        chosen = r["id"] in req["selected"]
+        draw.rectangle([x1, y, max(x2, x1 + 3), y + 28],
+                       fill=colours[i % len(colours)]
+                       if chosen else (90, 90, 105))
+        draw.text((x1 + 4, y + 7), "%s # %d %.2f" % (
+            r["id"][:8], r["rank"], r["score"]),
+            fill=(20, 20, 28)
+            if x2 - x1 > 90 else (200, 210, 230))
+    dur = max(req["output_duration_s"], 1e-9)
+    draw.text((30, 206), "assembly", fill=(200, 210, 230))
+    for i, r in enumerate(req["clips"]):
+        x1 = 170 + 890 * r["start_s"] / dur
+        x2 = 170 + 890 * r["end_s"] / dur
+        y = 200 + (i % 3) * 34
+        draw.rectangle([x1, y, max(x2, x1 + 3), y + 28],
+                       fill=colours[i % len(colours)])
+        draw.text((x1 + 4, y + 7), "%s %.0f-%.0f" % (
+            r["id"][:10], r["in_s"], r["out_s"]),
+            fill=(20, 20, 28))
+    draw.text((30, 326), "protected", fill=(200, 210, 230))
+    for i, r in enumerate(req["protected"]):
+        x1 = 170 + 890 * r["in_s"] / rec_dur
+        x2 = 170 + 890 * r["out_s"] / rec_dur
+        y = 320 + (i % 3) * 34
+        draw.rectangle([x1, y, max(x2, x1 + 3), y + 28],
+                       fill=(220, 80, 80))
+        draw.text((x1 + 4, y + 7), "%s %s" % (
+            r["id"][:10], r["kind"][:10]),
+            fill=(20, 20, 28)
+            if x2 - x1 > 90 else (240, 180, 180))
+    mid = req["output_duration_s"] / 2.0
+    state = _bestcut_state(req, mid)
+    draw.text((30, 446),
+              "t %.2fs clip %s source_t %s rank %s "
+              "score %s"
+              % (mid, state["clip"], state["source_t"],
+                 state["rank"], state["score"]),
+              fill=(180, 240, 200))
+    draw.text((30, 470), "exports %s local hosted %s"
+              % (",".join(req["exports"]),
+                 req["local"]["hosted_models"]),
+              fill=(180, 240, 200))
+    draw.text((30, 516), "sha %s" % req["sha256"][:16],
+              fill=(180, 240, 200))
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def bestcut_svg_text(title, recording, candidates,
+                     **kwargs):
+    """Candidate, assembly and protected bars as SVG."""
+    req = bestcut_compile(title, recording, candidates,
+                          **kwargs)
+    colours = ["#35a58c", "#78aaf0", "#e9c46a", "#be8cdc"]
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'width="1100" height="420">',
+           '<rect width="1100" height="420" '
+           'fill="#181820"/>']
+    rec_dur = max(req["recording"]["duration_s"], 1e-9)
+    for i, r in enumerate(req["candidates"]):
+        x1 = 170 + 890 * r["in_s"] / rec_dur
+        x2 = 170 + 890 * r["out_s"] / rec_dur
+        y = 40 + (i % 3) * 40
+        out.append(
+            '<rect id="candidate-%s" x="%.0f" y="%d" '
+            'width="%.0f" height="32" fill="%s"/>'
+            % (r["id"], x1, y, max(x2 - x1, 3),
+               colours[i % len(colours)]
+               if r["id"] in req["selected"]
+               else "#5a5a69"))
+        out.append('<text x="%.0f" y="%d" fill="#14141c" '
+                   'font-size="12">%s #%d %.2f</text>'
+                   % (x1 + 4, y + 20, r["id"], r["rank"],
+                      r["score"]))
+    dur = max(req["output_duration_s"], 1e-9)
+    for i, r in enumerate(req["clips"]):
+        x1 = 170 + 890 * r["start_s"] / dur
+        x2 = 170 + 890 * r["end_s"] / dur
+        y = 190 + (i % 3) * 40
+        out.append(
+            '<rect id="clip-%s" x="%.0f" y="%d" '
+            'width="%.0f" height="32" fill="%s"/>'
+            % (r["id"], x1, y, max(x2 - x1, 3),
+               colours[i % len(colours)]))
+        out.append('<text x="%.0f" y="%d" fill="#14141c" '
+                   'font-size="12">%s %.0f-%.0f</text>'
+                   % (x1 + 4, y + 20, r["id"], r["in_s"],
+                      r["out_s"]))
+    for r in req["protected"]:
+        x1 = 170 + 890 * r["in_s"] / rec_dur
+        x2 = 170 + 890 * r["out_s"] / rec_dur
+        out.append(
+            '<rect id="protected-%s" x="%.0f" y="330" '
+            'width="%.0f" height="32" fill="#dc5050"/>'
+            % (r["id"], x1, max(x2 - x1, 3)))
+    out.append(
+        '<text x="30" y="392" fill="#b4f0c8" '
+        'font-size="13">bestcut %s: %d selected of %d, '
+        'output %.1fs, mean score %.2f</text>'
+        % (req["title"], req["stats"]["selected"],
+           req["stats"]["candidates"],
+           req["output_duration_s"],
+           req["stats"]["mean_selected_score"]))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def _bestcut_kwargs(d):
+    return {"selected": d.get("selected"),
+            "duration_s": d.get("duration_s"),
+            "fps": d.get("fps", 30),
+            "target_s": d.get("target_s"),
+            "max_clips": d.get("max_clips"),
+            "min_score": d.get("min_score"),
+            "protected": d.get("protected"),
+            "exports": d.get("exports"),
+            "local": d.get("local"),
+            "probes": d.get("probes"),
+            "captions": d.get("captions")}
+
+
+def _bestcut_raw_findings(d):
+    findings = []
+    add = _gate_finding_adder_declared(findings)
+    board = d.get("board") if isinstance(d, dict) else None
+    if not isinstance(board, dict) \
+            or not str(board.get("name") or "").strip():
+        add("bestcut-board-undeclared", "error",
+            "storyboard name not declared",
+            "declare board {name}")
+    licence = str(d.get("licence") or "").strip().lower()
+    if licence != "contract-only":
+        add("bestcut-licence", "error",
+            "licence %r is not contract-only "
+            "(FerventOrange/cutpoint, MIT, highlight-"
+            "selection contract; house pattern "
+            "contract-only, host outside, no code or "
+            "text copied)" % (d.get("licence"),),
+            "declare contract-only; no code copied")
+    rendered = d.get("rendered")
+    complete = isinstance(rendered, dict)
+    verified = False
+    facts = {}
+    try:
+        proof = bestcut_compile(
+            d.get("title"), d.get("recording"),
+            d.get("candidates"), **_bestcut_kwargs(d))
+    except (ValueError, TypeError) as exc:
+        add("bestcut-invalid-input", "error", str(exc),
+            "declare a film the compiler can hold",
+            "storyboard")
+        proof = None
+    if proof is not None:
+        st = proof["stats"]
+        facts = {"candidates": st["candidates"],
+                 "selected": st["selected"],
+                 "frames": proof["frames"],
+                 "output_duration_s":
+                     st["output_duration_s"],
+                 "mean_selected_score":
+                     st["mean_selected_score"],
+                 "probes_passed": sum(
+                     1 for r in proof["probes"]
+                     if r["passed"]),
+                 "ship_ready": st["ship_ready"],
+                 "sha256": proof["sha256"]}
+        if st["no_candidates"] or st["no_selection"]:
+            add("bestcut-empty", "error",
+                "candidates and a selection must be "
+                "declared",
+                "declare scored moments and pick the "
+                "best", "storyboard")
+        if st["bad_format"] or st["kind_bad"]:
+            add("bestcut-format", "error",
+                "declared format %s or recording kind "
+                "%r is not sane"
+                % (st["bad_format"],
+                   proof["recording"]["kind"]),
+                "fps 24|25|30|60, known recording kind",
+                "storyboard")
+        if st["duplicate_candidates"] \
+                or st["duplicate_selected"]:
+            add("bestcut-duplicate-id", "error",
+                "duplicate candidate/selected %s %s"
+                % (st["duplicate_candidates"],
+                   st["duplicate_selected"]),
+                "one id per row", "ranking")
+        if st["bad_recording"] or st["hosted_on"] \
+                or st["originals_changed"]:
+            add("bestcut-recording", "error",
+                "original modified, unhashed or invalid "
+                "%s, hosted model on, or originals "
+                "changed" % (st["bad_recording"],),
+                "originals stay untouched, analysis "
+                "stays local", "recording")
+        if st["bad_candidates"] or st["score_mismatch"]:
+            add("bestcut-ranking", "error",
+                "bad candidate %s or declared score "
+                "disagrees with computed %s"
+                % (st["bad_candidates"],
+                   st["score_mismatch"]),
+                "signals in 0..1, score is the "
+                "weighted sum", "ranking")
+        if st["unknown_selected"] or st["over_max"] \
+                or st["below_min"] \
+                or st["skipped_higher"]:
+            add("bestcut-selection", "error",
+                "unknown selected %s, over max_clips, "
+                "below min_score %s, or higher moment "
+                "skipped without a reason %s"
+                % (st["unknown_selected"],
+                   st["below_min"],
+                   st["skipped_higher"]),
+                "pick the top of the ranking or name "
+                "the override", "selection")
+        if st["overlaps"] or st["duration_mismatch"] \
+                or st["target_drift"] > 0.1:
+            add("bestcut-assembly", "error",
+                "selected clips overlap %s, declared "
+                "duration differs, or assembled length "
+                "misses the target by %.0f%%"
+                % (st["overlaps"],
+                   100 * st["target_drift"]),
+                "assemble chronologically to target",
+                "selection")
+        if st["bad_protected"] or st["protected_cuts"]:
+            add("bestcut-protected", "error",
+                "bad protected span %s or cut through "
+                "a protected span %s"
+                % (st["bad_protected"],
+                   st["protected_cuts"]),
+                "move the cut to the span edge or "
+                "drop the clip", "protected")
+        if st["bad_exports"] or st["no_final"] \
+                or st["bad_reframe"] \
+                or st["missing_reframe"]:
+            add("bestcut-reframe", "error",
+                "unknown export %s, no final_mp4, bad "
+                "reframe %s or missing reframe %s"
+                % (st["bad_exports"], st["bad_reframe"],
+                   st["missing_reframe"]),
+                "declare exports; 360 and vertical "
+                "clips carry a reframe", "reframe")
+        if st["probe_unknown"] or st["probe_outside"]:
+            add("bestcut-unknown-probe", "error",
+                "unknown or outside probe %s %s"
+                % (st["probe_unknown"],
+                   st["probe_outside"]),
+                "probe selected clips inside the "
+                "assembly", "ranking")
+        if st["probe_mismatches"]:
+            add("bestcut-probe-mismatch", "error",
+                "probe clip not assembled at its time: "
+                "%s" % (st["probe_mismatches"],),
+                "fix clip ranges or the probe; "
+                "evaluation is deterministic", "ranking")
+        if st["timeline_outside"]:
+            add("bestcut-timeline-outside", "error",
+                "caption outside the %.3fs assembly: %s"
+                % (proof["output_duration_s"],
+                   st["timeline_outside"][:8]),
+                "keep captions inside the assembly",
+                "totals")
+        if st["caption_coverage"] < 0.5:
+            add("bestcut-caption-coverage", "error",
+                "captions cover only %.0f%% of the "
+                "assembly"
+                % (100 * st["caption_coverage"],),
+                "caption at least half the assembly",
+                "totals")
+        if st["missing_signals"]:
+            add("bestcut-missing-signal", "warning",
+                "candidate(s) missing a signal: %s"
+                % (st["missing_signals"],),
+                "score audio, visual and speech",
+                "ranking")
+        if st["target_drift"] > 0.05:
+            add("bestcut-target-drift", "warning",
+                "assembled length drifts %.0f%% from "
+                "target" % (100 * st["target_drift"],),
+                "tighten the selection to target",
+                "selection")
+        if st["unlabelled"]:
+            add("bestcut-unlabelled", "warning",
+                "unlabelled candidate(s) %s"
+                % (st["unlabelled"],),
+                "label every candidate moment", "ranking")
+        if st["fast_captions"]:
+            add("bestcut-fast-caption", "warning",
+                "caption(s) over 4 words/s: %s"
+                % (st["fast_captions"],),
+                "slow captions to reading speed",
+                "totals")
+        if complete:
+            if rendered != proof:
+                add("bestcut-rendered-mismatch", "error",
+                    "rendered bestcut compile differs "
+                    "from bestcut_compile output",
+                    "ship bestcut_compile(...) verbatim",
+                    "rendered")
+            else:
+                verified = True
+    status = d.get("status", "completed")
+    if status not in BESTCUT_STATUSES:
+        add("bestcut-status-unknown", "error",
+            "unknown status %r" % (status,),
+            "use completed or failed", "declared")
+    elif status == "failed":
+        add("bestcut-output-failed", "error",
+            "bestcut marked failed",
+            "recompile the selection; do not ship",
+            "declared")
+    return findings, complete, verified, facts
+
+
+def _bestcut_apply_accepted(raw, accepted):
+    return _gate_apply_accepted(
+        'bestcut', raw, accepted, errors_first=True)
+
+
+def _bestcut_evaluate(d):
+    return _gate_evaluate(_bestcut_raw_findings,
+                          _bestcut_apply_accepted, d)
+
+
+def _bestcut_normalise(d):
+    return _gate_normalise(
+        d, 'bestcut',
+        ('board', 'licence', 'title', 'recording',
+         'candidates'),
+        _bestcut_kwargs)
+
+
+def bestcut_plan(d):
+    """Plan the bestcut gate. ``d`` is {"board":
+    {"name"}, "licence": "contract-only", "title",
+    "recording", "candidates", "selected",
+    "duration_s", "fps", "target_s", "max_clips",
+    "min_score", "protected", "exports", "local",
+    "probes", "captions",
+    "rendered": <bestcut_compile output>, "status",
+    "accepted": [...]}. Ready needs zero errors AND
+    completeness AND verification."""
+    return _gate_plan("bestcut", _bestcut_normalise,
+                      _bestcut_evaluate, d)
+
+
+def bestcut_check(plan):
+    """Validate a :func:`bestcut_plan` dict; findings
+    are re-derived, never trusted."""
+    return _gate_check("bestcut", "a",
+                       _bestcut_evaluate,
+                       bestcut_coverage, plan)
+
+
+def bestcut_report(plan):
+    """Gate result + per-code counts for one film."""
+    return _gate_report(bestcut_check, bestcut_text,
+                        plan)
+
+
+def bestcut_text(plan):
+    """One-line summary + one line per finding."""
+    return _gate_text("bestcut", bestcut_check, plan)
+
+
+def bestcut_coverage():
+    """The seven bestcut guarantees, all enforced,
+    plus honest pipeline coverage: the Pen compiles
+    and evaluates the declared highlight-selection
+    contract itself (untouched hashed recording,
+    computed ranking, top-of-ranking selection,
+    protected spans, reframe, local-only analysis);
+    the cutpoint host (MIT, contract only), its
+    analysis models and rendering stay outside."""
+    return _gate_coverage(
+        BESTCUT_GUARANTEES,
+        [('declared', 'covered',
+          'storyboard, contract-only licence'),
+         ('recording', 'covered',
+          'untouched original, local only'),
+         ('ranking', 'covered',
+          'weighted score, computed rank'),
+         ('selection', 'covered',
+          'top of ranking, chronological'),
+         ('protected', 'covered',
+          'no cut through dialogue/event'),
+         ('reframe', 'covered',
+          '360 yaw/pitch/fov, vertical crop'),
+         ('totals', 'covered',
+          'measured totals, captions')])
+
+
 def check_storyboard(board, layers=(), shot_tests=None,
                      frozen_signatures=None, fps=30, cinema_plans=None,
                      what_if=False, live_lyrics=None, lyric_gap_plan=None,
@@ -128489,7 +129483,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
                      actlock=None,
                      isostory=None, mathtrack=None, beatgrid=None,
                      threegate=None, tackdiff=None,
-                     cutlist=None):
+                     cutlist=None, bestcut=None):
     """Check a storyboard (+ optional layers); findings sorted by time.
 
     ``board`` is a :class:`film_pipeline.Storyboard`; ``layers`` is an
@@ -129525,6 +130519,7 @@ def check_storyboard(board, layers=(), shot_tests=None,
         ("threegate", threegate, threegate_check),
         ("tackdiff", tackdiff, tackdiff_check),
         ("cutlist", cutlist, cutlist_check),
+        ("bestcut", bestcut, bestcut_check),
     ))
     findings.sort(key=lambda f: (f.start_s, f.rule, f.node))
     return findings
