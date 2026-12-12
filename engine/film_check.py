@@ -5236,12 +5236,13 @@ def _gate_report(check, text, plan):
 
 
 def _gate_text(kind, check, plan):
-    """Shared body of the 75 templated gate ``*_text`` summaries
-    (audit run 78): one header line naming errors/warnings and
+    """Shared body of the templated gate ``*_text`` summaries
+    (audit runs 78/186): one header line naming errors/warnings and
     ``<kind>_ready``, then one line per finding.  Each public
-    text function keeps its own name/docstring and delegates
-    here, so the summary format exists exactly once; gates with
-    a different summary shape keep their own bodies."""
+    text function is bound by ``_gate_text_fn`` below and
+    delegates here, so the summary format exists exactly
+    once; gates with a different summary shape keep their
+    own bodies."""
     result = check(plan)
     lines = ["%s: %d error(s), %d warning(s), "
              "%s_ready=%s — %s"
@@ -5252,6 +5253,19 @@ def _gate_text(kind, check, plan):
     for f in result["findings"]:
         lines.append("[%s] %s" % (f["code"], f["message"]))
     return "\n".join(lines)
+
+
+def _gate_text_fn(kind, check):
+    """Factory for the templated gate ``*_text`` summaries
+    (audit run 186): each gate binds its kind/check once and
+    gets the shared one-line summary + per-finding lines,
+    keeping its own name and docstring."""
+    def text(plan):
+        return _gate_text(kind, check, plan)
+    text.__name__ = kind + "_text"
+    text.__qualname__ = kind + "_text"
+    text.__doc__ = "One-line summary + one line per finding."
+    return text
 
 
 def _gate_apply_accepted(prefix, raw, accepted,
@@ -8350,9 +8364,7 @@ def determinism_report(plan):
     return _gate_report(determinism_check, determinism_text, plan)
 
 
-def determinism_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("determinism", determinism_check, plan)
+determinism_text = _gate_text_fn("determinism", determinism_check)
 
 
 def determinism_coverage():
@@ -8671,9 +8683,7 @@ def segment_sync_report(plan):
     return _gate_report(segment_sync_check, segment_sync_text, plan)
 
 
-def segment_sync_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("segment_sync", segment_sync_check, plan)
+segment_sync_text = _gate_text_fn("segment_sync", segment_sync_check)
 
 
 def segment_sync_coverage():
@@ -9931,9 +9941,7 @@ def cartoon_timing_report(plan):
     return _gate_report(cartoon_timing_check, cartoon_timing_text, plan)
 
 
-def cartoon_timing_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("cartoon_timing", cartoon_timing_check, plan)
+cartoon_timing_text = _gate_text_fn("cartoon_timing", cartoon_timing_check)
 
 
 def cartoon_timing_coverage():
@@ -10531,9 +10539,7 @@ def lip_sync_report(plan):
     return _gate_report(lip_sync_check, lip_sync_text, plan)
 
 
-def lip_sync_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("lip_sync", lip_sync_check, plan)
+lip_sync_text = _gate_text_fn("lip_sync", lip_sync_check)
 
 
 def lip_sync_coverage():
@@ -11024,9 +11030,7 @@ def expression_sheet_report(plan):
     return _gate_report(expression_sheet_check, expression_sheet_text, plan)
 
 
-def expression_sheet_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("expression_sheet", expression_sheet_check, plan)
+expression_sheet_text = _gate_text_fn("expression_sheet", expression_sheet_check)
 
 
 def expression_sheet_coverage():
@@ -11543,9 +11547,7 @@ def avatar_package_report(plan):
     return _gate_report(avatar_package_check, avatar_package_text, plan)
 
 
-def avatar_package_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("avatar_package", avatar_package_check, plan)
+avatar_package_text = _gate_text_fn("avatar_package", avatar_package_check)
 
 
 def avatar_package_coverage():
@@ -11964,9 +11966,7 @@ def viseme_track_report(plan):
     return _gate_report(viseme_track_check, viseme_track_text, plan)
 
 
-def viseme_track_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("viseme_track", viseme_track_check, plan)
+viseme_track_text = _gate_text_fn("viseme_track", viseme_track_check)
 
 
 def viseme_track_coverage():
@@ -12517,9 +12517,7 @@ def project_bible_report(plan):
     return _gate_report(project_bible_check, project_bible_text, plan)
 
 
-def project_bible_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("project_bible", project_bible_check, plan)
+project_bible_text = _gate_text_fn("project_bible", project_bible_check)
 
 
 def project_bible_coverage():
@@ -12950,9 +12948,7 @@ def audio_health_report(plan):
     return _gate_report(audio_health_check, audio_health_text, plan)
 
 
-def audio_health_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("audio_health", audio_health_check, plan)
+audio_health_text = _gate_text_fn("audio_health", audio_health_check)
 
 
 def audio_health_coverage():
@@ -13421,9 +13417,7 @@ def word_alignment_report(plan):
     return _gate_report(word_alignment_check, word_alignment_text, plan)
 
 
-def word_alignment_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("word_alignment", word_alignment_check, plan)
+word_alignment_text = _gate_text_fn("word_alignment", word_alignment_check)
 
 
 def word_alignment_coverage():
@@ -13938,9 +13932,7 @@ def loudnorm_job_report(plan):
     return _gate_report(loudnorm_job_check, loudnorm_job_text, plan)
 
 
-def loudnorm_job_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("loudnorm_job", loudnorm_job_check, plan)
+loudnorm_job_text = _gate_text_fn("loudnorm_job", loudnorm_job_check)
 
 
 def loudnorm_job_coverage():
@@ -14321,9 +14313,7 @@ def tiled_upscale_report(plan):
     return _gate_report(tiled_upscale_check, tiled_upscale_text, plan)
 
 
-def tiled_upscale_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("tiled_upscale", tiled_upscale_check, plan)
+tiled_upscale_text = _gate_text_fn("tiled_upscale", tiled_upscale_check)
 
 
 def tiled_upscale_coverage():
@@ -14695,9 +14685,7 @@ def palette_report(plan):
     return _gate_report(palette_check, palette_text, plan)
 
 
-def palette_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("palette", palette_check, plan)
+palette_text = _gate_text_fn("palette", palette_check)
 
 
 def palette_coverage():
@@ -15121,9 +15109,7 @@ def stitch_report(plan):
     return _gate_report(stitch_check, stitch_text, plan)
 
 
-def stitch_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("stitch", stitch_check, plan)
+stitch_text = _gate_text_fn("stitch", stitch_check)
 
 
 def stitch_coverage():
@@ -15504,9 +15490,7 @@ def svg_export_report(plan):
     return _gate_report(svg_export_check, svg_export_text, plan)
 
 
-def svg_export_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("svg_export", svg_export_check, plan)
+svg_export_text = _gate_text_fn("svg_export", svg_export_check)
 
 
 def svg_export_coverage():
@@ -15958,9 +15942,7 @@ def texture_atlas_report(plan):
     return _gate_report(texture_atlas_check, texture_atlas_text, plan)
 
 
-def texture_atlas_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("texture_atlas", texture_atlas_check, plan)
+texture_atlas_text = _gate_text_fn("texture_atlas", texture_atlas_check)
 
 
 def texture_atlas_coverage():
@@ -16475,9 +16457,7 @@ def arap_report(plan):
     return _gate_report(arap_check, arap_text, plan)
 
 
-def arap_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("arap", arap_check, plan)
+arap_text = _gate_text_fn("arap", arap_check)
 
 
 def arap_coverage():
@@ -16897,9 +16877,7 @@ def morph_report(plan):
     return _gate_report(morph_check, morph_text, plan)
 
 
-def morph_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("morph", morph_check, plan)
+morph_text = _gate_text_fn("morph", morph_check)
 
 
 def morph_coverage():
@@ -17263,9 +17241,7 @@ def shot_sheet_report(plan):
     return _gate_report(shot_sheet_check, shot_sheet_text, plan)
 
 
-def shot_sheet_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("shot_sheet", shot_sheet_check, plan)
+shot_sheet_text = _gate_text_fn("shot_sheet", shot_sheet_check)
 
 
 def shot_sheet_coverage():
@@ -17668,9 +17644,7 @@ def sprite_manifest_report(plan):
     return _gate_report(sprite_manifest_check, sprite_manifest_text, plan)
 
 
-def sprite_manifest_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("sprite_manifest", sprite_manifest_check, plan)
+sprite_manifest_text = _gate_text_fn("sprite_manifest", sprite_manifest_check)
 
 
 def sprite_manifest_coverage():
@@ -18106,9 +18080,7 @@ def font_qa_report(plan):
     return _gate_report(font_qa_check, font_qa_text, plan)
 
 
-def font_qa_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("font_qa", font_qa_check, plan)
+font_qa_text = _gate_text_fn("font_qa", font_qa_check)
 
 
 def font_qa_coverage():
@@ -18475,9 +18447,7 @@ def caption_qa_report(plan):
     return _gate_report(caption_qa_check, caption_qa_text, plan)
 
 
-def caption_qa_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("caption_qa", caption_qa_check, plan)
+caption_qa_text = _gate_text_fn("caption_qa", caption_qa_check)
 
 
 def caption_qa_coverage():
@@ -18840,9 +18810,7 @@ def arabic_spell_report(plan):
     return _gate_report(arabic_spell_check, arabic_spell_text, plan)
 
 
-def arabic_spell_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("arabic_spell", arabic_spell_check, plan)
+arabic_spell_text = _gate_text_fn("arabic_spell", arabic_spell_check)
 
 
 def arabic_spell_coverage():
@@ -19304,9 +19272,7 @@ def grade_lut_report(plan):
     return _gate_report(grade_lut_check, grade_lut_text, plan)
 
 
-def grade_lut_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("grade_lut", grade_lut_check, plan)
+grade_lut_text = _gate_text_fn("grade_lut", grade_lut_check)
 
 
 def grade_lut_coverage():
@@ -19694,9 +19660,7 @@ def auto_grade_report(plan):
     return _gate_report(auto_grade_check, auto_grade_text, plan)
 
 
-def auto_grade_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("auto_grade", auto_grade_check, plan)
+auto_grade_text = _gate_text_fn("auto_grade", auto_grade_check)
 
 
 def auto_grade_coverage():
@@ -20027,9 +19991,7 @@ def word_caption_report(plan):
     return _gate_report(word_caption_check, word_caption_text, plan)
 
 
-def word_caption_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("word_caption", word_caption_check, plan)
+word_caption_text = _gate_text_fn("word_caption", word_caption_check)
 
 
 def word_caption_coverage():
@@ -20348,9 +20310,7 @@ def vad_report(plan):
     return _gate_report(vad_check, vad_text, plan)
 
 
-def vad_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("vad", vad_check, plan)
+vad_text = _gate_text_fn("vad", vad_check)
 
 
 def vad_coverage():
@@ -20755,9 +20715,7 @@ def lyric_anchor_report(plan):
     return _gate_report(lyric_anchor_check, lyric_anchor_text, plan)
 
 
-def lyric_anchor_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("lyric_anchor", lyric_anchor_check, plan)
+lyric_anchor_text = _gate_text_fn("lyric_anchor", lyric_anchor_check)
 
 
 def lyric_anchor_coverage():
@@ -21058,9 +21016,7 @@ def text_path_report(plan):
     return _gate_report(text_path_check, text_path_text, plan)
 
 
-def text_path_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("text_path", text_path_check, plan)
+text_path_text = _gate_text_fn("text_path", text_path_check)
 
 
 def text_path_coverage():
@@ -21387,9 +21343,7 @@ def kinetic_text_report(plan):
     return _gate_report(kinetic_text_check, kinetic_text_text, plan)
 
 
-def kinetic_text_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("kinetic_text", kinetic_text_check, plan)
+kinetic_text_text = _gate_text_fn("kinetic_text", kinetic_text_check)
 
 
 def kinetic_text_coverage():
@@ -21790,9 +21744,7 @@ def arabic_fold_report(plan):
     return _gate_report(arabic_fold_check, arabic_fold_text, plan)
 
 
-def arabic_fold_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("arabic_fold", arabic_fold_check, plan)
+arabic_fold_text = _gate_text_fn("arabic_fold", arabic_fold_check)
 
 
 def arabic_fold_coverage():
@@ -22348,9 +22300,7 @@ def penfill_report(plan):
     return _gate_report(penfill_check, penfill_text, plan)
 
 
-def penfill_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("penfill", penfill_check, plan)
+penfill_text = _gate_text_fn("penfill", penfill_check)
 
 
 def penfill_coverage():
@@ -22798,9 +22748,7 @@ def wordcaps_report(plan):
     return _gate_report(wordcaps_check, wordcaps_text, plan)
 
 
-def wordcaps_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("wordcaps", wordcaps_check, plan)
+wordcaps_text = _gate_text_fn("wordcaps", wordcaps_check)
 
 
 def wordcaps_coverage():
@@ -23237,9 +23185,7 @@ def rawi_report(plan):
     return _gate_report(rawi_check, rawi_text, plan)
 
 
-def rawi_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("rawi", rawi_check, plan)
+rawi_text = _gate_text_fn("rawi", rawi_check)
 
 
 def rawi_coverage():
@@ -23666,9 +23612,7 @@ def fontstack_report(plan):
     return _gate_report(fontstack_check, fontstack_text, plan)
 
 
-def fontstack_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("fontstack", fontstack_check, plan)
+fontstack_text = _gate_text_fn("fontstack", fontstack_check)
 
 
 def fontstack_coverage():
@@ -24291,9 +24235,7 @@ def phoneme_report(plan):
     return _gate_report(phoneme_check, phoneme_text, plan)
 
 
-def phoneme_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("phoneme", phoneme_check, plan)
+phoneme_text = _gate_text_fn("phoneme", phoneme_check)
 
 
 def phoneme_coverage():
@@ -24868,9 +24810,7 @@ def handtime_report(plan):
     return _gate_report(handtime_check, handtime_text, plan)
 
 
-def handtime_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("handtime", handtime_check, plan)
+handtime_text = _gate_text_fn("handtime", handtime_check)
 
 
 def handtime_coverage():
@@ -25458,9 +25398,7 @@ def codeswitch_report(plan):
     return _gate_report(codeswitch_check, codeswitch_text, plan)
 
 
-def codeswitch_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("codeswitch", codeswitch_check, plan)
+codeswitch_text = _gate_text_fn("codeswitch", codeswitch_check)
 
 
 def codeswitch_coverage():
@@ -25969,9 +25907,7 @@ def notation_report(plan):
     return _gate_report(notation_check, notation_text, plan)
 
 
-def notation_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("notation", notation_check, plan)
+notation_text = _gate_text_fn("notation", notation_check)
 
 
 def notation_coverage():
@@ -26534,9 +26470,7 @@ def cueseg_report(plan):
     return _gate_report(cueseg_check, cueseg_text, plan)
 
 
-def cueseg_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("cueseg", cueseg_check, plan)
+cueseg_text = _gate_text_fn("cueseg", cueseg_check)
 
 
 def cueseg_coverage():
@@ -27022,9 +26956,7 @@ def diactag_report(plan):
     return _gate_report(diactag_check, diactag_text, plan)
 
 
-def diactag_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("diactag", diactag_check, plan)
+diactag_text = _gate_text_fn("diactag", diactag_check)
 
 
 def diactag_coverage():
@@ -27503,9 +27435,7 @@ def avsync_report(plan):
     return _gate_report(avsync_check, avsync_text, plan)
 
 
-def avsync_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("avsync", avsync_check, plan)
+avsync_text = _gate_text_fn("avsync", avsync_check)
 
 
 def avsync_coverage():
@@ -27925,9 +27855,7 @@ def foldkey_report(plan):
     return _gate_report(foldkey_check, foldkey_text, plan)
 
 
-def foldkey_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("foldkey", foldkey_check, plan)
+foldkey_text = _gate_text_fn("foldkey", foldkey_check)
 
 
 def foldkey_coverage():
@@ -28464,9 +28392,7 @@ def shapeoracle_report(plan):
     return _gate_report(shapeoracle_check, shapeoracle_text, plan)
 
 
-def shapeoracle_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("shapeoracle", shapeoracle_check, plan)
+shapeoracle_text = _gate_text_fn("shapeoracle", shapeoracle_check)
 
 
 def shapeoracle_coverage():
@@ -28961,9 +28887,7 @@ def doodla_report(plan):
     return _gate_report(doodla_check, doodla_text, plan)
 
 
-def doodla_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("doodla", doodla_check, plan)
+doodla_text = _gate_text_fn("doodla", doodla_check)
 
 
 def doodla_coverage():
@@ -29456,9 +29380,7 @@ def retake_report(plan):
     return _gate_report(retake_check, retake_text, plan)
 
 
-def retake_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("retake", retake_check, plan)
+retake_text = _gate_text_fn("retake", retake_check)
 
 
 def retake_coverage():
@@ -30051,9 +29973,7 @@ def glyphmorph_report(plan):
     return _gate_report(glyphmorph_check, glyphmorph_text, plan)
 
 
-def glyphmorph_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("glyphmorph", glyphmorph_check, plan)
+glyphmorph_text = _gate_text_fn("glyphmorph", glyphmorph_check)
 
 
 def glyphmorph_coverage():
@@ -30661,9 +30581,7 @@ def strokeir_report(plan):
     return _gate_report(strokeir_check, strokeir_text, plan)
 
 
-def strokeir_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("strokeir", strokeir_check, plan)
+strokeir_text = _gate_text_fn("strokeir", strokeir_check)
 
 
 def strokeir_coverage():
@@ -31269,9 +31187,7 @@ def keylib_report(plan):
     return _gate_report(keylib_check, keylib_text, plan)
 
 
-def keylib_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("keylib", keylib_check, plan)
+keylib_text = _gate_text_fn("keylib", keylib_check)
 
 
 def keylib_coverage():
@@ -31775,9 +31691,7 @@ def fusealign_report(plan):
     return _gate_report(fusealign_check, fusealign_text, plan)
 
 
-def fusealign_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("fusealign", fusealign_check, plan)
+fusealign_text = _gate_text_fn("fusealign", fusealign_check)
 
 
 def fusealign_coverage():
@@ -32269,9 +32183,7 @@ def darija_report(plan):
     return _gate_report(darija_check, darija_text, plan)
 
 
-def darija_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("darija", darija_check, plan)
+darija_text = _gate_text_fn("darija", darija_check)
 
 
 def darija_coverage():
@@ -32743,9 +32655,7 @@ def snapwords_report(plan):
     return _gate_report(snapwords_check, snapwords_text, plan)
 
 
-def snapwords_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("snapwords", snapwords_check, plan)
+snapwords_text = _gate_text_fn("snapwords", snapwords_check)
 
 
 def snapwords_coverage():
@@ -33199,9 +33109,7 @@ def pgrid_report(plan):
     return _gate_report(pgrid_check, pgrid_text, plan)
 
 
-def pgrid_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("pgrid", pgrid_check, plan)
+pgrid_text = _gate_text_fn("pgrid", pgrid_check)
 
 
 def pgrid_coverage():
@@ -33807,9 +33715,7 @@ def subalign_report(plan):
     return _gate_report(subalign_check, subalign_text, plan)
 
 
-def subalign_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("subalign", subalign_check, plan)
+subalign_text = _gate_text_fn("subalign", subalign_check)
 
 
 def subalign_coverage():
@@ -34388,9 +34294,7 @@ def phonepost_report(plan):
     return _gate_report(phonepost_check, phonepost_text, plan)
 
 
-def phonepost_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("phonepost", phonepost_check, plan)
+phonepost_text = _gate_text_fn("phonepost", phonepost_check)
 
 
 def phonepost_coverage():
@@ -34872,9 +34776,7 @@ def g2p_report(plan):
     return _gate_report(g2p_check, g2p_text, plan)
 
 
-def g2p_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("g2p", g2p_check, plan)
+g2p_text = _gate_text_fn("g2p", g2p_check)
 
 
 def g2p_coverage():
@@ -35386,9 +35288,7 @@ def ctc_report(plan):
     return _gate_report(ctc_check, ctc_text, plan)
 
 
-def ctc_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("ctc", ctc_check, plan)
+ctc_text = _gate_text_fn("ctc", ctc_check)
 
 
 def ctc_coverage():
@@ -35979,9 +35879,7 @@ def jais_report(plan):
     return _gate_report(jais_check, jais_text, plan)
 
 
-def jais_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("jais", jais_check, plan)
+jais_text = _gate_text_fn("jais", jais_check)
 
 
 def jais_coverage():
@@ -36567,9 +36465,7 @@ def cohere_report(plan):
     return _gate_report(cohere_check, cohere_text, plan)
 
 
-def cohere_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("cohere", cohere_check, plan)
+cohere_text = _gate_text_fn("cohere", cohere_check)
 
 
 def cohere_coverage():
@@ -36887,9 +36783,7 @@ def deadcode_report(plan):
     return _gate_report(deadcode_check, deadcode_text, plan)
 
 
-def deadcode_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("deadcode", deadcode_check, plan)
+deadcode_text = _gate_text_fn("deadcode", deadcode_check)
 
 
 def deadcode_coverage():
@@ -37325,9 +37219,7 @@ def tinyvoca_report(plan):
     return _gate_report(tinyvoca_check, tinyvoca_text, plan)
 
 
-def tinyvoca_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("tinyvoca", tinyvoca_check, plan)
+tinyvoca_text = _gate_text_fn("tinyvoca", tinyvoca_check)
 
 
 def tinyvoca_coverage():
@@ -37890,9 +37782,7 @@ def metro_report(plan):
     return _gate_report(metro_check, metro_text, plan)
 
 
-def metro_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("metro", metro_check, plan)
+metro_text = _gate_text_fn("metro", metro_check)
 
 
 def metro_coverage():
@@ -38532,9 +38422,7 @@ def egwhisper_report(plan):
     return _gate_report(egwhisper_check, egwhisper_text, plan)
 
 
-def egwhisper_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("egwhisper", egwhisper_check, plan)
+egwhisper_text = _gate_text_fn("egwhisper", egwhisper_check)
 
 
 def egwhisper_coverage():
@@ -39004,9 +38892,7 @@ def inklayer_report(plan):
     return _gate_report(inklayer_check, inklayer_text, plan)
 
 
-def inklayer_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("inklayer", inklayer_check, plan)
+inklayer_text = _gate_text_fn("inklayer", inklayer_check)
 
 
 def inklayer_coverage():
@@ -39674,9 +39560,7 @@ def cosprite_report(plan):
     return _gate_report(cosprite_check, cosprite_text, plan)
 
 
-def cosprite_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("cosprite", cosprite_check, plan)
+cosprite_text = _gate_text_fn("cosprite", cosprite_check)
 
 
 def cosprite_coverage():
@@ -40265,9 +40149,7 @@ def paintback_report(plan):
     return _gate_report(paintback_check, paintback_text, plan)
 
 
-def paintback_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("paintback", paintback_check, plan)
+paintback_text = _gate_text_fn("paintback", paintback_check)
 
 
 def paintback_coverage():
@@ -41074,9 +40956,7 @@ def brushstudio_report(plan):
     return _gate_report(brushstudio_check, brushstudio_text, plan)
 
 
-def brushstudio_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("brushstudio", brushstudio_check, plan)
+brushstudio_text = _gate_text_fn("brushstudio", brushstudio_check)
 
 
 def brushstudio_coverage():
@@ -41670,9 +41550,7 @@ def poseguide_report(plan):
     return _gate_report(poseguide_check, poseguide_text, plan)
 
 
-def poseguide_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("poseguide", poseguide_check, plan)
+poseguide_text = _gate_text_fn("poseguide", poseguide_check)
 
 
 def poseguide_coverage():
@@ -42398,9 +42276,7 @@ def scatter_report(plan):
     return _gate_report(scatter_check, scatter_text, plan)
 
 
-def scatter_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("scatter", scatter_check, plan)
+scatter_text = _gate_text_fn("scatter", scatter_check)
 
 
 def scatter_coverage():
@@ -42908,9 +42784,7 @@ def feedback_report(plan):
     return _gate_report(feedback_check, feedback_text, plan)
 
 
-def feedback_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("feedback", feedback_check, plan)
+feedback_text = _gate_text_fn("feedback", feedback_check)
 
 
 def feedback_coverage():
@@ -43425,9 +43299,7 @@ def particles_report(plan):
     return _gate_report(particles_check, particles_text, plan)
 
 
-def particles_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("particles", particles_check, plan)
+particles_text = _gate_text_fn("particles", particles_check)
 
 
 def particles_coverage():
@@ -43899,9 +43771,7 @@ def snaplook_report(plan):
     return _gate_report(snaplook_check, snaplook_text, plan)
 
 
-def snaplook_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("snaplook", snaplook_check, plan)
+snaplook_text = _gate_text_fn("snaplook", snaplook_check)
 
 
 def snaplook_coverage():
@@ -44502,9 +44372,7 @@ def readback_report(plan):
     return _gate_report(readback_check, readback_text, plan)
 
 
-def readback_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("readback", readback_check, plan)
+readback_text = _gate_text_fn("readback", readback_check)
 
 
 def readback_coverage():
@@ -45100,9 +44968,7 @@ def gridinspect_report(plan):
                         gridinspect_text, plan)
 
 
-def gridinspect_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("gridinspect", gridinspect_check, plan)
+gridinspect_text = _gate_text_fn("gridinspect", gridinspect_check)
 
 
 def gridinspect_coverage():
@@ -45626,9 +45492,7 @@ def flowdesc_report(plan):
                         flowdesc_text, plan)
 
 
-def flowdesc_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("flowdesc", flowdesc_check, plan)
+flowdesc_text = _gate_text_fn("flowdesc", flowdesc_check)
 
 
 def flowdesc_coverage():
@@ -46216,9 +46080,7 @@ def coordgrid_report(plan):
                         coordgrid_text, plan)
 
 
-def coordgrid_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("coordgrid", coordgrid_check, plan)
+coordgrid_text = _gate_text_fn("coordgrid", coordgrid_check)
 
 
 def coordgrid_coverage():
@@ -46657,9 +46519,7 @@ def algostory_report(plan):
                         algostory_text, plan)
 
 
-def algostory_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("algostory", algostory_check, plan)
+algostory_text = _gate_text_fn("algostory", algostory_check)
 
 
 def algostory_coverage():
@@ -47146,9 +47006,7 @@ def liveboard_report(plan):
                         liveboard_text, plan)
 
 
-def liveboard_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("liveboard", liveboard_check, plan)
+liveboard_text = _gate_text_fn("liveboard", liveboard_check)
 
 
 def liveboard_coverage():
@@ -47730,9 +47588,7 @@ def vertfilm_report(plan):
                         vertfilm_text, plan)
 
 
-def vertfilm_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("vertfilm", vertfilm_check, plan)
+vertfilm_text = _gate_text_fn("vertfilm", vertfilm_check)
 
 
 def vertfilm_coverage():
@@ -48350,9 +48206,7 @@ def demostudio_report(plan):
                         demostudio_text, plan)
 
 
-def demostudio_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("demostudio", demostudio_check, plan)
+demostudio_text = _gate_text_fn("demostudio", demostudio_check)
 
 
 def demostudio_coverage():
@@ -48974,9 +48828,7 @@ def animatic_report(plan):
                         animatic_text, plan)
 
 
-def animatic_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("animatic", animatic_check, plan)
+animatic_text = _gate_text_fn("animatic", animatic_check)
 
 
 def animatic_coverage():
@@ -49609,9 +49461,7 @@ def aidemo_report(plan):
     return _gate_report(aidemo_check, aidemo_text, plan)
 
 
-def aidemo_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("aidemo", aidemo_check, plan)
+aidemo_text = _gate_text_fn("aidemo", aidemo_check)
 
 
 def aidemo_coverage():
@@ -50241,9 +50091,7 @@ def demoreel_report(plan):
                         demoreel_text, plan)
 
 
-def demoreel_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("demoreel", demoreel_check, plan)
+demoreel_text = _gate_text_fn("demoreel", demoreel_check)
 
 
 def demoreel_coverage():
@@ -50881,9 +50729,7 @@ def autokast_report(plan):
                         autokast_text, plan)
 
 
-def autokast_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("autokast", autokast_check, plan)
+autokast_text = _gate_text_fn("autokast", autokast_check)
 
 
 def autokast_coverage():
@@ -51786,10 +51632,7 @@ def openscreen_report(plan):
                         openscreen_text, plan)
 
 
-def openscreen_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("openscreen", openscreen_check,
-                      plan)
+openscreen_text = _gate_text_fn("openscreen", openscreen_check)
 
 
 def openscreen_coverage():
@@ -52682,10 +52525,7 @@ def recordly_report(plan):
                         recordly_text, plan)
 
 
-def recordly_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("recordly", recordly_check,
-                      plan)
+recordly_text = _gate_text_fn("recordly", recordly_check)
 
 
 def recordly_coverage():
@@ -53535,10 +53375,7 @@ def focuszone_report(plan):
                         focuszone_text, plan)
 
 
-def focuszone_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("focuszone", focuszone_check,
-                      plan)
+focuszone_text = _gate_text_fn("focuszone", focuszone_check)
 
 
 def focuszone_coverage():
@@ -54360,10 +54197,7 @@ def springcam_report(plan):
                         springcam_text, plan)
 
 
-def springcam_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("springcam", springcam_check,
-                      plan)
+springcam_text = _gate_text_fn("springcam", springcam_check)
 
 
 def springcam_coverage():
@@ -55104,10 +54938,7 @@ def tracklay_report(plan):
                         tracklay_text, plan)
 
 
-def tracklay_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("tracklay", tracklay_check,
-                      plan)
+tracklay_text = _gate_text_fn("tracklay", tracklay_check)
 
 
 def tracklay_coverage():
@@ -55843,10 +55674,7 @@ def caretzoom_report(plan):
                         caretzoom_text, plan)
 
 
-def caretzoom_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("caretzoom", caretzoom_check,
-                      plan)
+caretzoom_text = _gate_text_fn("caretzoom", caretzoom_check)
 
 
 def caretzoom_coverage():
@@ -56664,10 +56492,7 @@ def elemzoom_report(plan):
                         elemzoom_text, plan)
 
 
-def elemzoom_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("elemzoom", elemzoom_check,
-                      plan)
+elemzoom_text = _gate_text_fn("elemzoom", elemzoom_check)
 
 
 def elemzoom_coverage():
@@ -57585,10 +57410,7 @@ def settlezoom_report(plan):
                         settlezoom_text, plan)
 
 
-def settlezoom_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("settlezoom", settlezoom_check,
-                      plan)
+settlezoom_text = _gate_text_fn("settlezoom", settlezoom_check)
 
 
 def settlezoom_coverage():
@@ -58611,10 +58433,7 @@ def clickblock_report(plan):
                         clickblock_text, plan)
 
 
-def clickblock_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("clickblock", clickblock_check,
-                      plan)
+clickblock_text = _gate_text_fn("clickblock", clickblock_check)
 
 
 def clickblock_coverage():
@@ -59371,10 +59190,7 @@ def springseg_report(plan):
                         springseg_text, plan)
 
 
-def springseg_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("springseg", springseg_check,
-                      plan)
+springseg_text = _gate_text_fn("springseg", springseg_check)
 
 
 def springseg_coverage():
@@ -60107,10 +59923,7 @@ def activeregion_report(plan):
                         activeregion_text, plan)
 
 
-def activeregion_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("activeregion", activeregion_check,
-                      plan)
+activeregion_text = _gate_text_fn("activeregion", activeregion_check)
 
 
 def activeregion_coverage():
@@ -60885,10 +60698,7 @@ def edgesettle_report(plan):
                         edgesettle_text, plan)
 
 
-def edgesettle_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("edgesettle", edgesettle_check,
-                      plan)
+edgesettle_text = _gate_text_fn("edgesettle", edgesettle_check)
 
 
 def edgesettle_coverage():
@@ -61737,10 +61547,7 @@ def a11ytarget_report(plan):
                         a11ytarget_text, plan)
 
 
-def a11ytarget_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("a11ytarget", a11ytarget_check,
-                      plan)
+a11ytarget_text = _gate_text_fn("a11ytarget", a11ytarget_check)
 
 
 def a11ytarget_coverage():
@@ -62549,10 +62356,7 @@ def camkey_report(plan):
                         camkey_text, plan)
 
 
-def camkey_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("camkey", camkey_check,
-                      plan)
+camkey_text = _gate_text_fn("camkey", camkey_check)
 
 
 def camkey_coverage():
@@ -63287,10 +63091,7 @@ def lookspring_report(plan):
                         lookspring_text, plan)
 
 
-def lookspring_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("lookspring", lookspring_check,
-                      plan)
+lookspring_text = _gate_text_fn("lookspring", lookspring_check)
 
 
 def lookspring_coverage():
@@ -64283,10 +64084,7 @@ def clickcluster_report(plan):
                         clickcluster_text, plan)
 
 
-def clickcluster_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("clickcluster", clickcluster_check,
-                      plan)
+clickcluster_text = _gate_text_fn("clickcluster", clickcluster_check)
 
 
 def clickcluster_coverage():
@@ -65314,10 +65112,7 @@ def suggestzoom_report(plan):
                         suggestzoom_text, plan)
 
 
-def suggestzoom_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("suggestzoom", suggestzoom_check,
-                      plan)
+suggestzoom_text = _gate_text_fn("suggestzoom", suggestzoom_check)
 
 
 def suggestzoom_coverage():
@@ -66092,10 +65887,7 @@ def winfollow_report(plan):
                         winfollow_text, plan)
 
 
-def winfollow_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("winfollow", winfollow_check,
-                      plan)
+winfollow_text = _gate_text_fn("winfollow", winfollow_check)
 
 
 def winfollow_coverage():
@@ -66988,10 +66780,7 @@ def silencecut_report(plan):
                         silencecut_text, plan)
 
 
-def silencecut_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("silencecut", silencecut_check,
-                      plan)
+silencecut_text = _gate_text_fn("silencecut", silencecut_check)
 
 
 def silencecut_coverage():
@@ -67982,10 +67771,7 @@ def talkingcut_report(plan):
                         talkingcut_text, plan)
 
 
-def talkingcut_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("talkingcut", talkingcut_check,
-                      plan)
+talkingcut_text = _gate_text_fn("talkingcut", talkingcut_check)
 
 
 def talkingcut_coverage():
@@ -68971,10 +68757,7 @@ def undostack_report(plan):
                         undostack_text, plan)
 
 
-def undostack_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("undostack", undostack_check,
-                      plan)
+undostack_text = _gate_text_fn("undostack", undostack_check)
 
 
 def undostack_coverage():
@@ -69792,10 +69575,7 @@ def cursorloop_report(plan):
                         cursorloop_text, plan)
 
 
-def cursorloop_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("cursorloop", cursorloop_check,
-                      plan)
+cursorloop_text = _gate_text_fn("cursorloop", cursorloop_check)
 
 
 def cursorloop_coverage():
@@ -70544,9 +70324,7 @@ def textzoom_report(plan):
                         textzoom_text, plan)
 
 
-def textzoom_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("textzoom", textzoom_check, plan)
+textzoom_text = _gate_text_fn("textzoom", textzoom_check)
 
 
 def textzoom_coverage():
@@ -71346,9 +71124,7 @@ def inkstudio_report(plan):
                         inkstudio_text, plan)
 
 
-def inkstudio_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("inkstudio", inkstudio_check, plan)
+inkstudio_text = _gate_text_fn("inkstudio", inkstudio_check)
 
 
 def inkstudio_coverage():
@@ -72225,10 +72001,7 @@ def tooncraft_report(plan):
                         tooncraft_text, plan)
 
 
-def tooncraft_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("tooncraft", tooncraft_check,
-                      plan)
+tooncraft_text = _gate_text_fn("tooncraft", tooncraft_check)
 
 
 def tooncraft_coverage():
@@ -73234,9 +73007,7 @@ def subdub_report(plan):
                         subdub_text, plan)
 
 
-def subdub_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("subdub", subdub_check, plan)
+subdub_text = _gate_text_fn("subdub", subdub_check)
 
 
 def subdub_coverage():
@@ -74249,9 +74020,7 @@ def bisub_report(plan):
                         bisub_text, plan)
 
 
-def bisub_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("bisub", bisub_check, plan)
+bisub_text = _gate_text_fn("bisub", bisub_check)
 
 
 def bisub_coverage():
@@ -75082,9 +74851,7 @@ def narrsync_report(plan):
                         narrsync_text, plan)
 
 
-def narrsync_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("narrsync", narrsync_check, plan)
+narrsync_text = _gate_text_fn("narrsync", narrsync_check)
 
 
 def narrsync_coverage():
@@ -75954,9 +75721,7 @@ def voiceprof_report(plan):
                         plan)
 
 
-def voiceprof_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("voiceprof", voiceprof_check, plan)
+voiceprof_text = _gate_text_fn("voiceprof", voiceprof_check)
 
 
 def voiceprof_coverage():
@@ -76905,9 +76670,7 @@ def wordsync_report(plan):
                         plan)
 
 
-def wordsync_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("wordsync", wordsync_check, plan)
+wordsync_text = _gate_text_fn("wordsync", wordsync_check)
 
 
 def wordsync_coverage():
@@ -77979,9 +77742,7 @@ def vecavatar_report(plan):
                         plan)
 
 
-def vecavatar_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("vecavatar", vecavatar_check, plan)
+vecavatar_text = _gate_text_fn("vecavatar", vecavatar_check)
 
 
 def vecavatar_coverage():
@@ -78786,9 +78547,7 @@ def framecap_report(plan):
                         plan)
 
 
-def framecap_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("framecap", framecap_check, plan)
+framecap_text = _gate_text_fn("framecap", framecap_check)
 
 
 def framecap_coverage():
@@ -79725,9 +79484,7 @@ def layerforge_report(plan):
                         plan)
 
 
-def layerforge_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("layerforge", layerforge_check, plan)
+layerforge_text = _gate_text_fn("layerforge", layerforge_check)
 
 
 def layerforge_coverage():
@@ -80577,9 +80334,7 @@ def pixvec_report(plan):
                         plan)
 
 
-def pixvec_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("pixvec", pixvec_check, plan)
+pixvec_text = _gate_text_fn("pixvec", pixvec_check)
 
 
 def pixvec_coverage():
@@ -81273,9 +81028,7 @@ def cinedeck_report(plan):
                         plan)
 
 
-def cinedeck_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("cinedeck", cinedeck_check, plan)
+cinedeck_text = _gate_text_fn("cinedeck", cinedeck_check)
 
 
 def cinedeck_coverage():
@@ -82146,9 +81899,7 @@ def gridforge_report(plan):
                         plan)
 
 
-def gridforge_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("gridforge", gridforge_check, plan)
+gridforge_text = _gate_text_fn("gridforge", gridforge_check)
 
 
 def gridforge_coverage():
@@ -82931,9 +82682,7 @@ def pincel_report(plan):
                         plan)
 
 
-def pincel_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("pincel", pincel_check, plan)
+pincel_text = _gate_text_fn("pincel", pincel_check)
 
 
 def pincel_coverage():
@@ -83862,10 +83611,7 @@ def storycanvas_report(plan):
                         storycanvas_text, plan)
 
 
-def storycanvas_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("storycanvas",
-                      storycanvas_check, plan)
+storycanvas_text = _gate_text_fn("storycanvas", storycanvas_check)
 
 
 def storycanvas_coverage():
@@ -84838,10 +84584,7 @@ def spookygroup_report(plan):
                         spookygroup_text, plan)
 
 
-def spookygroup_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("spookygroup",
-                      spookygroup_check, plan)
+spookygroup_text = _gate_text_fn("spookygroup", spookygroup_check)
 
 
 def spookygroup_coverage():
@@ -85715,10 +85458,7 @@ def onianvil_report(plan):
                         onianvil_text, plan)
 
 
-def onianvil_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("onianvil",
-                      onianvil_check, plan)
+onianvil_text = _gate_text_fn("onianvil", onianvil_check)
 
 
 def onianvil_coverage():
@@ -86863,10 +86603,7 @@ def lensblock_report(plan):
                         lensblock_text, plan)
 
 
-def lensblock_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("lensblock",
-                      lensblock_check, plan)
+lensblock_text = _gate_text_fn("lensblock", lensblock_check)
 
 
 def lensblock_coverage():
@@ -88227,10 +87964,7 @@ def blockout_report(plan):
                         blockout_text, plan)
 
 
-def blockout_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("blockout",
-                      blockout_check, plan)
+blockout_text = _gate_text_fn("blockout", blockout_check)
 
 
 def blockout_coverage():
@@ -89389,10 +89123,7 @@ def bonedry_report(plan):
                         bonedry_text, plan)
 
 
-def bonedry_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("bonedry",
-                      bonedry_check, plan)
+bonedry_text = _gate_text_fn("bonedry", bonedry_check)
 
 
 def bonedry_coverage():
@@ -90236,10 +89967,7 @@ def claudepxl_report(plan):
                         claudepxl_text, plan)
 
 
-def claudepxl_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("claudepxl",
-                      claudepxl_check, plan)
+claudepxl_text = _gate_text_fn("claudepxl", claudepxl_check)
 
 
 def claudepxl_coverage():
@@ -91381,10 +91109,7 @@ def blockingroom_report(plan):
                         blockingroom_text, plan)
 
 
-def blockingroom_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("blockingroom",
-                      blockingroom_check, plan)
+blockingroom_text = _gate_text_fn("blockingroom", blockingroom_check)
 
 
 def blockingroom_coverage():
@@ -92762,10 +92487,7 @@ def camdirector_report(plan):
                         camdirector_text, plan)
 
 
-def camdirector_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("camdirector",
-                      camdirector_check, plan)
+camdirector_text = _gate_text_fn("camdirector", camdirector_check)
 
 
 def camdirector_coverage():
@@ -93772,10 +93494,7 @@ def foleychamber_report(plan):
                         foleychamber_text, plan)
 
 
-def foleychamber_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("foleychamber",
-                      foleychamber_check, plan)
+foleychamber_text = _gate_text_fn("foleychamber", foleychamber_check)
 
 
 def foleychamber_coverage():
@@ -94829,10 +94548,7 @@ def stripboard_report(plan):
                         stripboard_text, plan)
 
 
-def stripboard_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("stripboard",
-                      stripboard_check, plan)
+stripboard_text = _gate_text_fn("stripboard", stripboard_check)
 
 
 def stripboard_coverage():
@@ -95767,10 +95483,7 @@ def reelcue_report(plan):
                         reelcue_text, plan)
 
 
-def reelcue_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("reelcue",
-                      reelcue_check, plan)
+reelcue_text = _gate_text_fn("reelcue", reelcue_check)
 
 
 def reelcue_coverage():
@@ -96720,10 +96433,7 @@ def eventsfx_report(plan):
                         eventsfx_text, plan)
 
 
-def eventsfx_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("eventsfx",
-                      eventsfx_check, plan)
+eventsfx_text = _gate_text_fn("eventsfx", eventsfx_check)
 
 
 def eventsfx_coverage():
@@ -97610,10 +97320,7 @@ def motionenergy_report(plan):
                         motionenergy_text, plan)
 
 
-def motionenergy_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("motionenergy",
-                      motionenergy_check, plan)
+motionenergy_text = _gate_text_fn("motionenergy", motionenergy_check)
 
 
 def motionenergy_coverage():
@@ -98502,10 +98209,7 @@ def gitboard_report(plan):
                         gitboard_text, plan)
 
 
-def gitboard_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("gitboard",
-                      gitboard_check, plan)
+gitboard_text = _gate_text_fn("gitboard", gitboard_check)
 
 
 def gitboard_coverage():
@@ -99412,10 +99116,7 @@ def xsheet_report(plan):
                         xsheet_text, plan)
 
 
-def xsheet_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("xsheet",
-                      xsheet_check, plan)
+xsheet_text = _gate_text_fn("xsheet", xsheet_check)
 
 
 def xsheet_coverage():
@@ -100297,10 +99998,7 @@ def moviebarcode_report(plan):
                         moviebarcode_text, plan)
 
 
-def moviebarcode_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("moviebarcode",
-                      moviebarcode_check, plan)
+moviebarcode_text = _gate_text_fn("moviebarcode", moviebarcode_check)
 
 
 def moviebarcode_coverage():
@@ -101292,10 +100990,7 @@ def shootcal_report(plan):
                         shootcal_text, plan)
 
 
-def shootcal_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("shootcal",
-                      shootcal_check, plan)
+shootcal_text = _gate_text_fn("shootcal", shootcal_check)
 
 
 def shootcal_coverage():
@@ -102441,10 +102136,7 @@ def scriptbreak_report(plan):
                         scriptbreak_text, plan)
 
 
-def scriptbreak_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("scriptbreak",
-                      scriptbreak_check, plan)
+scriptbreak_text = _gate_text_fn("scriptbreak", scriptbreak_check)
 
 
 def scriptbreak_coverage():
@@ -103707,10 +103399,7 @@ def slatelog_report(plan):
                         slatelog_text, plan)
 
 
-def slatelog_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("slatelog",
-                      slatelog_check, plan)
+slatelog_text = _gate_text_fn("slatelog", slatelog_check)
 
 
 def slatelog_coverage():
@@ -104773,10 +104462,7 @@ def contmem_report(plan):
                         contmem_text, plan)
 
 
-def contmem_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("contmem",
-                      contmem_check, plan)
+contmem_text = _gate_text_fn("contmem", contmem_check)
 
 
 def contmem_coverage():
@@ -105732,10 +105418,7 @@ def stepbill_report(plan):
                         stepbill_text, plan)
 
 
-def stepbill_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("stepbill",
-                      stepbill_check, plan)
+stepbill_text = _gate_text_fn("stepbill", stepbill_check)
 
 
 def stepbill_coverage():
@@ -106643,10 +106326,7 @@ def revdeck_report(plan):
                         revdeck_text, plan)
 
 
-def revdeck_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("revdeck",
-                      revdeck_check, plan)
+revdeck_text = _gate_text_fn("revdeck", revdeck_check)
 
 
 def revdeck_coverage():
@@ -107714,10 +107394,7 @@ def boardclock_report(plan):
                         boardclock_text, plan)
 
 
-def boardclock_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("boardclock",
-                      boardclock_check, plan)
+boardclock_text = _gate_text_fn("boardclock", boardclock_check)
 
 
 def boardclock_coverage():
@@ -108875,10 +108552,7 @@ def axisline_report(plan):
                         axisline_text, plan)
 
 
-def axisline_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("axisline",
-                      axisline_check, plan)
+axisline_text = _gate_text_fn("axisline", axisline_check)
 
 
 def axisline_coverage():
@@ -110016,10 +109690,7 @@ def boardtable_report(plan):
                         boardtable_text, plan)
 
 
-def boardtable_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("boardtable",
-                      boardtable_check, plan)
+boardtable_text = _gate_text_fn("boardtable", boardtable_check)
 
 
 def boardtable_coverage():
@@ -111067,10 +110738,7 @@ def assetgrid_report(plan):
                         assetgrid_text, plan)
 
 
-def assetgrid_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("assetgrid",
-                      assetgrid_check, plan)
+assetgrid_text = _gate_text_fn("assetgrid", assetgrid_check)
 
 
 def assetgrid_coverage():
@@ -112100,10 +111768,7 @@ def beatweave_report(plan):
                         beatweave_text, plan)
 
 
-def beatweave_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("beatweave",
-                      beatweave_check, plan)
+beatweave_text = _gate_text_fn("beatweave", beatweave_check)
 
 
 def beatweave_coverage():
@@ -113189,10 +112854,7 @@ def flabridge_report(plan):
                         flabridge_text, plan)
 
 
-def flabridge_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("flabridge",
-                      flabridge_check, plan)
+flabridge_text = _gate_text_fn("flabridge", flabridge_check)
 
 
 def flabridge_coverage():
@@ -114323,10 +113985,7 @@ def codeframe_report(plan):
                         codeframe_text, plan)
 
 
-def codeframe_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("codeframe",
-                      codeframe_check, plan)
+codeframe_text = _gate_text_fn("codeframe", codeframe_check)
 
 
 def codeframe_coverage():
@@ -115470,10 +115129,7 @@ def frameeval_report(plan):
                         frameeval_text, plan)
 
 
-def frameeval_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("frameeval",
-                      frameeval_check, plan)
+frameeval_text = _gate_text_fn("frameeval", frameeval_check)
 
 
 def frameeval_coverage():
@@ -116970,10 +116626,7 @@ def rigbridge_report(plan):
                         rigbridge_text, plan)
 
 
-def rigbridge_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("rigbridge",
-                      rigbridge_check, plan)
+rigbridge_text = _gate_text_fn("rigbridge", rigbridge_check)
 
 
 def rigbridge_coverage():
@@ -117969,9 +117622,7 @@ def toontime_report(plan):
     return _gate_report(toontime_check, toontime_text, plan)
 
 
-def toontime_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("toontime", toontime_check, plan)
+toontime_text = _gate_text_fn("toontime", toontime_check)
 
 
 def toontime_coverage():
@@ -118969,9 +118620,7 @@ def scrubqa_report(plan):
     return _gate_report(scrubqa_check, scrubqa_text, plan)
 
 
-def scrubqa_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("scrubqa", scrubqa_check, plan)
+scrubqa_text = _gate_text_fn("scrubqa", scrubqa_check)
 
 
 def scrubqa_coverage():
@@ -119943,9 +119592,7 @@ def liveface_report(plan):
     return _gate_report(liveface_check, liveface_text, plan)
 
 
-def liveface_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("liveface", liveface_check, plan)
+liveface_text = _gate_text_fn("liveface", liveface_check)
 
 
 def liveface_coverage():
@@ -121006,9 +120653,7 @@ def keeplist_report(plan):
                         plan)
 
 
-def keeplist_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("keeplist", keeplist_check, plan)
+keeplist_text = _gate_text_fn("keeplist", keeplist_check)
 
 
 def keeplist_coverage():
@@ -122077,9 +121722,7 @@ def actlock_report(plan):
                         plan)
 
 
-def actlock_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("actlock", actlock_check, plan)
+actlock_text = _gate_text_fn("actlock", actlock_check)
 
 
 def actlock_coverage():
@@ -123251,9 +122894,7 @@ def isostory_report(plan):
                         plan)
 
 
-def isostory_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("isostory", isostory_check, plan)
+isostory_text = _gate_text_fn("isostory", isostory_check)
 
 
 def isostory_coverage():
@@ -124119,9 +123760,7 @@ def mathtrack_report(plan):
                         plan)
 
 
-def mathtrack_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("mathtrack", mathtrack_check, plan)
+mathtrack_text = _gate_text_fn("mathtrack", mathtrack_check)
 
 
 def mathtrack_coverage():
@@ -125057,9 +124696,7 @@ def beatgrid_report(plan):
                         plan)
 
 
-def beatgrid_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("beatgrid", beatgrid_check, plan)
+beatgrid_text = _gate_text_fn("beatgrid", beatgrid_check)
 
 
 def beatgrid_coverage():
@@ -126022,9 +125659,7 @@ def threegate_report(plan):
                         plan)
 
 
-def threegate_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("threegate", threegate_check, plan)
+threegate_text = _gate_text_fn("threegate", threegate_check)
 
 
 def threegate_coverage():
@@ -126928,9 +126563,7 @@ def tackdiff_report(plan):
                         plan)
 
 
-def tackdiff_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("tackdiff", tackdiff_check, plan)
+tackdiff_text = _gate_text_fn("tackdiff", tackdiff_check)
 
 
 def tackdiff_coverage():
@@ -127999,9 +127632,7 @@ def cutlist_report(plan):
                         plan)
 
 
-def cutlist_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("cutlist", cutlist_check, plan)
+cutlist_text = _gate_text_fn("cutlist", cutlist_check)
 
 
 def cutlist_coverage():
@@ -128981,9 +128612,7 @@ def bestcut_report(plan):
                         plan)
 
 
-def bestcut_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("bestcut", bestcut_check, plan)
+bestcut_text = _gate_text_fn("bestcut", bestcut_check)
 
 
 def bestcut_coverage():
@@ -130057,9 +129686,7 @@ def editrun_report(plan):
                         plan)
 
 
-def editrun_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("editrun", editrun_check, plan)
+editrun_text = _gate_text_fn("editrun", editrun_check)
 
 
 def editrun_coverage():
@@ -131185,9 +130812,7 @@ def stagetime_report(plan):
                         plan)
 
 
-def stagetime_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("stagetime", stagetime_check, plan)
+stagetime_text = _gate_text_fn("stagetime", stagetime_check)
 
 
 def stagetime_coverage():
@@ -132396,9 +132021,7 @@ def talkhead_report(plan):
                         plan)
 
 
-def talkhead_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("talkhead", talkhead_check, plan)
+talkhead_text = _gate_text_fn("talkhead", talkhead_check)
 
 
 def talkhead_coverage():
@@ -133741,9 +133364,7 @@ def mockedit_report(plan):
                         plan)
 
 
-def mockedit_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("mockedit", mockedit_check, plan)
+mockedit_text = _gate_text_fn("mockedit", mockedit_check)
 
 
 def mockedit_coverage():
@@ -134659,9 +134280,7 @@ def adplan_report(plan):
                         plan)
 
 
-def adplan_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("adplan", adplan_check, plan)
+adplan_text = _gate_text_fn("adplan", adplan_check)
 
 
 def adplan_coverage():
@@ -135567,9 +135186,7 @@ def htmltl_report(plan):
                         plan)
 
 
-def htmltl_text(plan):
-    """One-line summary + one line per finding."""
-    return _gate_text("htmltl", htmltl_check, plan)
+htmltl_text = _gate_text_fn("htmltl", htmltl_check)
 
 
 def htmltl_coverage():

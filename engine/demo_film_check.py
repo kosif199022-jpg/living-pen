@@ -36158,14 +36158,15 @@ def main():
         OUT_DIR, "film_flowdesc_sheet.png")
     fd_sheet_img.save(fd_sheet_path)
     print("flowdesc sheet:", fd_sheet_path)
-    # 119. Audit run 78: 75 templated gate *_text bodies
-    # collapsed into _gate_text; prove one implementation,
+    # 119. Audit runs 78/186: templated gate *_text bodies
+    # collapsed into _gate_text/_gate_text_fn; prove one impl.,
     # zero dead/duplicates, and real texts still exact.
     _gt_src = open(os.path.join(
         os.path.dirname(os.path.abspath(__file__)),
         "film_check.py"), encoding="utf-8").read()
     _gt_audit = dead_code_audit(_gt_src, module="film_check")
-    assert _gt_src.count("return _gate_text(") == 171
+    assert _gt_src.count("return _gate_text(") == 1
+    assert _gt_src.count(' = _gate_text_fn("') == 171
     assert _gt_src.count('result[kind + "_ready"]') == 1
     assert _gt_audit["dead_count"] == 0
     assert _gt_audit["duplicate_count"] == 0
@@ -36176,7 +36177,7 @@ def main():
         OUT_DIR, "film_gate_text_audit_report.json")
     with open(gt_audit_path, "w", encoding="utf-8") as fh:
         json.dump({
-            "delegates": 76,
+            "delegates": 171,
             "text_implementations": 1,
             "lines_before": 53570,
             "lines_after": _gt_src.count("\n"),
